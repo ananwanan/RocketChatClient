@@ -21,6 +21,7 @@
 #include "ui/LoginDlg.h"
 #include "ui/MainDlg.h"
 #include "ui/TextConv.h"
+#include "ui/Theme.h"
 
 #ifdef _DEBUG
 #define new DEBUG_NEW
@@ -79,6 +80,7 @@ BOOL CRocketChatClientApp::InitInstance()
 
     CWinAppEx::InitInstance();
 
+    Theme::Initialize();
     Desktop::Initialize();
     Desktop::InstallCrashHandler();
     std::wstring loginNotice;
@@ -143,6 +145,7 @@ BOOL CRocketChatClientApp::InitInstance()
 
     CLogger::Instance().Info("RocketChatClient 退出");
     Desktop::Shutdown();
+    Theme::Shutdown();
     CLogger::Instance().Shutdown();
 
     // 返回 FALSE：对话框应用退出 DoModal 后直接结束，不再进入默认消息循环

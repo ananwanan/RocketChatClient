@@ -34,5 +34,6 @@ User User::FromJson(const nlohmann::json& userJson)
     }
     user.avatarUrl = GetStringField(userJson, "avatarUrl");
     user.status = GetStringField(userJson, "status");
+    user.statusText = GetStringField(userJson, "statusText");
     return user;
 }

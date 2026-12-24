@@ -419,6 +419,21 @@ private:
                                   {"message", "You must be logged in to do this."}}).dump());
             }
         }
+        else if (path == "/api/v1/groups.members")
+        {
+            const bool ok = IsValidAuth(headers) && method == "GET" && query["roomId"] == "room + 1" &&
+                            query["filter"] == "小王&" && query["offset"] == "50" && query["count"] == "50";
+            Respond(socket, ok ? 200 : 400, "application/json", ok ?
+                R"({"success":true,"members":[{"username":"wang","name":"小王","_id":"U"},{}],"total":63})" :
+                R"({"success":false})");
+        }
+        else if (path == "/api/v1/users.setStatus")
+        {
+            auto data = nlohmann::json::parse(body, nullptr, false);
+            const bool ok = IsValidAuth(headers) && method == "POST" && data.is_object() &&
+                            data["status"] == "busy" && data["message"] == "会议中";
+            Respond(socket, 200, "application/json", ok ? R"({"success":true})" : R"({"success":false})");
+        }
         else if (path == "/api/v1/ping")
         {
             if (IsValidAuth(headers))
@@ -1296,6 +1311,26 @@ void TestGetMe()
     TEST_ASSERT_EQ(me.user.displayName, std::string("测试用户"));
     TEST_ASSERT_EQ(me.user.avatarUrl, std::string("/avatar/tester"));
 
+    {
+        Channel room;
+        room.type = Channel::TYPE_PRIVATE;
+        room.roomId = "room + 1";
+        auto members = std::make_shared<WaitState<RocketChatClientApi::MemberPage>>();
+        const auto ready = MakeWaitEvent();
+        env.api.Members(room, "小王&", 50, MakeRecorder(members, ready));
+        const auto page = WaitOutcome(members, ready, "groups.members");
+        TEST_ASSERT(page.success && page.more);
+        TEST_ASSERT(page.nextOffset == 52);
+        TEST_ASSERT(page.users.size() == 1 && page.users[0].username == "wang");
+        for (bool accepted : {true, false})
+        {
+            auto status = std::make_shared<WaitState<RocketChatClientApi::Action>>();
+            const auto event = MakeWaitEvent();
+            env.api.SetStatus(accepted ? "busy" : "invalid", "会议中", MakeRecorder(status, event));
+            TEST_ASSERT(WaitOutcome(status, event, "users.setStatus").success == accepted);
+        }
+    }
+
     // 令牌失效（服务端作废）→ GetMe 透明自动重登并重试成功
     const int loginHitsBefore = env.server.LoginHits();
     env.server.ControlExpireToken();
@@ -1531,6 +1566,39 @@ void TestChannelModelParsing()
 /// \brief Message::FromJson 宽容解析（验收标准"单元测试覆盖解析"）。
 void TestMessageModelParsing()
 {
+    {
+        const auto source = nlohmann::json::parse(R"json({
+            "msg":"[页面](https://example.test/a(b)) 和 http://intranet/a?b=1&c=2。file:///C:/test",
+            "u":{"_id":"U1","statusText":"会议中"},
+            "attachments":[{"author_name":"张三","message_link":"https://chat/group/dev?msg=Q","text":"原文"},
+                           {"title":"clip.MP4","video_url":"/file-upload/F/clip.MP4?download=1"}]
+        })json");
+        auto message = Message::FromJson(source);
+        TEST_ASSERT(message.sender.statusText == "会议中");
+        TEST_ASSERT(message.quotedText == "张三 · 原文");
+        TEST_ASSERT(message.attachment == "clip.MP4");
+        TEST_ASSERT(message.MediaType() == Message::Media::Video);
+        TEST_ASSERT(message.UploadPath("https://chat") == "/file-upload/F/clip.MP4");
+        const auto links = message.WebLinks();
+        TEST_ASSERT(links.size() == 2);
+        if (links.size() == 2)
+        {
+            TEST_ASSERT(links[0] == "https://example.test/a(b)");
+            TEST_ASSERT(links[1] == "http://intranet/a?b=1&c=2");
+        }
+        message.mime = "image/png";
+        TEST_ASSERT(message.MediaType() == Message::Media::Image);
+        message.filePath = "https://chat/rc/file-upload/id/photo.png";
+        TEST_ASSERT(message.UploadPath("https://chat/rc") == "/file-upload/id/photo.png");
+        for (auto path : {"https://chat.evil/file-upload/id/x", "//evil/x", "/file-upload/../../x",
+                          "/file-upload/id/%2e%2E/x", "/file-upload/id/%5c..", "/file-upload/%00"})
+        {
+            message.filePath = path;
+            TEST_ASSERT(message.UploadPath("https://chat").empty());
+        }
+        message.text = "javascript:alert(1) file://server/x https://name@host/x";
+        TEST_ASSERT(message.WebLinks().empty());
+    }
     // 完整消息：全字段 + UTF-8 文本
     {
         const nlohmann::json j = nlohmann::json::parse(R"({

@@ -64,5 +64,17 @@
     "official_sha3_256": "1f452f4ec87773effe57e6cb21a437383b90837d4ad68873de3cecca3c193f0f",
     "archive_commit": null,
     "verified_extracted_files": 2332
+  },
+  {
+    "library": "Font Awesome Free Solid",
+    "version": "6.7.2",
+    "source_url": "https://raw.githubusercontent.com/FortAwesome/Font-Awesome/6.7.2/webfonts/fa-solid-900.ttf",
+    "file": "fontawesome-free-6.7.2/fa-solid-900.ttf",
+    "file_bytes": 426112,
+    "file_sha256": "af19d135d3a935b3ebfbd80320716ffe1202052c5f68dc2c5f1abc57005ac605",
+    "license": "SIL OFL 1.1",
+    "license_url": "https://raw.githubusercontent.com/FortAwesome/Font-Awesome/6.7.2/LICENSE.txt",
+    "license_file": "licenses/fontawesome-free-6.7.2.txt",
+    "license_sha256": "9b914eae88817d63b576eab5aafde7068c7a1abae125d7cdfb034f1da43a9afc"
   }
 ]

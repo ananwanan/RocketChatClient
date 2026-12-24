@@ -17,6 +17,8 @@ struct User
     std::string avatarUrl;   ///< 头像 URL（服务器字段 avatarUrl；可能为空，F1 落盘缓存）
     std::string status;      ///< 在线状态（服务器字段 status：online/away/busy/offline；可能为空）
 
+    std::string statusText;  ///< 个人签名，与 users.setStatus 的 message 对应
+
     /// \brief 宽容解析服务器用户对象；非对象时返回空用户（各字段为空串）。
     static User FromJson(const nlohmann::json& userJson);
 };

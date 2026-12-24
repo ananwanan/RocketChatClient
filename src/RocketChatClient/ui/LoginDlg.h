@@ -56,6 +56,7 @@ protected:
     /// \brief 状态栏文字着色（错误红色/信息灰色，WM_CTLCOLORSTATIC）。
     afx_msg HBRUSH OnCtlColor(CDC* pDC, CWnd* pWnd, UINT nCtlColor);
 
+    afx_msg void OnDrawButton(UINT, NMHDR*, LRESULT*);
     DECLARE_MESSAGE_MAP()
 
 private:

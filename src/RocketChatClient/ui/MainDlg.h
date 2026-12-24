@@ -8,6 +8,7 @@
 #include "core/ddp/DdpClient.h"
 #include "core/net/MediaQueue.h"
 #include "core/storage/HistoryStore.h"
+#include "core/util/CConfig.h"
 #include <map>
 #include <set>
 #include <deque>
@@ -24,6 +25,13 @@ protected:
     BOOL OnInitDialog() override;
     BOOL PreTranslateMessage(MSG* msg) override;
     void OnOK() override {}
+    void OnCancel() override;
+    afx_msg void OnClose();
+    afx_msg LRESULT OnTray(WPARAM, LPARAM);
+    afx_msg LRESULT OnTaskbarCreated(WPARAM, LPARAM);
+    afx_msg void OnDrawButton(UINT id, NMHDR* header, LRESULT* result);
+    afx_msg void OnComposeChanged();
+    afx_msg void AcceptMention();
     afx_msg void OnDestroy();
     afx_msg void OnTimer(UINT_PTR id);
     afx_msg void OnSize(UINT type, int cx, int cy);
@@ -62,7 +70,7 @@ private:
     }
     struct Draft
     {
-        std::wstring text, mode;
+        std::wstring text, mode, quote;
         std::string edit, reply;
     };
     struct Pending
@@ -77,7 +85,15 @@ private:
     std::wstring Text(int id) const;
     void Set(int id, const std::wstring& value);
     void Refresh();
-    void ShowRooms(const std::string& select = {});
+    void ShowRooms(const std::string& select = {}, bool resetTop = false);
+    void ToggleGroup(char type);
+    void SavePreferences();
+    void Mute(const std::string& id, bool contact);
+    bool Muted(const Channel& c) const;
+    bool AddTray();
+    void RestoreWindow(const std::string& room = {});
+    void ChannelMenu(CPoint screen);
+    void ExitClient();
     void Switch(const Channel& room);
     void StartDirect();
     void Browse();
@@ -88,7 +104,8 @@ private:
     void Render(bool follow);
     void ReadIfVisible();
     void Receive(const Event& e);
-    void Alert(const std::string& id, std::wstring title, std::wstring body);
+    void Alert(const std::string& room, const std::string& sender, const std::string& id,
+               std::wstring title, std::wstring body);
     void Avatars(const std::vector<Message>& items);
     void Profile(const Channel& room);
     void Search(bool next, bool local = false);
@@ -106,12 +123,34 @@ private:
     void Upload(const std::wstring& path, bool dump);
     void Choose(bool dump);
     void Save(const Message& msg);
+    void OpenMedia(const Message& msg);
+    void ActivateMessage(const std::string& id, bool links);
+    const Message* FindMessage(const std::string& id) const;
+    bool IsSnapshot() const;
+    void Emoji();
+    void EditProfile();
+    void Mention(const std::string& username);
+    void Insert(const std::wstring& value);
+    void CloseMembers();
+    bool MentionToken(int& start, int& end, std::wstring& filter) const;
+    void FetchMembers(int offset);
+    void PositionMembers();
 
     Api* m_api;
     std::shared_ptr<Mailbox> m_box = std::make_shared<Mailbox>();
     CChannelListCtrl m_list;
     CMessageListCtrl m_view;
+    CMessageListCtrl::ReadingPosition m_returnPosition;
     CImageList m_spacing;
+    CListBox m_members;
+    std::vector<std::string> m_memberNames;
+    std::wstring m_memberFilter;
+    UINT64 m_memberTicket = 0, m_memberDue = 0;
+    int m_memberMore = 0;
+    bool m_memberFetching = false, m_mediaBusy = false, m_profileBusy = false;
+    bool m_tray = false;
+    std::string m_account, m_filteredCollapse, m_balloonRoom, m_pendingToast;
+    CConfig::ChatPreferences m_preferences;
     MediaQueue m_images, m_files;
     DdpClient m_ddp;
     HistoryStore m_store;
@@ -130,7 +169,7 @@ private:
     bool m_more = false, m_starting = false, m_hasInbox = false;
     int m_unseen = 0, m_offset = 0;
     UINT64 m_epoch = 0, m_query = 0, m_nextRefresh = 0, m_nextRead = 0;
-    UINT64 m_nextPoll = 0, m_nextProfile = 0, m_lastAlert = 0;
+    UINT64 m_nextPoll = 0, m_nextProfile = 0;
     int m_pollSec = 5, m_refreshSec = 30;
     long long m_since = 0;
     Channel m_room;
@@ -144,4 +183,5 @@ private:
     std::map<std::string, UINT64> m_avatarDue, m_profileDue;
     std::map<std::string, std::string> m_presence;
     std::set<std::string> m_notified;
+    std::map<std::string, UINT64> m_lastAlert;
 };

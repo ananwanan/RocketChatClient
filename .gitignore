@@ -5,3 +5,8 @@ build/
 .vs/
 *.user
 *.suo
+*.aps
+
+# 本地可选字体
+/MiSans.zip
+/src/RocketChatClient/fonts/misans.ttf

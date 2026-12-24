@@ -250,7 +250,7 @@ void TestPrependGuards()
         TEST_ASSERT(!pager.HasMore());
     }
 
-    // 护栏 3：空输入页 → 返回 0、状态不变
+    // 护栏 3：空输入页 → 保留已有消息，停止加载更早历史
     {
         MessagePager pager;
         pager.SetLatestPage(MakeNewestFirstPage("c", 1000, 3), 3);
@@ -259,7 +259,7 @@ void TestPrependGuards()
         TEST_ASSERT(added == 0);
         TEST_ASSERT(prepended.empty());
         TEST_ASSERT(pager.Size() == 3);
-        TEST_ASSERT(pager.HasMore());    // 空页不改变 HasMore
+        TEST_ASSERT(!pager.HasMore());
     }
 }
 

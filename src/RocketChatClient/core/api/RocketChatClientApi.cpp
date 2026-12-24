@@ -679,9 +679,18 @@ void RocketChatClientApi::GetMe(MeCallback callback)
                 }
                 const nlohmann::json& userJson =
                     (j.is_object() && j.contains("data") && j["data"].is_object()) ? j["data"] : j;
-                outcome.status = MeStatus::Success;
-                outcome.user = User::FromJson(userJson);
-                outcome.message = "OK";
+                if (userJson.is_object() && !IsApiBusinessError(j))
+                    outcome.user = User::FromJson(userJson);
+                if (outcome.user.userId.empty())
+                {
+                    outcome.status = MeStatus::ServerError;
+                    outcome.message = "服务器未返回有效的个人信息";
+                }
+                else
+                {
+                    outcome.status = MeStatus::Success;
+                    outcome.message = "OK";
+                }
             }
             else
             {
@@ -1343,6 +1352,8 @@ void RocketChatClientApi::GetInbox(ChannelListCallback done)
         {
             ChannelListOutcome out;
             out.sessionInvalid = true;
+            out.httpStatusCode = result.response.statusCode;
+            out.message = "登录已失效，请重新登录";
             done(out);
             return;
         }
@@ -1351,7 +1362,11 @@ void RocketChatClientApi::GetInbox(ChannelListCallback done)
             ChannelListOutcome out;
             out.sessionInvalid = r.sessionInvalid;
             out.httpStatusCode = r.response.statusCode;
-            if (!out.sessionInvalid)
+            if (out.sessionInvalid)
+            {
+                out.message = "登录已失效，请重新登录";
+            }
+            else
             {
                 const auto rooms = ReadObject(r.response);
                 if (!IsRoomArray(*subs) && !IsRoomArray(rooms))
@@ -1449,6 +1464,42 @@ void RocketChatClientApi::Profile(const std::string& id, const std::string& name
 {
     Command("/users.info?" + (id.empty() ? "username=" + Escape(name) : "userId=" + Escape(id)),
             nullptr, done);
+}
+
+void RocketChatClientApi::Members(const Channel& room, const std::string& filter, int offset,
+                                  std::function<void(MemberPage)> done)
+{
+    if (!done) return;
+    const std::string endpoint = room.type == Channel::TYPE_DIRECT ? "/im.members" :
+        (room.type == Channel::TYPE_PRIVATE ? "/groups.members" : "/channels.members");
+    std::string path = endpoint + "?roomId=" + Escape(room.roomId) +
+                       "&count=50&offset=" + std::to_string(offset);
+    if (!filter.empty()) path += "&filter=" + Escape(filter);
+    AuthedRequest("GET", path, {}, [done, offset](const AuthedRequestOutcome& r) {
+        MemberPage page;
+        page.sessionInvalid = r.sessionInvalid;
+        const auto obj = ReadObject(r.response);
+        if (Flag(obj, "success") && obj.contains("members") && obj["members"].is_array())
+        {
+            for (const auto& item : obj["members"])
+            {
+                auto user = User::FromJson(item);
+                if (!user.username.empty()) page.users.push_back(std::move(user));
+            }
+            // 用原始条数推进分页，忽略个别缺少用户名的条目。
+            const int count = static_cast<int>(obj["members"].size());
+            page.nextOffset = offset + count;
+            page.more = count && (obj.contains("total") && obj["total"].is_number_integer()
+                ? page.nextOffset < obj["total"].get<long long>() : count >= 50);
+            page.success = true;
+        }
+        done(std::move(page));
+    });
+}
+
+void RocketChatClientApi::SetStatus(const std::string& status, const std::string& signature, ActionCallback done)
+{
+    Command("/users.setStatus", {{"status", status}, {"message", signature}}, done);
 }
 
 void RocketChatClientApi::Sync(const std::string& room, long long sinceMs, ChannelHistoryCallback done)

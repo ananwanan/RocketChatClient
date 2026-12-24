@@ -5,6 +5,7 @@
 #include <nlohmann/json.hpp>
 
 #include <string>
+#include <vector>
 
 /// \brief Rocket.Chat 消息模型（core 层，C1）。
 ///
@@ -29,6 +30,15 @@ struct Message
     std::string threadId;
     std::string attachment;
     std::string filePath;
+    std::string mime;
+    std::string quotedText;   ///< 原生引用附件中的作者与内容
+    enum class Media { File, Image, Video };
+    /// 依据附件类型和扩展名决定可用操作，实际解码仍需检查文件内容。
+    Media MediaType() const;
+    /// 仅返回当前站点的上传路径，不保留查询凭据或片段。
+    std::string UploadPath(const std::string& server) const;
+    /// 提取可由用户主动打开的 HTTP(S) 链接，保留出现顺序。
+    std::vector<std::string> WebLinks() const;
     bool removed = false;
     bool encrypted = false;
 

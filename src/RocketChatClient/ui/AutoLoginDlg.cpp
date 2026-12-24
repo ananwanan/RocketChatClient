@@ -12,6 +12,7 @@
 // - 密码仅用于发起登录请求，析构时清除成员副本，绝不落日志。
 
 #include "pch.h"
+#include "Theme.h"
 #include "AutoLoginDlg.h"
 
 #include "LoginErrorText.h"
@@ -60,6 +61,7 @@ END_MESSAGE_MAP()
 BOOL CAutoLoginDlg::OnInitDialog()
 {
     CDialogEx::OnInitDialog();
+    Theme::Apply(*this);
 
     // 窗口图标与主窗口一致（任务栏显示）
     HICON hIcon = ::LoadIcon(AfxGetInstanceHandle(), MAKEINTRESOURCE(IDR_MAINFRAME));

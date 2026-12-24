@@ -139,10 +139,13 @@ void Dispatch(const Json& packet, const std::string& room, const DdpClient::Sink
                 const auto& payload = arg["payload"];
                 e.room = Field(payload, "rid");
                 e.id = Field(payload, "_id");
+                if (payload.contains("sender")) e.sender = Field(payload["sender"], "_id");
                 if (payload.contains("message"))
                 {
                     if (e.room.empty()) e.room = Field(payload["message"], "rid");
                     if (e.id.empty()) e.id = Field(payload["message"], "_id");
+                    if (e.sender.empty() && payload["message"].contains("u"))
+                        e.sender = Field(payload["message"]["u"], "_id");
                 }
             }
         }

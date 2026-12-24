@@ -2,6 +2,7 @@
 
 #include <mutex>
 #include <map>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -59,9 +60,17 @@ public:
         bool rememberMe = false;
     };
 
+    /// 按服务器与用户 ID 隔离的本机偏好。免打扰不改变服务端订阅。
+    struct ChatPreferences
+    {
+        std::set<std::string> mutedRooms, mutedUsers;
+        std::string collapsed;
+    };
+
     struct Settings
     {
         std::map<std::string, Profile> profiles;
+        std::map<std::string, ChatPreferences> chat;
         std::string serverUrl;                    ///< 最近使用的服务器地址（空 = 未设置）
         std::vector<std::string> serverHistory;   ///< 服务器地址历史（最新在前，供登录下拉）
         std::string username;                     ///< 记住的用户名（密码不存于此，见 Credential Manager）

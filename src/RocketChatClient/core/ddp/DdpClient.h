@@ -10,7 +10,7 @@ public:
     struct Event
     {
         enum Kind { Online, Offline, Refresh, Incoming, Deleted, Notification } kind = Refresh;
-        std::string room, id, title, body;
+        std::string room, id, title, body, sender;
         Message message;
     };
     using Sink = std::function<void(Event)>;

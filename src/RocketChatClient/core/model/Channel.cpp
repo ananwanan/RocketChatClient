@@ -105,6 +105,12 @@ Channel Channel::FromJson(const nlohmann::json& channelJson)
     }
     const auto lm = GetTimestampFieldSec(channelJson, "lm");
     if (lm > 0) channel.lastMessageTsSec = lm;
+    if (channelJson.contains("lastMessage"))
+    {
+        const auto& last = channelJson["lastMessage"];
+        channel.lastMessageId = GetStringField(last, "_id");
+        if (last.contains("u")) channel.lastSenderId = GetStringField(last["u"], "_id");
+    }
     return channel;
 }
 

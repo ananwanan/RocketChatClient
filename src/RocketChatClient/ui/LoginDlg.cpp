@@ -15,6 +15,7 @@
 //   共用，避免文案漂移）；凭据目标名集中于 app/AppConstants.h（B3 自动登录读取）。
 
 #include "pch.h"
+#include "Theme.h"
 #include "LoginDlg.h"
 
 #include "app/AppConstants.h"
@@ -78,6 +79,7 @@ CLoginDlg::CLoginDlg(RocketChatClientApi* api, CWnd* pParent, const std::wstring
 }
 
 BEGIN_MESSAGE_MAP(CLoginDlg, CDialogEx)
+    ON_NOTIFY_RANGE(NM_CUSTOMDRAW, IDOK, IDCANCEL, &CLoginDlg::OnDrawButton)
     ON_MESSAGE(WM_APP_LOGIN_RESULT, &CLoginDlg::OnLoginResult)
     ON_WM_CTLCOLOR()
     ON_CBN_SELCHANGE(IDC_SERVER_URL_COMBO, &CLoginDlg::OnServerSelect)
@@ -85,9 +87,15 @@ BEGIN_MESSAGE_MAP(CLoginDlg, CDialogEx)
     ON_EN_CHANGE(IDC_USERNAME_EDIT, &CLoginDlg::OnUserEdit)
 END_MESSAGE_MAP()
 
+void CLoginDlg::OnDrawButton(UINT, NMHDR* header, LRESULT* result)
+{
+    *result = Theme::DrawButton(*reinterpret_cast<NMCUSTOMDRAW*>(header));
+}
+
 BOOL CLoginDlg::OnInitDialog()
 {
     CDialogEx::OnInitDialog();
+    Theme::Apply(*this);
     m_filling = true;
 
     // 窗口图标与主窗口一致（任务栏显示）

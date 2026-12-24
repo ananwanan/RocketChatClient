@@ -5,6 +5,11 @@
 #define IDD_ROCKETCHATCLIENT_MAIN         100
 #define IDD_ROCKETCHATCLIENT_LOGIN        101
 #define IDD_ROCKETCHATCLIENT_AUTOLOGIN    102
+#define IDD_PROFILE                       103
+#define IDD_MEDIA                         104
+#define IDD_EMOJI                         105
+#define IDR_MISANS                        126
+#define IDR_FA_SOLID                      127
 #define IDR_MAINFRAME                     128
 #define IDC_STATIC_TITLE                  1000
 #define IDC_SERVER_URL_COMBO              1001
@@ -38,11 +43,28 @@
 #define IDC_DIAGNOSTICS                    1036
 #define IDC_LOCAL_SEARCH                   1037
 
+#define IDC_PROFILE                        1038
+#define IDC_EMOJI                          1039
+#define IDC_MENTION                        1040
+#define IDC_MEMBER_LIST                    1041
+#define IDC_PROFILE_NAME                   1050
+#define IDC_PROFILE_STATUS                 1051
+#define IDC_PROFILE_SIGNATURE              1052
+#define IDC_PROFILE_AVATAR                 1053
+#define IDC_PROFILE_PICK                   1054
+#define IDC_PROFILE_HINT                   1055
+#define IDC_MEDIA_SURFACE                  1060
+#define IDC_MEDIA_PLAY                     1061
+#define IDC_MEDIA_SEEK                     1062
+#define IDC_MEDIA_INFO                     1063
+#define IDC_EMOJI_FIRST                    1100
+#define IDC_EMOJI_LAST                     1159
+
 #ifdef APSTUDIO_INVOKED
 #ifndef APSTUDIO_READONLY_SYMBOLS
 #define _APS_NEXT_RESOURCE_VALUE        132
 #define _APS_NEXT_COMMAND_VALUE         32771
-#define _APS_NEXT_CONTROL_VALUE         1050
+#define _APS_NEXT_CONTROL_VALUE         1160
 #define _APS_NEXT_SYMED_VALUE           101
 #endif
 #endif

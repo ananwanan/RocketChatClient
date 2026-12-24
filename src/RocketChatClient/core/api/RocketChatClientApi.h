@@ -294,6 +294,18 @@ public:
     void Read(const std::string& room, ActionCallback done);
     void Direct(const std::string& username, ActionCallback done);
     void Profile(const std::string& id, const std::string& name, ActionCallback done);
+    struct MemberPage
+    {
+        bool success = false, sessionInvalid = false;
+        std::vector<User> users;
+        int nextOffset = 0;
+        bool more = false;
+    };
+    /// 按房间类型查询成员，支持按显示名或登录名过滤及分页。
+    void Members(const Channel& room, const std::string& filter, int offset,
+                 std::function<void(MemberPage)> done);
+    /// 更新当前用户的在线状态及签名，空签名表示删除。
+    void SetStatus(const std::string& status, const std::string& signature, ActionCallback done);
     static std::string Escape(const std::string& value);
     static Action DecodeAction(const HttpResponse& response);
 

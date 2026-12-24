@@ -152,7 +152,8 @@ MessagePager::Changes MessagePager::Merge(const std::vector<Message>& incoming,
             if (m.updatedMs < old.updatedMs) continue;
             if (old.text == m.text && old.attachment == m.attachment && old.threadId == m.threadId &&
                 old.isEdited == m.isEdited && old.filePath == m.filePath && old.replyCount == m.replyCount &&
-                old.timestampMs == m.timestampMs)
+                old.timestampMs == m.timestampMs && old.mime == m.mime && old.quotedText == m.quotedText &&
+                old.sender.username == m.sender.username && old.sender.displayName == m.sender.displayName)
             {
                 old.updatedMs = m.updatedMs;
                 continue;

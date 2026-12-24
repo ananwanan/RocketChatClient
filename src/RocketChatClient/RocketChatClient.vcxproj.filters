@@ -38,6 +38,8 @@
     <ClInclude Include="core\model\Channel.h"><Filter>Headers\core\model</Filter></ClInclude>
     <ClInclude Include="core\model\Message.h"><Filter>Headers\core\model</Filter></ClInclude>
     <ClInclude Include="core\api\RocketChatClientApi.h"><Filter>Headers\core\api</Filter></ClInclude>
+    <ClInclude Include="ui\Emoji.h"><Filter>Headers\ui</Filter></ClInclude>
+    <ClInclude Include="ui\Theme.h"><Filter>Headers\ui</Filter></ClInclude>
     <ClInclude Include="ui\MainDlg.h"><Filter>Headers\ui</Filter></ClInclude>
     <ClInclude Include="ui\LoginDlg.h"><Filter>Headers\ui</Filter></ClInclude>
     <ClInclude Include="ui\AutoLoginDlg.h"><Filter>Headers\ui</Filter></ClInclude>
@@ -49,6 +51,12 @@
     <ClCompile Include="core\ddp\DdpClient.cpp"><Filter>Sources\core\ddp</Filter></ClCompile>
     <ClCompile Include="core\net\MediaQueue.cpp"><Filter>Sources\core\net</Filter></ClCompile>
     <ClCompile Include="app\Desktop.cpp"><Filter>Sources\app</Filter></ClCompile>
+    <ClCompile Include="ui\MainCompose.cpp"><Filter>Sources\ui</Filter></ClCompile>
+    <ClCompile Include="ui\MainMedia.cpp"><Filter>Sources\ui</Filter></ClCompile>
+    <ClCompile Include="ui\MainProfile.cpp"><Filter>Sources\ui</Filter></ClCompile>
+    <ClCompile Include="ui\MainTray.cpp"><Filter>Sources\ui</Filter></ClCompile>
+    <ClCompile Include="ui\Emoji.cpp"><Filter>Sources\ui</Filter></ClCompile>
+    <ClCompile Include="ui\Theme.cpp"><Filter>Sources\ui</Filter></ClCompile>
     <ClCompile Include="ui\MainHistory.cpp"><Filter>Sources\ui</Filter></ClCompile>
     <ClCompile Include="ui\MainSync.cpp"><Filter>Sources\ui</Filter></ClCompile>
     <ClCompile Include="pch.cpp"><Filter>Sources</Filter></ClCompile>

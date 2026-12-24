@@ -49,7 +49,7 @@ void CMainDlg::Revoke()
 
 void CMainDlg::Tools()
 {
-    enum { Diagnostics = 1, Persist, Clear };
+    enum { Diagnostics = 1, Persist, Clear, Exit };
     CMenu menu;
     menu.CreatePopupMenu();
     menu.AppendMenu(MF_STRING, Diagnostics, L"诊断与转储…");
@@ -58,11 +58,14 @@ void CMainDlg::Tools()
     menu.AppendMenu(flags | (!m_canPersist ? MF_GRAYED : 0) | (m_persistent ? MF_CHECKED : 0),
                     Persist, L"在此电脑保留当前账号的消息缓存");
     menu.AppendMenu(flags, Clear, L"清空当前账号的消息缓存…");
+    menu.AppendMenu(MF_SEPARATOR);
+    menu.AppendMenu(MF_STRING, Exit, L"退出程序");
     CRect pos;
     GetDlgItem(IDC_DIAGNOSTICS)->GetWindowRect(&pos);
     const auto cmd = menu.TrackPopupMenu(TPM_RIGHTALIGN | TPM_BOTTOMALIGN | TPM_RETURNCMD |
                                           TPM_NONOTIFY | TPM_RIGHTBUTTON, pos.right, pos.top, this);
     if (m_closing || !cmd) return;
+    if (cmd == Exit) { ExitClient(); return; }
     if (cmd == Diagnostics) { Choose(true); return; }
     if (m_cacheBusy) return;
     const bool enable = cmd == Persist && !m_persistent;

@@ -2,7 +2,8 @@ RocketChatClient 4.8 — offline source inventory
 ================================================
 
 The source directories below are relative to third_party/. The application
-build uses only files from this tree plus Windows and the Visual C++ toolchain.
+uses these files, Windows, the Visual C++ toolchain and optionally a local
+MiSans.zip in the project root.
 The installer copies the licenses/ directory alongside this notice.
 See SOURCE-MANIFEST.json for upstream release URLs and original archive hashes.
 SHA256SUMS.txt lists the source files as packaged, relative to third_party/.
@@ -39,6 +40,19 @@ cmark-gfm 0.29.0.gfm.14 — see COPYING for all notices
   licenses/cmark-gfm-COPYING
   Static C build of the core and extensions. The MSVC configuration headers
   are in src/vendor-config/cmark/ at the project root.
+
+Font Awesome Free 6.7.2 — SIL Open Font License 1.1 (font)
+  Copyright (c) 2024 Fonticons, Inc. (https://fontawesome.com)
+  Reserved Font Name: "Font Awesome".
+  fontawesome-free-6.7.2/fa-solid-900.ttf (unmodified solid icon font)
+  https://github.com/FortAwesome/Font-Awesome/tree/6.7.2
+  licenses/fontawesome-free-6.7.2.txt
+
+MiSans Regular — optional local resource, Xiaomi
+  https://hyperos.mi.com/font/download
+  If supplied, the application embeds MiSans/ttf/MiSans-Regular.ttf from
+  the local MiSans.zip. The original archive is not part of this inventory.
+  Consult the MiSans license for use and redistribution of embedded builds.
 
 All other bundled upstream examples, scripts, fixtures and notices remain
 with their sources. They are not compiled into RocketChatClient. Windows,

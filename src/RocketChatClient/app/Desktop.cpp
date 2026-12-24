@@ -105,7 +105,7 @@ void Desktop::Shutdown()
     initialized = false;
 }
 
-bool Desktop::Toast(const std::wstring& title, const std::wstring& body)
+bool Desktop::Toast(const std::wstring& title, const std::wstring& body, std::function<void()> activate)
 {
     if (!initialized) return false;
     try
@@ -118,7 +118,13 @@ bool Desktop::Toast(const std::wstring& title, const std::wstring& body)
         auto nodes = xml.GetElementsByTagName(L"text");
         nodes.Item(0).AppendChild(xml.CreateTextNode(Line(title, 64)));
         nodes.Item(1).AppendChild(xml.CreateTextNode(Line(body, 140)));
-        ToastNotificationManager::CreateToastNotifier(AppId).Show(ToastNotification(xml));
+        auto notifier = ToastNotificationManager::CreateToastNotifier(AppId);
+        if (notifier.Setting() != NotificationSetting::Enabled) return false;
+        ToastNotification toast(xml);
+        toast.Activated([activate = std::move(activate)](const auto&, const auto&) noexcept {
+            try { if (activate) activate(); } catch (...) {}
+        });
+        notifier.Show(toast);
         return true;
     }
     catch (...) { return false; }

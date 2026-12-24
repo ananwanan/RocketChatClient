@@ -296,6 +296,22 @@ ConfigLoadResult CConfig::LoadLocked(std::string* errorMessage)
                                                FieldValue<bool>(item, "rememberMe", false)};
         }
     }
+    if (j.contains("chat") && j["chat"].is_object())
+    {
+        for (const auto& [key, entry] : j["chat"].items())
+        {
+            if (key.empty() || !entry.is_object()) continue;
+            auto& prefs = m_settings.chat[key];
+            auto ids = [&](const char* field, std::set<std::string>& output) {
+                if (!entry.contains(field) || !entry[field].is_array()) return;
+                for (const auto& id : entry[field])
+                    if (id.is_string() && id != "") output.insert(id.get<std::string>());
+            };
+            ids("mutedRooms", prefs.mutedRooms);
+            ids("mutedUsers", prefs.mutedUsers);
+            prefs.collapsed = FieldValue<std::string>(entry, "collapsed", {});
+        }
+    }
     m_settings.messagePollIntervalSec =
         ClampInterval(FieldValue<int>(j, "messagePollIntervalSec", m_settings.messagePollIntervalSec));
     m_settings.unreadPollIntervalSec =
@@ -367,6 +383,9 @@ bool CConfig::Save(std::string* errorMessage)
     j["messagePollIntervalSec"] = m_settings.messagePollIntervalSec;
     j["unreadPollIntervalSec"] = m_settings.unreadPollIntervalSec;
     j["language"] = m_settings.language;
+    for (const auto& [key, prefs] : m_settings.chat)
+        j["chat"][key] = {{"mutedRooms", prefs.mutedRooms}, {"mutedUsers", prefs.mutedUsers},
+                          {"collapsed", prefs.collapsed}};
     const std::string text = j.dump(4) + "\n";
 
     // 原子写：先写 .tmp 再整体替换（MoveFileExW），避免崩溃/断电产生半截配置

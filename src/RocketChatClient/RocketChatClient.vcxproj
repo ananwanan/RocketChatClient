@@ -119,6 +119,18 @@
     </ResourceCompile>
   </ItemDefinitionGroup>
   <Import Project="..\OfflineDeps.props" />
+  <PropertyGroup>
+    <MiSansZip>$(ProjectDir)..\..\MiSans.zip</MiSansZip>
+  </PropertyGroup>
+  <ItemDefinitionGroup Condition="Exists('$(MiSansZip)')">
+    <ResourceCompile>
+      <PreprocessorDefinitions>ROCKET_MISANS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ResourceCompile>
+  </ItemDefinitionGroup>
+  <Target Name="PrepareMiSans" BeforeTargets="ResourceCompile" Condition="Exists('$(MiSansZip)')"
+          Inputs="$(MiSansZip)" Outputs="$(IntDir)MiSans\ttf\MiSans-Regular.ttf">
+    <Unzip SourceFiles="$(MiSansZip)" DestinationFolder="$(IntDir)" Include="MiSans/ttf/MiSans-Regular.ttf" />
+  </Target>
   <ItemGroup>
     <ClInclude Include="core\util\Markdown.h" />
     <ClInclude Include="core\storage\HistoryStore.h" />
@@ -427,6 +439,8 @@
     <ClInclude Include="core\model\Channel.h" />
     <ClInclude Include="core\model\Message.h" />
     <ClInclude Include="core\api\RocketChatClientApi.h" />
+    <ClInclude Include="ui\Emoji.h" />
+    <ClInclude Include="ui\Theme.h" />
     <ClInclude Include="ui\MainDlg.h" />
     <ClInclude Include="ui\LoginDlg.h" />
     <ClInclude Include="ui\AutoLoginDlg.h" />
@@ -446,6 +460,12 @@
     <ClCompile Include="app\Desktop.cpp">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
     </ClCompile>
+    <ClCompile Include="ui\MainCompose.cpp" />
+    <ClCompile Include="ui\MainMedia.cpp" />
+    <ClCompile Include="ui\MainProfile.cpp" />
+    <ClCompile Include="ui\MainTray.cpp" />
+    <ClCompile Include="ui\Emoji.cpp" />
+    <ClCompile Include="ui\Theme.cpp" />
     <ClCompile Include="ui\MainHistory.cpp" />
     <ClCompile Include="ui\MainSync.cpp" />
     <ClCompile Include="pch.cpp">

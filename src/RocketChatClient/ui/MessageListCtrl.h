@@ -1,52 +1,17 @@
 #pragma once
 
 #include "core/model/Message.h"
+#include "Emoji.h"
 
 #include <cstddef>
 #include <map>
+#include <set>
 #include <functional>
 #include <string>
 #include <vector>
 
-// 依赖预编译头 pch.h 提供的 MFC 头（afxwin.h：CWnd / CDC 等），与
-// MainDlg.h / ChannelListCtrl.h 的约定一致。
-
-/// \brief 消息列表控件（里程碑 C3）：主窗口右侧的聊天气泡消息列表。
-///
-/// 【为什么不是 CListCtrl + LVS_OWNERDATA】docs/01 原规划用报表模式列表视图 +
-/// LVS_OWNERDATA 虚拟化，但经实测核实（SDK 10.0.26100.0 commctrl.h 无任何
-/// LVM_*HEIGHT* 消息；MFC CListCtrl 无 SetItemHeight），Win32 列表视图**不支持
-/// 设置行高**（报表模式行高统一由内部字体度量决定），无法承载"变高消息气泡"
-/// （单行短消息与多行长消息必须不同行高）。故本控件为自绘 CWnd，以等价方式
-/// 实现 LVS_OWNERDATA 的虚拟化目标：
-/// - **仅可见行参与布局与绘制**：行高前缀和 + 二分查找定位可见区间，1000+
-///   消息滚动时绘制成本恒为"可见行数"，与总量无关；
-/// - **消息数据不整表物化到控件**：每行仅缓存绘制所需的 UTF-16 文本与布局
-///   结果（原始 Message 由 MessagePager 持有）；
-/// - 原生滚动条（WS_VSCROLL + SetScrollInfo）+ 自管理滚动偏移：前插更早历史
-///   时偏移量精确补偿，视口内容零跳动。
-///
-/// 【气泡布局】每行一条消息，行高按内容计算：
-/// - 普通消息：头像占位（34px 圆形 + 显示名首字母，颜色按 userId 哈希确定性
-///   取色；真实头像拉取归 F1）+ 昵称/时间头行 + 圆角气泡内自动换行正文；
-///   他人消息靠左、本人消息（sender.userId == SetSelfUserId 注入值）靠右；
-/// - 连续同发送者且间隔 ≤5 分钟的消息合并显示（grouped）：省略头像与头行，
-///   气泡与上一条对齐；
-/// - 系统消息（Message::isSystem）：居中灰色文本，无气泡无头像；
-/// - 已编辑消息（Message::isEdited）：头行时间后附"· 已编辑"灰色标记；
-/// - 空文本消息（如纯附件，F2 渲染附件前）：气泡内灰色"（附件）"占位。
-///
-/// 【上拉加载历史】用户滚动（滚轮/滚动条/键盘）使偏移到达顶部阈值内时，经
-/// SetLoadMoreCallback 注入的回调通知父窗口（CMainDlg 据此调 GetChannelHistory
-/// 拉更早一页）；结果经 PrependMessages 前插并保位。控件不感知"是否还有更多"
-/// （由 MessagePager 与父窗口把关），只负责"到顶了"这一事件。
-///
-/// 【线程/重入】所有方法仅 UI 线程调用；加载回调在滚轮/滚动条/按键处理中
-/// 同步触发（父窗口回调内不得再做阻塞操作——实际仅发起异步请求）。
-///
-/// 【用法】CMainDlg::OnInitDialog 经 AfxRegisterWndClass + CreateEx 动态创建
-/// （本控件无对话框模板资源），SetFont 继承对话框字体；布局由 CMainDlg::
-/// LayoutControls 的 MoveWindow 完成。
+/// 变高消息气泡。行高前缀和用于定位可见行，折叠行高度视为零。
+/// 普通行复用布局，线程回复根据已加载的父消息更新。数据与绘制都在 UI 线程。
 class CMessageListCtrl : public CWnd
 {
 public:
@@ -60,6 +25,9 @@ public:
     /// \brief 设置当前登录用户 ID（本人消息靠右显示的判定依据；空串表示
     ///        全部消息按"他人"靠左渲染）。需在 SetMessages 之前调用。
     void SetSelfUserId(const std::string& userId);
+
+    /// 设置当前登录站点，只有同站上传附件才显示下载或预览入口。
+    void SetServerUrl(const std::string& url) { m_server = url; }
 
     /// \brief 设置空列表提示文本（无消息时居中灰色显示；空串 = 不显示）。
     void SetEmptyHint(const std::wstring& text);
@@ -82,15 +50,30 @@ public:
     ///        须覆盖本控件——典型用法：CMainDlg 以捕获 this 的 lambda 注入）。
     void SetLoadMoreCallback(std::function<void()> callback);
 
+    /// 切换到搜索视图前保存阅读位置及折叠状态，回到会话时按消息 ID 定位。
+    struct ReadingPosition
+    {
+        std::string id, tail;
+        int inset = 0;
+        std::set<std::string> folded;
+    };
+    ReadingPosition Remember() const;
+    void Restore(const ReadingPosition& position);
     bool AtEnd() const { return MaxScroll() - m_scrollPos < 12; }
     void ToEnd();
     void RefreshDate();
     void Update(const std::vector<Message>& messages, bool follow);
     void Avatar(const std::string& id, std::vector<unsigned char> pixels);
-    std::string Hit(CPoint screen) const;
+    enum class Part { None, Body, Avatar, Group, Attachment, Links };
+    /// 将屏幕坐标定位到气泡、头像、分组开关或操作区域。
+    std::string Hit(CPoint screen, Part* part = nullptr) const;
+    /// 用户主动点击附件或链接时回调父窗口。
+    void SetActivateCallback(std::function<void(const std::string&, bool)> fn) { m_activate = std::move(fn); }
 
 protected:
     afx_msg void OnPaint();
+    afx_msg void OnLButtonUp(UINT flags, CPoint point);
+    afx_msg BOOL OnSetCursor(CWnd* window, UINT hit, UINT message);
     afx_msg BOOL OnEraseBkgnd(CDC* pDC);
     afx_msg void OnSize(UINT nType, int cx, int cy);
     afx_msg void OnVScroll(UINT nSBCode, UINT nPos, CScrollBar* pScrollBar);
@@ -106,9 +89,15 @@ private:
     {
         // ---- 源数据（宽度变化重布局、相邻行分组判定用）----
         std::string id;
-        std::string sourceText, attachment, senderLabel;
+        std::string sourceText, attachment, senderLabel, quotedText, filePath;
+        std::wstring fileAction, linkAction;
+        std::shared_ptr<Emoji::Layout> emoji;
+        Message::Media media = Message::Media::File;
+        bool hidden = false, folded = false;
+        size_t groupSize = 1;
+        int ActionHeight() const { return fileAction.empty() && linkAction.empty() ? 0 : 26; }
         int replyCount = 0;
-        bool wasReply = false;
+        bool wasReply = false, encrypted = false;
         std::string senderId;        ///< 发送者 userId（系统消息为空）
         long long timestampMs = 0;   ///< 发送时间（epoch 毫秒；0 = 未知）
         bool isSystem = false;       ///< 系统消息（居中灰色文本）
@@ -185,10 +174,17 @@ private:
     ///        非 const：GetDC/ReleaseDC 在 MFC 中声明为非 const。
     void MeasureText(const std::wstring& text, int wrapWidth, int* outWidth, int* outHeight);
 
+    CRect GroupRect(const RowLayout& row, int top, int width) const;
+    void ToggleMessages(const std::string& id);
+    void RevealNewTail(const std::string& previousTail);
+    std::function<void(const std::string&, bool)> m_activate;
+    std::set<std::string> m_folded;
+    int m_lastClientHeight = 0;
     std::map<std::string, std::vector<unsigned char>> m_images;
     std::vector<RowLayout> m_rows;       ///< 行布局（旧→新，与显示顺序一致）
     std::vector<int> m_prefix;           ///< 行高前缀和（size = 行数 + 1）
     std::wstring m_emptyHint;            ///< 空列表提示文本
+    std::string m_server;
     std::string m_selfUserId;            ///< 当前登录用户 ID（本人消息判定）
     int m_scrollPos = 0;                 ///< 当前滚动偏移（像素，0 = 顶部）
     int m_displayDate = 0;

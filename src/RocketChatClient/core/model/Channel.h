@@ -31,6 +31,7 @@ struct Channel
     bool encrypted = false;
     bool subscribed = false;
     bool muted = false;
+    std::string lastSenderId, lastMessageId; ///< 断线轮询时用于免打扰与通知去重
 
     /// \brief 显示名：title → name → "#" + peerUsername → roomId → 空串。
     std::string DisplayName() const;

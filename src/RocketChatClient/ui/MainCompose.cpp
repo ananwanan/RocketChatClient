@@ -1,0 +1,200 @@
+#include "pch.h"
+#include "MainDlg.h"
+#include "TextConv.h"
+#include "Theme.h"
+#include "Emoji.h"
+#include <algorithm>
+#include <cwctype>
+
+namespace
+{
+class CEmojiDlg final : public CDialogEx
+{
+public:
+    explicit CEmojiDlg(CWnd* parent) : CDialogEx(IDD_EMOJI, parent) {}
+    std::wstring selected;
+private:
+    CFont m_emoji;
+    CButton m_buttons[_countof(Emoji::Palette)];
+    BOOL OnInitDialog() override
+    {
+        CDialogEx::OnInitDialog();
+        Theme::Apply(*this);
+        static_assert(_countof(Emoji::Palette) == IDC_EMOJI_LAST - IDC_EMOJI_FIRST + 1);
+        CRect r;
+        GetClientRect(&r);
+        int width = (r.Width() - 12) / 10, height = (r.Height() - 12) / 6;
+        m_emoji.CreateFont(-(std::min)(height - 8, 25), 0, 0, 0, FW_NORMAL, FALSE, FALSE, 0,
+                           DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, L"Segoe UI Emoji");
+        for (int i = 0; i < _countof(Emoji::Palette); ++i)
+        {
+            const int x = 6 + i % 10 * width, y = 6 + i / 10 * height;
+            m_buttons[i].Create(Emoji::Palette[i].value, WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON,
+                                CRect(x, y, x + width - 2, y + height - 2), this, IDC_EMOJI_FIRST + i);
+            m_buttons[i].SetFont(&m_emoji);
+        }
+        CenterWindow();
+        return TRUE;
+    }
+    BOOL OnCommand(WPARAM wp, LPARAM lp) override
+    {
+        int id = LOWORD(wp);
+        if (id >= IDC_EMOJI_FIRST && id <= IDC_EMOJI_LAST && HIWORD(wp) == BN_CLICKED)
+        {
+            CString value;
+            GetDlgItemText(id, value);
+            selected = value.GetString();
+            EndDialog(IDOK);
+            return TRUE;
+        }
+        return CDialogEx::OnCommand(wp, lp);
+    }
+};
+}
+
+void CMainDlg::Emoji()
+{
+    CEmojiDlg dialog(this);
+    const auto epoch = m_epoch;
+    if (dialog.DoModal() == IDOK && m_epoch == epoch) Insert(dialog.selected);
+}
+
+void CMainDlg::Insert(const std::wstring& value)
+{
+    if (m_closing || m_denied || m_room.encrypted || m_search || m_room.roomId.empty()) return;
+    auto edit = GetDlgItem(IDC_COMPOSE);
+    edit->SetFocus();
+    edit->SendMessage(EM_REPLACESEL, TRUE, reinterpret_cast<LPARAM>(value.c_str()));
+    edit->SendMessage(EM_SCROLLCARET);
+}
+
+void CMainDlg::Mention(const std::string& username)
+{
+    if (m_search) CancelSearch();
+    const auto text = Text(IDC_COMPOSE);
+    DWORD pos = 0;
+    SendDlgItemMessage(IDC_COMPOSE, EM_GETSEL, reinterpret_cast<WPARAM>(&pos));
+    std::wstring token = pos && pos <= text.size() && !iswspace(text[pos - 1]) ? L" @" : L"@";
+    if (!username.empty()) token += Utf8ToWide(username) + L" ";
+    Insert(token);
+}
+
+bool CMainDlg::MentionToken(int& start, int& end, std::wstring& filter) const
+{
+    if (m_search || m_denied || m_room.encrypted || m_room.roomId.empty() ||
+        (m_room.type == Channel::TYPE_DIRECT && m_room.usernames.size() <= 2)) return false;
+    DWORD a = 0, b = 0;
+    ::SendDlgItemMessage(m_hWnd, IDC_COMPOSE, EM_GETSEL, reinterpret_cast<WPARAM>(&a), reinterpret_cast<LPARAM>(&b));
+    const auto text = Text(IDC_COMPOSE);
+    if (!a || a != b || b > text.size()) return false;
+    end = static_cast<int>(b);
+    start = end;
+    while (start > 0 && end - start <= 80)
+    {
+        const wchar_t ch = text[--start];
+        if (ch == L'@')
+        {
+            if (start && (iswalnum(text[start - 1]) || wcschr(L"._-@", text[start - 1]))) return false;
+            filter = text.substr(start + 1, end - start - 1);
+            return true;
+        }
+        if (iswspace(ch) || wcschr(L",;:()[]/\\，。！？", ch)) break;
+    }
+    return false;
+}
+
+void CMainDlg::CloseMembers()
+{
+    ++m_memberTicket;
+    m_memberDue = m_memberMore = 0;
+    m_memberFetching = false;
+    if (m_members.GetSafeHwnd()) m_members.ShowWindow(SW_HIDE);
+}
+
+void CMainDlg::OnComposeChanged()
+{
+    if (!m_ready || m_closing) return;
+    CloseMembers();
+    int start, end;
+    if (MentionToken(start, end, m_memberFilter)) m_memberDue = GetTickCount64() + 160;
+}
+
+void CMainDlg::PositionMembers()
+{
+    CRect compose;
+    GetDlgItem(IDC_COMPOSE)->GetWindowRect(compose);
+    ScreenToClient(compose);
+    const int height = (std::min)(8, m_members.GetCount()) * m_members.GetItemHeight(0) + 6;
+    m_members.SetWindowPos(&wndTop, compose.left, (std::max)(4, static_cast<int>(compose.top) - height - 4),
+                           (std::min)(360, compose.Width()), height, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+}
+
+void CMainDlg::FetchMembers(int offset)
+{
+    m_memberDue = 0;
+    int start, end;
+    if (!MentionToken(start, end, m_memberFilter) || m_memberFetching) return;
+    m_memberFetching = true;
+    m_api->Members(m_room, WideToUtf8(m_memberFilter), offset,
+        Bind([ticket = ++m_memberTicket, offset](CMainDlg& ui, const Api::MemberPage& page) {
+            if (ui.Invalid(page.sessionInvalid) || ticket != ui.m_memberTicket) return;
+            ui.m_memberFetching = false;
+            int start, end;
+            std::wstring token;
+            if (!ui.MentionToken(start, end, token) || token != ui.m_memberFilter) return ui.CloseMembers();
+            auto& names = ui.m_memberNames;
+            auto& list = ui.m_members;
+            if (!offset)
+            {
+                names.clear();
+                list.ResetContent();
+            }
+            else if (ui.m_memberMore) list.DeleteString(list.GetCount() - 1);
+            const int before = list.GetCount();
+            auto add = [&](const User& u) {
+                if (u.username.empty() || u.userId == ui.m_self.userId || u.username == ui.m_self.username ||
+                    u.username.find_first_of(" \t\r\n@") != std::string::npos ||
+                    std::find(names.begin(), names.end(), u.username) != names.end()) return;
+                auto label = L"@" + Utf8ToWide(u.username);
+                if (!u.displayName.empty() && u.displayName != u.username) label += L"   ·   " + Utf8ToWide(u.displayName);
+                if (list.AddString(label.c_str()) >= 0) names.push_back(u.username);
+            };
+            if (page.success)
+                for (const auto& user : page.users) add(user);
+            else if (!offset)
+            {
+                // 部分部署不允许读取完整成员列表，保留历史发言人候选。
+                CString needle(token.c_str());
+                needle.MakeLower();
+                for (const auto& message : ui.m_pager.Messages())
+                {
+                    CString label(Utf8ToWide(message.sender.username + " " + message.sender.displayName).c_str());
+                    label.MakeLower();
+                    if (needle.IsEmpty() || label.Find(needle) >= 0) add(message.sender);
+                }
+                ui.Status(L"暂时无法读取成员列表，仅列出已加载的发言人");
+            }
+            ui.m_memberMore = page.more && (!offset || list.GetCount() > before) ? page.nextOffset : 0;
+            if (ui.m_memberMore) list.AddString(L"更多成员…");
+            if (list.GetCount() == 0) return ui.CloseMembers();
+            list.SetCurSel((std::min)(before, list.GetCount() - 1));
+            ui.PositionMembers();
+        }));
+}
+
+void CMainDlg::AcceptMention()
+{
+    const int index = m_members.GetCurSel();
+    if (index == LB_ERR || m_memberFetching) return;
+    GetDlgItem(IDC_COMPOSE)->SetFocus();
+    if (index == static_cast<int>(m_memberNames.size()) && m_memberMore)
+        return FetchMembers(m_memberMore);
+    int start, end;
+    std::wstring token;
+    if (index >= static_cast<int>(m_memberNames.size()) || !MentionToken(start, end, token) ||
+        token != m_memberFilter) return CloseMembers();
+    const auto name = m_memberNames[index];
+    CloseMembers();
+    SendDlgItemMessage(IDC_COMPOSE, EM_SETSEL, start, end);
+    Insert(L"@" + Utf8ToWide(name) + L" ");
+}

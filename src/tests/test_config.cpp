@@ -137,6 +137,10 @@ void TestSaveAndLoadRoundTrip()
     settings.messagePollIntervalSec = 10;
     settings.unreadPollIntervalSec = 60;
     settings.language = "en-US";
+    settings.chat["first"].mutedRooms.insert("channel");
+    settings.chat["first"].mutedUsers.insert("member");
+    settings.chat["first"].collapsed = "pd";
+    settings.chat["second"].collapsed = "c";
     settings.serverHistory = {"https://chat.example.com", "https://old.example.com"};
     config.SetSettings(settings);
 
@@ -175,6 +179,15 @@ void TestSaveAndLoadRoundTrip()
     TEST_ASSERT_EQ(back.messagePollIntervalSec, 10);
     TEST_ASSERT_EQ(back.unreadPollIntervalSec, 60);
     TEST_ASSERT(back.language == "en-US");
+    TEST_ASSERT(back.chat.size() == 2);
+    if (back.chat.count("first") && back.chat.count("second"))
+    {
+        TEST_ASSERT(back.chat.at("first").mutedRooms.count("channel"));
+        TEST_ASSERT(back.chat.at("first").mutedUsers.count("member"));
+        TEST_ASSERT(back.chat.at("first").collapsed == "pd");
+        TEST_ASSERT(back.chat.at("second").mutedUsers.empty());
+        TEST_ASSERT(back.chat.at("second").collapsed == "c");
+    }
     TEST_ASSERT_EQ(static_cast<int>(back.serverHistory.size()), 2);
     TEST_ASSERT(back.serverHistory[0] == "https://chat.example.com");
     TEST_ASSERT(back.serverHistory[1] == "https://old.example.com");

@@ -1,7 +1,6 @@
 #include "pch.h"
 #include "MainDlg.h"
 #include "TextConv.h"
-#include "app/Desktop.h"
 #include <algorithm>
 #include <chrono>
 
@@ -39,6 +38,7 @@ void CMainDlg::HistoryPage(bool older)
             ui.m_nextPoll = GetTickCount64() + 5000;
             return;
         }
+        const bool follow = !older && (ui.m_view.GetRowCount() == 0 || ui.m_view.AtEnd());
         ui.m_denied = false;
         ui.ResetPreview();
         std::vector<Message> page;
@@ -83,7 +83,7 @@ void CMainDlg::HistoryPage(bool older)
         ui.Avatars(page);
         if (!ui.m_search)
         {
-            ui.Render(!older);
+            ui.Render(follow);
             ui.Status(L"已加载 " + std::to_wstring(ui.m_pager.Size()) +
                       (ui.m_pager.HasMore() ? L" 条 · 向上滚动加载更早消息" : L" 条 · 已到最早消息"));
         }
@@ -177,9 +177,28 @@ void CMainDlg::Apply(const std::vector<Message>& items, const std::vector<std::s
     if (CanCache()) m_store.Save(m_room.roomId, valid, removed);
     if (!m_initial && (!valid.empty() || !removed.empty()))
     {
-        const bool showingPreview = !m_preview.empty() && !m_search;
-        ResetPreview();
-        if (showingPreview) { m_view.SetMessages({}); Controls(); }
+        // 首页响应之前的推送只修订正在显示的快照，不能让单条推送清空整个缓存视口。
+        ++m_previewTicket;
+        if (!m_preview.empty())
+        {
+            std::erase_if(m_preview, [&](const Message& m) {
+                return std::find(removed.begin(), removed.end(), m.messageId) != removed.end();
+            });
+            for (const auto& m : valid)
+            {
+                auto same = [&](const Message& old) { return old.messageId == m.messageId; };
+                auto it = std::find_if(m_preview.begin(), m_preview.end(), same);
+                if (m.removed || m.encrypted)
+                {
+                    if (it != m_preview.end()) m_preview.erase(it);
+                }
+                else if (it == m_preview.end()) m_preview.push_back(m);
+                else if (it->updatedMs <= m.updatedMs) *it = m;
+            }
+            std::stable_sort(m_preview.begin(), m_preview.end(),
+                             [](const auto& a, const auto& b) { return a.timestampMs < b.timestampMs; });
+            if (!m_search) m_view.Update(m_preview, m_view.AtEnd());
+        }
     }
     bool follow = !m_search && m_view.AtEnd();
     const auto diff = m_pager.Merge(valid, removed);
@@ -222,11 +241,11 @@ void CMainDlg::Apply(const std::vector<Message>& items, const std::vector<std::s
         if (m.sender.userId == m_self.userId || m.isSystem || m.removed) continue;
         m_needRead = true;
         if (!follow) ++m_unseen;
-        if (notify && m_initial && !m_room.muted && !m.isEdited)
+        if (notify && m_initial && !m.isEdited)
         {
             auto title = CChannelListCtrl::FormatName(m_room);
             if (m_room.type != Channel::TYPE_DIRECT) title += L"  ·  " + Utf8ToWide(m.sender.displayName);
-            Alert(m.messageId, title, Utf8ToWide(m.text.empty() ? m.attachment : m.text));
+            Alert(m.roomId, m.sender.userId, m.messageId, title, Utf8ToWide(m.text.empty() ? m.attachment : m.text));
         }
     }
     Avatars(diff.added);
@@ -285,26 +304,9 @@ void CMainDlg::Receive(const Event& e)
             m_store.Save(e.room, {}, {e.id});
         break;
     case Event::Notification:
-        if (e.room != m_room.roomId && (!e.title.empty() || !e.body.empty()))
-            Alert(e.id, Utf8ToWide(e.title), Utf8ToWide(e.body));
+        if ((e.room != m_room.roomId || !m_initial) && (!e.title.empty() || !e.body.empty()))
+            Alert(e.room, e.sender, e.id, Utf8ToWide(e.title), Utf8ToWide(e.body));
         break;
-    }
-}
-
-void CMainDlg::Alert(const std::string& id, std::wstring title, std::wstring body)
-{
-    if (Focused() || m_self.status == "busy") return;
-    if (m_notified.size() >= 1024) m_notified.clear();
-    if (!id.empty() && !m_notified.insert(id).second) return;
-    const auto now = GetTickCount64();
-    if (m_lastAlert && now - m_lastAlert < 1500) return;
-    m_lastAlert = now;
-    if (title.empty()) title = L"Rocket.Chat";
-    if (body.empty()) body = L"收到新消息";
-    if (!Desktop::Toast(title, body))
-    {
-        FLASHWINFO info{sizeof(info), m_hWnd, FLASHW_TRAY, 3, 0};
-        ::FlashWindowEx(&info);
     }
 }
 
@@ -334,7 +336,7 @@ void CMainDlg::Profile(const Channel& room)
     m_api->Profile(room.peerId, room.peerUsername, Bind([id = room.roomId](CMainDlg& ui, const Action& a) {
         if (ui.Invalid(a.sessionInvalid) || !a.success || a.user.userId.empty()) return;
         ui.m_presence[id] = a.user.status;
-        if (!ui.m_browsing) ui.ShowRooms();
+        if (!ui.m_browsing) ui.m_list.SetPresence(id, a.user.status);
         Message item;
         item.sender = a.user;
         ui.Avatars({item});
@@ -348,8 +350,9 @@ void CMainDlg::Search(bool next, bool local)
     if (local ? (!CanCache() || m_cacheBusy) : !m_initial) return;
     CString term(Text(IDC_SEARCH_TERM).c_str());
     term.Trim();
-    if (term.IsEmpty()) { CancelSearch(); return; }
-    const auto query = WideToUtf8(term.GetString());
+    if (term.IsEmpty() && !local && !next) { if (m_search) CancelSearch(); return; }
+    if (!m_search) m_returnPosition = m_view.Remember();
+    const auto query = next ? m_term : WideToUtf8(term.GetString());
     if (!next || local != m_localSearch || query != m_term)
     {
         m_term = query;
@@ -360,12 +363,12 @@ void CMainDlg::Search(bool next, bool local)
     }
     m_localSearch = local;
     m_searching = m_search = true;
-    m_view.SetEmptyHint(L"正在搜索…");
+    m_view.SetEmptyHint(m_term.empty() ? L"正在读取本地缓存…" : L"正在搜索…");
     Controls();
     const auto number = ++m_query;
     if (local)
     {
-        Status(L"正在搜索当前会话的本地缓存…");
+        Status(m_term.empty() ? L"正在读取本地缓存…" : L"正在搜索当前会话的本地缓存…");
         m_store.Read(m_room.roomId, m_term, m_offset, Page,
             Bind([number](CMainDlg& ui, const HistoryStore::Result& out) {
                 if (ui.m_query != number) return;
@@ -412,7 +415,8 @@ void CMainDlg::SearchPage(const std::vector<Message>& page, bool more)
     m_more = more && before != m_results.size();
     std::stable_sort(m_results.begin(), m_results.end(),
                      [](const auto& a, const auto& b) { return a.timestampMs < b.timestampMs; });
-    m_view.SetEmptyHint(m_localSearch ? L"本地缓存没有匹配记录，可使用在线搜索" : L"没有找到匹配的消息");
+    m_view.SetEmptyHint(m_term.empty() ? L"当前会话尚无本地记录" :
+                        (m_localSearch ? L"本地缓存没有匹配记录，可使用在线搜索" : L"没有找到匹配的消息"));
     m_view.Update(m_results, first);
     Status(std::wstring(m_localSearch ? L"本地缓存" : L"在线搜索") + L" · 找到 " +
            std::to_wstring(m_results.size()) + L" 条消息，按 Esc 返回会话");
@@ -425,7 +429,9 @@ void CMainDlg::CancelSearch()
     m_searching = m_search = m_localSearch = m_more = false;
     m_results.clear();
     Set(IDC_SEARCH_TERM, L"");
-    Render(true);
+    Render(false);
+    m_view.Restore(m_returnPosition);
+    m_returnPosition = {};
     Controls();
     Status(L"已返回会话");
 }
