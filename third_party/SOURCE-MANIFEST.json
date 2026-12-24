@@ -1,0 +1,68 @@
+[
+  {
+    "library": "cmark-gfm",
+    "version": "0.29.0.gfm.14",
+    "source_url": "https://github.com/github/cmark-gfm/archive/refs/tags/0.29.0.gfm.14.zip",
+    "archive_bytes": 344474,
+    "archive_sha256": "6384103f6141c6fb1fcd2d456f2a86b02e3a9ebb0f1ccadc837d7e20abd08018",
+    "archive_sha3_256": "5e00da496fc202972b61d9e2c565032d4698b616ad18f854ccd1ea650ecf99d9",
+    "official_sha3_256": null,
+    "archive_commit": "7fe8904ee31fa24b772ae565c4908b1394850de6",
+    "verified_extracted_files": 162
+  },
+  {
+    "library": "fmt",
+    "version": "12.2.1",
+    "source_url": "https://github.com/fmtlib/fmt/archive/refs/tags/12.2.1.zip",
+    "archive_bytes": 793314,
+    "archive_sha256": "d00e6eb3bb9588becf8021b496f3e39f4a3ad368486819ec05f2ee4c5777b366",
+    "archive_sha3_256": "20280dc0e867d8dc59c9b49203b662a2f943fbd6d5f63e9d86c953760ee2b9a4",
+    "official_sha3_256": null,
+    "archive_commit": "208219daff58f2a7438f6931cc2ddc358acf33ef",
+    "verified_extracted_files": 142
+  },
+  {
+    "library": "nlohmann/json",
+    "version": "3.12.0",
+    "source_url": "https://github.com/nlohmann/json/archive/refs/tags/v3.12.0.zip",
+    "archive_bytes": 10157355,
+    "archive_sha256": "34660b5e9a407195d55e8da705ed26cc6d175ce5a6b1fb957e701fb4d5b04022",
+    "archive_sha3_256": "566cca85730c39dd0f467665f720782f2fec161a465a47064965802743659f9f",
+    "official_sha3_256": null,
+    "archive_commit": "55f93686c01528224f448c19128836e7df245f72",
+    "verified_extracted_files": 1163
+  },
+  {
+    "library": "spdlog",
+    "version": "1.17.0",
+    "source_url": "https://github.com/gabime/spdlog/archive/refs/tags/v1.17.0.zip",
+    "archive_bytes": 364388,
+    "archive_sha256": "b11912a82d149792fef33fabd0503b13d54aeac25c1464755461d4108ea71fc2",
+    "archive_sha3_256": "370d2ab18977f790465cdf9f67d3ab836a610b59b2a82e4a7288eadc203c48f8",
+    "official_sha3_256": null,
+    "archive_commit": "79524ddd08a4ec981b7fea76afd08ee05f83755d",
+    "verified_extracted_files": 177
+  },
+  {
+    "library": "SQLite amalgamation",
+    "version": "3.55.0",
+    "source_url": "https://www.sqlite.org/2026/sqlite-amalgamation-3550000.zip",
+    "archive_bytes": 3076745,
+    "archive_sha256": "c3408626159420e3096ff78825648787eb92e3e1250ecbae1ea096cfeb1fd782",
+    "archive_sha3_256": "d1ae05ff834bde94ce8d795034d3727ea12fae09711b96703539ba580b824214",
+    "official_sha3_256": "d1ae05ff834bde94ce8d795034d3727ea12fae09711b96703539ba580b824214",
+    "archive_commit": null,
+    "verified_extracted_files": 4
+  },
+  {
+    "library": "SQLite full source",
+    "version": "3.55.0",
+    "source_url": "https://www.sqlite.org/2026/sqlite-src-3550000.zip",
+    "archive_bytes": 15252110,
+    "archive_sha256": "253298b330bb5c78035db3334610b7aad3f03f92f6079a667ab22d58e3c91a8f",
+    "archive_sha3_256": "1f452f4ec87773effe57e6cb21a437383b90837d4ad68873de3cecca3c193f0f",
+    "official_sha3_256": "1f452f4ec87773effe57e6cb21a437383b90837d4ad68873de3cecca3c193f0f",
+    "archive_commit": null,
+    "verified_extracted_files": 2332
+  }
+]

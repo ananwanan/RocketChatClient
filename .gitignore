@@ -1,0 +1,7 @@
+# 构建输出与中间文件（见 AGENTS.md：不入库）
+build/
+
+# Visual Studio 用户/缓存文件
+.vs/
+*.user
+*.suo

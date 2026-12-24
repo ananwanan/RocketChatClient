@@ -1,0 +1,46 @@
+RocketChatClient 4.8 — offline source inventory
+================================================
+
+The source directories below are relative to third_party/. The application
+build uses only files from this tree plus Windows and the Visual C++ toolchain.
+The installer copies the licenses/ directory alongside this notice.
+See SOURCE-MANIFEST.json for upstream release URLs and original archive hashes.
+SHA256SUMS.txt lists the source files as packaged, relative to third_party/.
+
+SQLite 3.55.0 — public domain
+  sqlite3/              Official amalgamation (sqlite-amalgamation-3550000).
+  sqlite-src-3550000/   Full source release, including generators and tests.
+  https://www.sqlite.org/2026/sqlite-amalgamation-3550000.zip
+  https://www.sqlite.org/2026/sqlite-src-3550000.zip
+  licenses/SQLite-LICENSE.md
+  Only sqlite3/sqlite3.c is compiled. shell.c is not an application entry point.
+
+nlohmann/json 3.12.0 — MIT
+  json-3.12.0/
+  https://github.com/nlohmann/json/tree/v3.12.0
+  licenses/json-LICENSE.MIT and licenses/json-LICENSES/
+  The build uses the multi-header distribution in include/nlohmann.
+
+spdlog 1.17.0 — MIT
+  spdlog-1.17.0/
+  https://github.com/gabime/spdlog/tree/v1.17.0
+  licenses/spdlog-LICENSE
+  Header-only with SPDLOG_FMT_EXTERNAL. The upstream bundled fmt is unused.
+
+fmt 12.2.1 — see upstream license and exception
+  fmt-12.2.1/
+  https://github.com/fmtlib/fmt/tree/12.2.1
+  licenses/fmt-LICENSE
+  Header-only for wide-string formatting and the spdlog backend.
+
+cmark-gfm 0.29.0.gfm.14 — see COPYING for all notices
+  cmark-gfm-0.29.0.gfm.14/
+  https://github.com/github/cmark-gfm/tree/0.29.0.gfm.14
+  licenses/cmark-gfm-COPYING
+  Static C build of the core and extensions. The MSVC configuration headers
+  are in src/vendor-config/cmark/ at the project root.
+
+All other bundled upstream examples, scripts, fixtures and notices remain
+with their sources. They are not compiled into RocketChatClient. Windows,
+the Windows SDK, MSVC, MFC and the optional Inno Setup compiler are platform
+or build prerequisites and are not redistributed as third-party sources.

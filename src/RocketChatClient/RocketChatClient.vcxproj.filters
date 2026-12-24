@@ -1,0 +1,124 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup>
+    <Filter Include="Headers"><UniqueIdentifier>{fe803ffc-4fe7-5593-a6fd-8ede5f21066d}</UniqueIdentifier></Filter>
+    <Filter Include="Headers\app"><UniqueIdentifier>{b34def89-b4bb-5bec-815d-a4fcd3e9e0f0}</UniqueIdentifier></Filter>
+    <Filter Include="Headers\core"><UniqueIdentifier>{38440db9-979b-581c-ac1e-63d533378024}</UniqueIdentifier></Filter>
+    <Filter Include="Headers\core\api"><UniqueIdentifier>{e5e6b143-4aa1-5f1b-bd7a-545f3b58de7a}</UniqueIdentifier></Filter>
+    <Filter Include="Headers\core\ddp"><UniqueIdentifier>{c718e4a1-bf8e-5de5-b667-6687e57c0f2e}</UniqueIdentifier></Filter>
+    <Filter Include="Headers\core\model"><UniqueIdentifier>{909c5e17-0a17-5b82-a6b7-65f67640a155}</UniqueIdentifier></Filter>
+    <Filter Include="Headers\core\net"><UniqueIdentifier>{88679e01-2d24-55ba-883e-5eba6e0b8905}</UniqueIdentifier></Filter>
+    <Filter Include="Headers\core\util"><UniqueIdentifier>{bad6119b-54b2-5837-bc0f-b1e6d58491ea}</UniqueIdentifier></Filter>
+    <Filter Include="Headers\ui"><UniqueIdentifier>{7c19534c-db4e-5f6e-9452-be06b35d4723}</UniqueIdentifier></Filter>
+    <Filter Include="Resources"><UniqueIdentifier>{c312130b-14d8-5753-982f-938e7d7d396d}</UniqueIdentifier></Filter>
+    <Filter Include="Sources"><UniqueIdentifier>{1f20cc4d-5fb3-5e18-91f3-c250b2b54b88}</UniqueIdentifier></Filter>
+    <Filter Include="Sources\app"><UniqueIdentifier>{ee4edadd-120a-5644-a346-a7e053fd22be}</UniqueIdentifier></Filter>
+    <Filter Include="Sources\core"><UniqueIdentifier>{d09e57ee-bb2b-5d5f-a81a-c041f657d049}</UniqueIdentifier></Filter>
+    <Filter Include="Sources\core\api"><UniqueIdentifier>{cb1ec802-5c29-5952-9814-c9f12b74d9d3}</UniqueIdentifier></Filter>
+    <Filter Include="Sources\core\ddp"><UniqueIdentifier>{e7d12fcc-fafd-51df-8253-f3454c7c1a55}</UniqueIdentifier></Filter>
+    <Filter Include="Sources\core\model"><UniqueIdentifier>{afadf7eb-53ff-544d-95cf-5d064320a86d}</UniqueIdentifier></Filter>
+    <Filter Include="Sources\core\net"><UniqueIdentifier>{02bc924b-f9d0-5bd8-91c0-84d5800aacfc}</UniqueIdentifier></Filter>
+    <Filter Include="Sources\core\util"><UniqueIdentifier>{ab6e9c2f-7733-5cf5-8fe0-7cfb435b62dc}</UniqueIdentifier></Filter>
+    <Filter Include="Sources\ui"><UniqueIdentifier>{27ec3b6e-5b97-5798-823b-a25f6b1c22dd}</UniqueIdentifier></Filter>
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="core\ddp\DdpClient.h"><Filter>Headers\core\ddp</Filter></ClInclude>
+    <ClInclude Include="core\net\MediaQueue.h"><Filter>Headers\core\net</Filter></ClInclude>
+    <ClInclude Include="app\Desktop.h"><Filter>Headers\app</Filter></ClInclude>
+    <ClInclude Include="pch.h"><Filter>Headers</Filter></ClInclude>
+    <ClInclude Include="resource.h"><Filter>Headers</Filter></ClInclude>
+    <ClInclude Include="app\AppConstants.h"><Filter>Headers\app</Filter></ClInclude>
+    <ClInclude Include="app\RocketChatClientApp.h"><Filter>Headers\app</Filter></ClInclude>
+    <ClInclude Include="core\util\CLogger.h"><Filter>Headers\core\util</Filter></ClInclude>
+    <ClInclude Include="core\util\CConfig.h"><Filter>Headers\core\util</Filter></ClInclude>
+    <ClInclude Include="core\util\CredentialStore.h"><Filter>Headers\core\util</Filter></ClInclude>
+    <ClInclude Include="core\net\CHttpClient.h"><Filter>Headers\core\net</Filter></ClInclude>
+    <ClInclude Include="core\model\Timestamp.h"><Filter>Headers\core\model</Filter></ClInclude>
+    <ClInclude Include="core\model\User.h"><Filter>Headers\core\model</Filter></ClInclude>
+    <ClInclude Include="core\model\Channel.h"><Filter>Headers\core\model</Filter></ClInclude>
+    <ClInclude Include="core\model\Message.h"><Filter>Headers\core\model</Filter></ClInclude>
+    <ClInclude Include="core\api\RocketChatClientApi.h"><Filter>Headers\core\api</Filter></ClInclude>
+    <ClInclude Include="ui\MainDlg.h"><Filter>Headers\ui</Filter></ClInclude>
+    <ClInclude Include="ui\LoginDlg.h"><Filter>Headers\ui</Filter></ClInclude>
+    <ClInclude Include="ui\AutoLoginDlg.h"><Filter>Headers\ui</Filter></ClInclude>
+    <ClInclude Include="ui\ChannelListCtrl.h"><Filter>Headers\ui</Filter></ClInclude>
+    <ClInclude Include="ui\LoginErrorText.h"><Filter>Headers\ui</Filter></ClInclude>
+    <ClInclude Include="ui\MessageListCtrl.h"><Filter>Headers\ui</Filter></ClInclude>
+    <ClInclude Include="ui\MessagePager.h"><Filter>Headers\ui</Filter></ClInclude>
+    <ClInclude Include="ui\TextConv.h"><Filter>Headers\ui</Filter></ClInclude>
+    <ClCompile Include="core\ddp\DdpClient.cpp"><Filter>Sources\core\ddp</Filter></ClCompile>
+    <ClCompile Include="core\net\MediaQueue.cpp"><Filter>Sources\core\net</Filter></ClCompile>
+    <ClCompile Include="app\Desktop.cpp"><Filter>Sources\app</Filter></ClCompile>
+    <ClCompile Include="ui\MainHistory.cpp"><Filter>Sources\ui</Filter></ClCompile>
+    <ClCompile Include="ui\MainSync.cpp"><Filter>Sources\ui</Filter></ClCompile>
+    <ClCompile Include="pch.cpp"><Filter>Sources</Filter></ClCompile>
+    <ClCompile Include="app\RocketChatClientApp.cpp"><Filter>Sources\app</Filter></ClCompile>
+    <ClCompile Include="core\util\CLogger.cpp"><Filter>Sources\core\util</Filter></ClCompile>
+    <ClCompile Include="core\util\CConfig.cpp"><Filter>Sources\core\util</Filter></ClCompile>
+    <ClCompile Include="core\util\CredentialStore.cpp"><Filter>Sources\core\util</Filter></ClCompile>
+    <ClCompile Include="core\net\CHttpClient.cpp"><Filter>Sources\core\net</Filter></ClCompile>
+    <ClCompile Include="core\model\Timestamp.cpp"><Filter>Sources\core\model</Filter></ClCompile>
+    <ClCompile Include="core\model\User.cpp"><Filter>Sources\core\model</Filter></ClCompile>
+    <ClCompile Include="core\model\Channel.cpp"><Filter>Sources\core\model</Filter></ClCompile>
+    <ClCompile Include="core\model\Message.cpp"><Filter>Sources\core\model</Filter></ClCompile>
+    <ClCompile Include="core\api\RocketChatClientApi.cpp"><Filter>Sources\core\api</Filter></ClCompile>
+    <ClCompile Include="ui\MainDlg.cpp"><Filter>Sources\ui</Filter></ClCompile>
+    <ClCompile Include="ui\LoginDlg.cpp"><Filter>Sources\ui</Filter></ClCompile>
+    <ClCompile Include="ui\AutoLoginDlg.cpp"><Filter>Sources\ui</Filter></ClCompile>
+    <ClCompile Include="ui\ChannelListCtrl.cpp"><Filter>Sources\ui</Filter></ClCompile>
+    <ClCompile Include="ui\MessageListCtrl.cpp"><Filter>Sources\ui</Filter></ClCompile>
+    <ClCompile Include="ui\MessagePager.cpp"><Filter>Sources\ui</Filter></ClCompile>
+    <Image Include="res\RocketChatClient.ico"><Filter>Resources</Filter></Image>
+    <ResourceCompile Include="RocketChatClient.rc"><Filter>Resources</Filter></ResourceCompile>
+  </ItemGroup>
+
+  <ItemGroup>
+    <Filter Include="Headers\core\storage"><UniqueIdentifier>{8026dcfc-6042-59db-acb5-33135b364bd6}</UniqueIdentifier></Filter>
+    <Filter Include="Sources\core\storage"><UniqueIdentifier>{4a394f55-0ec3-53a0-9b88-311e40360dba}</UniqueIdentifier></Filter>
+    <Filter Include="Third Party"><UniqueIdentifier>{6958c6d6-389c-5e8d-8d7f-3ae63116d05e}</UniqueIdentifier></Filter>
+    <Filter Include="Third Party\cmark-gfm"><UniqueIdentifier>{b4054c7d-3d16-545a-8c4b-ac6b80ccbc36}</UniqueIdentifier></Filter>
+    <Filter Include="Third Party\SQLite"><UniqueIdentifier>{61a1bad8-a63c-5b37-9e20-d03e4d1849ad}</UniqueIdentifier></Filter>
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="core\util\Markdown.h"><Filter>Headers\core\util</Filter></ClInclude>
+    <ClInclude Include="core\storage\HistoryStore.h"><Filter>Headers\core\storage</Filter></ClInclude>
+    <ClInclude Include="core\util\CacheKey.h"><Filter>Headers\core\util</Filter></ClInclude>
+    <ClCompile Include="core\util\Markdown.cpp"><Filter>Sources\core\util</Filter></ClCompile>
+    <ClCompile Include="core\storage\HistoryStore.cpp"><Filter>Sources\core\storage</Filter></ClCompile>
+    <ClCompile Include="..\..\third_party\sqlite3\sqlite3.c"><Filter>Third Party\SQLite</Filter></ClCompile>
+    <ClCompile Include="..\..\third_party\cmark-gfm-0.29.0.gfm.14\src\arena.c"><Filter>Third Party\cmark-gfm</Filter></ClCompile>
+    <ClCompile Include="..\..\third_party\cmark-gfm-0.29.0.gfm.14\src\blocks.c"><Filter>Third Party\cmark-gfm</Filter></ClCompile>
+    <ClCompile Include="..\..\third_party\cmark-gfm-0.29.0.gfm.14\src\buffer.c"><Filter>Third Party\cmark-gfm</Filter></ClCompile>
+    <ClCompile Include="..\..\third_party\cmark-gfm-0.29.0.gfm.14\src\cmark.c"><Filter>Third Party\cmark-gfm</Filter></ClCompile>
+    <ClCompile Include="..\..\third_party\cmark-gfm-0.29.0.gfm.14\src\cmark_ctype.c"><Filter>Third Party\cmark-gfm</Filter></ClCompile>
+    <ClCompile Include="..\..\third_party\cmark-gfm-0.29.0.gfm.14\src\commonmark.c"><Filter>Third Party\cmark-gfm</Filter></ClCompile>
+    <ClCompile Include="..\..\third_party\cmark-gfm-0.29.0.gfm.14\src\footnotes.c"><Filter>Third Party\cmark-gfm</Filter></ClCompile>
+    <ClCompile Include="..\..\third_party\cmark-gfm-0.29.0.gfm.14\src\houdini_href_e.c"><Filter>Third Party\cmark-gfm</Filter></ClCompile>
+    <ClCompile Include="..\..\third_party\cmark-gfm-0.29.0.gfm.14\src\houdini_html_e.c"><Filter>Third Party\cmark-gfm</Filter></ClCompile>
+    <ClCompile Include="..\..\third_party\cmark-gfm-0.29.0.gfm.14\src\houdini_html_u.c"><Filter>Third Party\cmark-gfm</Filter></ClCompile>
+    <ClCompile Include="..\..\third_party\cmark-gfm-0.29.0.gfm.14\src\html.c"><Filter>Third Party\cmark-gfm</Filter></ClCompile>
+    <ClCompile Include="..\..\third_party\cmark-gfm-0.29.0.gfm.14\src\inlines.c"><Filter>Third Party\cmark-gfm</Filter></ClCompile>
+    <ClCompile Include="..\..\third_party\cmark-gfm-0.29.0.gfm.14\src\iterator.c"><Filter>Third Party\cmark-gfm</Filter></ClCompile>
+    <ClCompile Include="..\..\third_party\cmark-gfm-0.29.0.gfm.14\src\latex.c"><Filter>Third Party\cmark-gfm</Filter></ClCompile>
+    <ClCompile Include="..\..\third_party\cmark-gfm-0.29.0.gfm.14\src\linked_list.c"><Filter>Third Party\cmark-gfm</Filter></ClCompile>
+    <ClCompile Include="..\..\third_party\cmark-gfm-0.29.0.gfm.14\src\man.c"><Filter>Third Party\cmark-gfm</Filter></ClCompile>
+    <ClCompile Include="..\..\third_party\cmark-gfm-0.29.0.gfm.14\src\map.c"><Filter>Third Party\cmark-gfm</Filter></ClCompile>
+    <ClCompile Include="..\..\third_party\cmark-gfm-0.29.0.gfm.14\src\node.c"><Filter>Third Party\cmark-gfm</Filter></ClCompile>
+    <ClCompile Include="..\..\third_party\cmark-gfm-0.29.0.gfm.14\src\plaintext.c"><Filter>Third Party\cmark-gfm</Filter></ClCompile>
+    <ClCompile Include="..\..\third_party\cmark-gfm-0.29.0.gfm.14\src\plugin.c"><Filter>Third Party\cmark-gfm</Filter></ClCompile>
+    <ClCompile Include="..\..\third_party\cmark-gfm-0.29.0.gfm.14\src\references.c"><Filter>Third Party\cmark-gfm</Filter></ClCompile>
+    <ClCompile Include="..\..\third_party\cmark-gfm-0.29.0.gfm.14\src\registry.c"><Filter>Third Party\cmark-gfm</Filter></ClCompile>
+    <ClCompile Include="..\..\third_party\cmark-gfm-0.29.0.gfm.14\src\render.c"><Filter>Third Party\cmark-gfm</Filter></ClCompile>
+    <ClCompile Include="..\..\third_party\cmark-gfm-0.29.0.gfm.14\src\scanners.c"><Filter>Third Party\cmark-gfm</Filter></ClCompile>
+    <ClCompile Include="..\..\third_party\cmark-gfm-0.29.0.gfm.14\src\syntax_extension.c"><Filter>Third Party\cmark-gfm</Filter></ClCompile>
+    <ClCompile Include="..\..\third_party\cmark-gfm-0.29.0.gfm.14\src\utf8.c"><Filter>Third Party\cmark-gfm</Filter></ClCompile>
+    <ClCompile Include="..\..\third_party\cmark-gfm-0.29.0.gfm.14\src\xml.c"><Filter>Third Party\cmark-gfm</Filter></ClCompile>
+    <ClCompile Include="..\..\third_party\cmark-gfm-0.29.0.gfm.14\extensions\autolink.c"><Filter>Third Party\cmark-gfm</Filter></ClCompile>
+    <ClCompile Include="..\..\third_party\cmark-gfm-0.29.0.gfm.14\extensions\core-extensions.c"><Filter>Third Party\cmark-gfm</Filter></ClCompile>
+    <ClCompile Include="..\..\third_party\cmark-gfm-0.29.0.gfm.14\extensions\ext_scanners.c"><Filter>Third Party\cmark-gfm</Filter></ClCompile>
+    <ClCompile Include="..\..\third_party\cmark-gfm-0.29.0.gfm.14\extensions\strikethrough.c"><Filter>Third Party\cmark-gfm</Filter></ClCompile>
+    <ClCompile Include="..\..\third_party\cmark-gfm-0.29.0.gfm.14\extensions\table.c"><Filter>Third Party\cmark-gfm</Filter></ClCompile>
+    <ClCompile Include="..\..\third_party\cmark-gfm-0.29.0.gfm.14\extensions\tagfilter.c"><Filter>Third Party\cmark-gfm</Filter></ClCompile>
+    <ClCompile Include="..\..\third_party\cmark-gfm-0.29.0.gfm.14\extensions\tasklist.c"><Filter>Third Party\cmark-gfm</Filter></ClCompile>
+  </ItemGroup>
+</Project>

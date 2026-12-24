@@ -1,0 +1,85 @@
+﻿// RocketChatClient.rc: application resource script
+//
+
+#pragma code_page(65001)
+#include "resource.h"
+#include <afxres.h>
+
+/////////////////////////////////////////////////////////////////////////////
+// Main dialog (A1 skeleton; C2: channel list; C3: message list is a
+// self-drawn CWnd created dynamically in CMainDlg::OnInitDialog, so the
+// old IDC_MESSAGE_AREA placeholder is gone).
+// Resizable (WS_THICKFRAME); final geometry is laid out in pixels by
+// CMainDlg::LayoutControls (OnInitDialog / WM_SIZE).
+
+IDD_ROCKETCHATCLIENT_MAIN DIALOGEX 0, 0, 616, 395
+STYLE DS_SETFONT | WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_THICKFRAME | WS_MINIMIZEBOX | WS_MAXIMIZEBOX | WS_CLIPCHILDREN
+CAPTION "RocketChatClient"
+FONT 9, "Microsoft YaHei UI", 400, 0, 0x86
+BEGIN
+    EDITTEXT        IDC_FILTER,7,7,100,16,ES_AUTOHSCROLL | WS_TABSTOP
+    PUSHBUTTON      "新私聊",IDC_DIRECT,110,7,42,16
+    CONTROL         "",IDC_CHANNEL_LIST,"SysListView32",LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS | LVS_NOCOLUMNHEADER | WS_BORDER | WS_TABSTOP,7,26,145,325
+    PUSHBUTTON      "切换服务器",IDC_SERVER,7,355,66,18
+    PUSHBUTTON      "频道目录",IDC_CATALOG,78,355,74,18
+    LTEXT           "会话",IDC_CURRENT_CHANNEL,162,8,143,15,SS_NOPREFIX | SS_ENDELLIPSIS
+    EDITTEXT        IDC_SEARCH_TERM,307,7,96,16,ES_AUTOHSCROLL | WS_TABSTOP
+    PUSHBUTTON      "在线",IDC_SEARCH,408,7,45,16
+    PUSHBUTTON      "本地",IDC_LOCAL_SEARCH,458,7,45,16
+    PUSHBUTTON      "更多",IDC_NEXT_PAGE,508,7,45,16
+    PUSHBUTTON      "返回",IDC_RETURN_CHAT,558,7,45,16
+    LTEXT           "",IDC_MODE,162,294,320,14,SS_NOPREFIX | SS_ENDELLIPSIS
+    PUSHBUTTON      "取消",IDC_CANCEL_MODE,486,291,50,18
+    PUSHBUTTON      "最新",IDC_LATEST,538,291,65,18
+    EDITTEXT        IDC_COMPOSE,162,314,373,59,ES_MULTILINE | ES_AUTOVSCROLL | ES_WANTRETURN | WS_VSCROLL | WS_TABSTOP
+    PUSHBUTTON      "文件",IDC_ATTACH,540,314,63,17
+    PUSHBUTTON      "重试",IDC_RETRY,540,334,63,17
+    PUSHBUTTON      "发送",IDC_SEND,540,354,63,19
+    LTEXT           "",IDC_CONNECTION,7,379,144,12,SS_NOPREFIX
+    LTEXT           "",IDC_MAIN_STATUS,162,379,380,12,SS_NOPREFIX | SS_ENDELLIPSIS
+    PUSHBUTTON      "工具",IDC_DIAGNOSTICS,550,376,53,16
+END
+
+///////////////////////////////////////////////////////////////////////////
+// Login dialog (B2): server URL (editable combo with history), username,
+// password, remember-me, inline status text, OK (default, Enter) / Cancel.
+
+IDD_ROCKETCHATCLIENT_LOGIN DIALOGEX 0, 0, 220, 138
+STYLE DS_SETFONT | DS_MODALFRAME | DS_FIXEDSYS | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "登录 Rocket.Chat"
+FONT 9, "MS Shell Dlg", 400, 0, 0x1
+BEGIN
+    LTEXT           "服务器地址：",IDC_STATIC,7,7,206,9
+    COMBOBOX        IDC_SERVER_URL_COMBO,7,18,206,96,CBS_DROPDOWN | WS_VSCROLL | WS_TABSTOP
+    LTEXT           "用户名：",IDC_STATIC,7,34,206,9
+    EDITTEXT        IDC_USERNAME_EDIT,7,45,206,12,ES_AUTOHSCROLL | WS_TABSTOP
+    LTEXT           "密码：",IDC_STATIC,7,61,206,9
+    EDITTEXT        IDC_PASSWORD_EDIT,7,72,206,12,ES_PASSWORD | ES_AUTOHSCROLL | WS_TABSTOP
+    CONTROL         "记住我",IDC_REMEMBER_CHECK,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,7,89,52,9
+    LTEXT           "",IDC_STATUS_TEXT,7,101,206,16
+    DEFPUSHBUTTON   "登录",IDOK,163,120,50,14,WS_TABSTOP
+    PUSHBUTTON      "取消",IDCANCEL,107,120,50,14,WS_TABSTOP
+END
+
+/////////////////////////////////////////////////////////////////////////////
+// Auto-login splash dialog (B3): shown while the startup auto-login attempt
+// (config "remember me" + stored Credential Manager credentials) is in
+// flight; Cancel hands over to the manual login dialog.
+
+IDD_ROCKETCHATCLIENT_AUTOLOGIN DIALOGEX 0, 0, 220, 62
+STYLE DS_SETFONT | DS_MODALFRAME | DS_FIXEDSYS | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "RocketChatClient"
+FONT 9, "MS Shell Dlg", 400, 0, 0x1
+BEGIN
+    LTEXT           "正在自动登录，请稍候…",IDC_STATIC,14,12,192,9
+    LTEXT           "",IDC_AUTOLOGIN_TARGET,14,26,192,9
+    PUSHBUTTON      "取消",IDCANCEL,156,42,50,14,WS_TABSTOP
+END
+
+///////////////////////////////////////////////////////////////////////////
+// Icon
+
+IDR_MAINFRAME ICON "res\\RocketChatClient.ico"
+
+/////////////////////////////////////////////////////////////////////////////
+// DESIGN_INFO(2052)

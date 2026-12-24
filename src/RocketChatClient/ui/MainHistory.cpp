@@ -1,0 +1,108 @@
+#include "pch.h"
+#include "MainDlg.h"
+#include <algorithm>
+
+bool CMainDlg::CanCache() const
+{
+    return !m_room.roomId.empty() && m_room.subscribed && !m_room.encrypted && !m_denied;
+}
+
+void CMainDlg::ResetPreview()
+{
+    ++m_previewTicket;
+    m_preview.clear();
+}
+
+void CMainDlg::Preview()
+{
+    if (!CanCache()) return;
+    m_store.Read(m_room.roomId, {}, 0, 50,
+        Bind([ticket = ++m_previewTicket](CMainDlg& ui, const HistoryStore::Result& data) {
+            if (ticket != ui.m_previewTicket || ui.m_initial || ui.m_search || !ui.CanCache() ||
+                !ui.m_pager.Empty() || !data.success || data.messages.empty()) return;
+            // Snapshots never enter MessagePager or mark a conversation read.
+            ui.m_preview.assign(data.messages.rbegin(), data.messages.rend());
+            ui.m_view.SetMessages(ui.m_preview);
+            ui.Status(L"正在显示本地缓存，内容可能有变化");
+            ui.Controls();
+        }));
+}
+
+void CMainDlg::Revoke()
+{
+    m_store.Forget(m_room.roomId);
+    ++m_query;
+    ++m_epoch;
+    m_denied = true;
+    m_searching = m_search = m_localSearch = m_more = false;
+    m_initial = m_reading = m_needRead = m_polling = m_loading = false;
+    m_results.clear();
+    m_earlyDeleted.clear();
+    m_pager.Reset();
+    ResetPreview();
+    m_view.SetMessages({});
+    m_view.SetEmptyHint(L"此会话当前不可访问");
+    m_nextPoll = GetTickCount64() + 30000;
+    m_nextRefresh = GetTickCount64() + 3000;
+    Controls();
+}
+
+void CMainDlg::Tools()
+{
+    enum { Diagnostics = 1, Persist, Clear };
+    CMenu menu;
+    menu.CreatePopupMenu();
+    menu.AppendMenu(MF_STRING, Diagnostics, L"诊断与转储…");
+    menu.AppendMenu(MF_SEPARATOR);
+    UINT flags = MF_STRING | (m_cacheBusy ? MF_GRAYED : MF_ENABLED);
+    menu.AppendMenu(flags | (!m_canPersist ? MF_GRAYED : 0) | (m_persistent ? MF_CHECKED : 0),
+                    Persist, L"在此电脑保留当前账号的消息缓存");
+    menu.AppendMenu(flags, Clear, L"清空当前账号的消息缓存…");
+    CRect pos;
+    GetDlgItem(IDC_DIAGNOSTICS)->GetWindowRect(&pos);
+    const auto cmd = menu.TrackPopupMenu(TPM_RIGHTALIGN | TPM_BOTTOMALIGN | TPM_RETURNCMD |
+                                          TPM_NONOTIFY | TPM_RIGHTBUTTON, pos.right, pos.top, this);
+    if (m_closing || !cmd) return;
+    if (cmd == Diagnostics) { Choose(true); return; }
+    if (m_cacheBusy) return;
+    const bool enable = cmd == Persist && !m_persistent;
+    const wchar_t* question = cmd == Clear ?
+        L"清空当前服务器和账号的本地消息缓存？服务器的消息和当前聊天窗口不受影响。后续加载的消息会重新缓存。" :
+        (enable ?
+        L"将当前会话已加载的消息和之后读取的消息保存在这台电脑上？\n\n正文由当前 Windows 用户的 DPAPI 保护。房间 ID、消息 ID 和时间以明文保存。仅建议在个人电脑上启用。" :
+        L"关闭跨次登录保存并删除当前账号的本地缓存文件？之后只在本次登录期间缓存消息。");
+    if (MessageBox(question, L"本地消息缓存", MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2) != IDYES ||
+        m_closing || m_cacheBusy) return;
+
+    m_cacheBusy = true;
+    if (m_search && m_localSearch) CancelSearch();
+    ResetPreview();
+    if (!m_search && !m_initial) Render(true);
+    Controls();
+    Status(L"正在更新本地缓存…");
+    auto done = Bind([cmd, enable](CMainDlg& ui, const HistoryStore::Result& result) {
+        ui.m_cacheBusy = false;
+        ui.m_persistent = result.persistent;
+        ui.m_canPersist = result.canPersist;
+        ui.Controls();
+        if (!result.success)
+        {
+            ui.Status(L"缓存操作失败，请检查目录权限或其他客户端实例", true);
+            return;
+        }
+        if (cmd == Clear) ui.Status(L"已清空消息缓存，服务器消息未受影响");
+        else if (enable) ui.Status(L"本账号已开启跨次登录缓存");
+        else ui.Status(L"已关闭跨次登录缓存并删除缓存文件");
+    });
+    if (cmd == Clear) m_store.Clear(done);
+    else
+    {
+        m_store.SetPersistent(enable, done);
+        if (enable && CanCache() && m_initial)
+        {
+            const auto& messages = m_pager.Messages();
+            const auto count = (std::min)(messages.size(), static_cast<size_t>(1500));
+            m_store.Save(m_room.roomId, std::vector<Message>(messages.end() - count, messages.end()));
+        }
+    }
+}

@@ -1,0 +1,45 @@
+# Rocket.Chat 4.8 接口变更与排障
+
+2026-12-24 · 本次实现使用 4.8.0 标签核对协议。具体部署的补丁、权限和代理设置可能造成差异。下列 REST 路径均相对于服务器根地址下的 `/api/v1`。
+
+## 与 M2 的差异
+
+| 业务 | 4.8 实现 |
+|---|---|
+| 会话列表 | `GET subscriptions.get` 和 `GET rooms.get` 的 `update` 数组按订阅 `rid` 和房间 `_id` 合并。使用订阅 `t`、`name`、`fname`、`unread`、`alert`，隐藏已关闭的订阅。不将订阅 `_id` 当作房间 ID |
+| 私聊 | `POST im.create` 传入 `username`。普通私聊和多人私聊使用 `im.history`。成员名由订阅优先提供。旧的三列表接口保留为兼容回退 |
+| 公开目录 | `GET channels.list` 根据 `offset`、`count` 和 `total` 分页。未加入的频道是否能预览由服务器决定 |
+| 历史记录 | 根据 `c/p/d` 分别调用 `channels.history`、`groups.history`、`im.history`。传 `inclusive=true`、`showThreadMessages=true`，时间边界为带毫秒的 UTC ISO 8601。以最早时间及同一毫秒已加载数量为上翻游标 |
+| 增量同步 | `GET chat.syncMessages` 传 `roomId`、`lastUpdate`。合并 `result.updated` 和 `result.deleted`。使用 HTTP Date 并保留重叠区间，按消息 ID 去重，按 `_updatedAt` 过滤旧版本。接口不可用时按 `oldest` 补拉历史 |
+| 发送 | `POST chat.postMessage` 使用 `roomId` 和 `text`。不自动重放网络超时后的发送操作。401 重登同批只执行一次 |
+| 线程回复 | `POST chat.sendMessage` 的 `message` 含 `rid`、`msg`、`tmid`、`tshow`。回复子消息时定位到根消息。父消息已加载时显示预览 |
+| 编辑和删除 | `POST chat.update` 传 `roomId/msgId/text`。删除为 `POST chat.delete`，传 `roomId/msgId` |
+| 已读 | `POST subscriptions.read` 使用 `rid`。只在当前会话、窗口前台、位于底部且不在搜索状态时请求 |
+| 文件 | `POST rooms.upload/{rid}`，multipart 字段名为 `file`。4.8 直接创建文件消息并返回 `message`，不再二次发送 |
+| 头像与在线状态 | `GET users.info` 按用户 ID 或登录名查询。访问同站 `/avatar/{username}?format=png&size=68`，WIC 生成 34×34 缩略图，缓存失败则显示首字母 |
+| 本地搜索 | 通过 SQLite 查已缓存的会话内容，搜索词不发送给服务器。完整说明见 [本地缓存](05-离线依赖与消息缓存.md) |
+| 在线搜索 | `GET chat.search` 传 `roomId/searchText/count/offset`。搜索结果与实时会话分开维护 |
+| 推送 | 服务器根地址加 `/websocket`。WinHTTP 升级，DDP 1 握手，调用 `login` 的 `resume` 参数复用 REST 令牌。订阅 `stream-room-messages`、`stream-notify-room` 的 `deleteMessage` 及 `stream-notify-user` 的 `rooms-changed/subscriptions-changed/notification` |
+| 容错 | 处理 DDP 的 `ready`、`changed`、`added`、`ping/pong`、EJSON 日期和分片。切换频道退订旧房间。断开后从 1 秒指数退避到 60 秒，重连后补拉增量。令牌变化会重新认证 |
+
+## 为什么 im.list 可能为空
+
+在 4.8.0 的 [im.ts](https://github.com/RocketChat/Rocket.Chat/blob/4.8.0/apps/meteor/app/api/server/v1/im.ts) 中，取订阅使用 `t`，后续查询房间时却写为 `type`。这能解释部分部署的空列表，无法据此断定某台内网服务器的实际原因。该版本的 `dm.list` 与 `im.list` 共用实现。只更改别名未必有效。
+
+1. 用当前账号的认证头检查 `subscriptions.get` 返回的 `update` 中是否存在 `t == "d"`，查看 `rid` 和 `open`。
+2. 用该 `rid` 匹配 `rooms.get` 中的 `_id`，再以相同值查询 `im.history?roomId=...`。不要使用订阅自身的 `_id`。
+3. 已隐藏的私聊可以通过输入准确用户名再点“新私聊”重新打开。如果订阅也不存在，应核对当前登录账户、站点、订阅及访问权限。无需使用管理员的全站私聊接口。
+
+## 常见现象
+
+- REST 可用但一直提示轮询。检查代理能否将 `/websocket` 升级到 HTTP 101，确认 TLS 证书和子路径匹配，空闲超时大于心跳周期。
+- 频道预览或文件上传被拒绝。检查成员资格、只读设置、服务器大小和 MIME 类型限制、反向代理上传上限。在线搜索为空时检查服务端索引与搜索权限。本地搜索只覆盖已缓存的内容。
+- HTTP 429 表示请求过于频繁。可增大本地配置的轮询间隔，尤其是多人共享出口时。
+- 没有 Toast。检查 Windows 通知设置、专注模式和开始菜单快捷方式。当前窗口处于前台或用户忙碌时会抑制提醒。
+- 登录页收到 HTML 或重定向。请直接填写最终服务器根地址，确保代理没有将 API 转向浏览器认证页面。网络层禁止携带凭据跟随重定向。
+
+## 代码参考
+
+- 4.8.0 服务端 [订阅](https://github.com/RocketChat/Rocket.Chat/blob/4.8.0/apps/meteor/app/api/server/v1/subscriptions.js)、[房间与上传](https://github.com/RocketChat/Rocket.Chat/blob/4.8.0/apps/meteor/app/api/server/v1/rooms.js)、[消息](https://github.com/RocketChat/Rocket.Chat/blob/4.8.0/apps/meteor/app/api/server/v1/chat.js)、[历史](https://github.com/RocketChat/Rocket.Chat/blob/4.8.0/apps/meteor/app/lib/server/methods/getChannelHistory.ts)、[线程](https://github.com/RocketChat/Rocket.Chat/blob/4.8.0/apps/meteor/app/lib/server/methods/sendMessage.js)。
+- [DDP 房间订阅](https://developer.rocket.chat/apidocs/stream-room-messages-realtime) 与 [用户通知](https://developer.rocket.chat/apidocs/notify-user-realtime)。
+- 客户端入口位于 `core/api/RocketChatClientApi.cpp`、`core/ddp/DdpClient.cpp`、`core/net/MediaQueue.cpp`、`ui/MainDlg.cpp` 和 `ui/MainSync.cpp`。

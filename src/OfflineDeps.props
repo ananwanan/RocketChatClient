@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <PropertyGroup>
+    <RocketVendor>$(MSBuildThisFileDirectory)..\third_party\</RocketVendor>
+    <RocketCmark>$(RocketVendor)cmark-gfm-0.29.0.gfm.14\</RocketCmark>
+    <CmarkIncludes>$(MSBuildThisFileDirectory)vendor-config\cmark;$(RocketCmark)src;$(RocketCmark)extensions</CmarkIncludes>
+  </PropertyGroup>
+  <ItemDefinitionGroup>
+    <ClCompile>
+      <AdditionalIncludeDirectories>$(RocketVendor)json-3.12.0\include;$(RocketVendor)spdlog-1.17.0\include;$(RocketVendor)fmt-12.2.1\include;$(RocketVendor)sqlite3;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ClCompile>
+  </ItemDefinitionGroup>
+</Project>
