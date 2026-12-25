@@ -65,6 +65,7 @@ public:
     {
         std::set<std::string> mutedRooms, mutedUsers;
         std::string collapsed, background;
+        bool thumbnails = true;
         bool notifications = true, previews = true, directOnly = false, dark = false;
     };
 

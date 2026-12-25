@@ -369,7 +369,7 @@ void CMainDlg::ActivateMessage(const std::string& id, bool links)
     if (!message || m_closing || m_denied) return;
     if (!links)
     {
-        if (IsSnapshot() || m_room.encrypted) return;
+        if (IsSnapshot() || m_room.encrypted) return Status(L"请返回在线会话后打开附件");
         ViewAttachment(*message);
         return;
     }
@@ -408,7 +408,7 @@ void CMainDlg::ActivateMessage(const std::string& id, bool links)
 
 void CMainDlg::LoadThumbnail()
 {
-    if (m_thumbnailBusy || !m_initial || m_denied || m_room.encrypted || IsSnapshot()) return;
+    if (!m_preferences.thumbnails || m_thumbnailBusy || !m_initial || m_denied || m_room.encrypted || IsSnapshot()) return;
     auto id = m_view.NextThumbnail();
     auto m = FindMessage(id);
     if (!m) return;
@@ -416,7 +416,7 @@ void CMainDlg::LoadThumbnail()
     m_thumbnails.Thumbnail(m_api->GetSession(), *m, Bind(
         [epoch=m_epoch, query=m_query, id, path=m->filePath](CMainDlg& ui, const MediaQueue::PreviewPtr& data) {
             ui.m_thumbnailBusy = false;
-            if (epoch != ui.m_epoch || query != ui.m_query || ui.IsSnapshot() ||
+            if (!ui.m_preferences.thumbnails || epoch != ui.m_epoch || query != ui.m_query || ui.IsSnapshot() ||
                 ui.m_room.encrypted || ui.m_denied) return;
             auto current = ui.FindMessage(id);
             if (current && current->filePath == path) ui.m_view.Thumbnail(path, data);

@@ -68,6 +68,7 @@ public:
     void Thumbnail(const std::string& path, MediaQueue::PreviewPtr data);
     void Background(MediaQueue::PreviewPtr data) { m_background = std::move(data); Invalidate(FALSE); }
     void RefreshTheme();
+    void ShowThumbnails(bool enabled);
     /// 已选中的显示文本，跨气泡用 CRLF 分隔。
     std::wstring SelectedText() const;
     void Update(const std::vector<Message>& messages, bool follow);
@@ -106,7 +107,8 @@ private:
         Message::Media media = Message::Media::File;
         bool hidden = false, folded = false;
         size_t groupSize = 1;
-        int PreviewHeight() const { return !fileAction.empty() && media != Message::Media::File ? 154 : 0; }
+        bool thumbnails = true;
+        int PreviewHeight() const { return thumbnails && !fileAction.empty() && media != Message::Media::File ? 154 : 0; }
         int ActionHeight() const { return fileAction.empty() && linkAction.empty() ? 0 : 26; }
         int replyCount = 0;
         bool wasReply = false, encrypted = false;
@@ -201,6 +203,7 @@ private:
     std::map<std::string, std::vector<unsigned char>> m_images;
     std::map<std::string, MediaQueue::PreviewPtr> m_thumbnails;
     MediaQueue::PreviewPtr m_background;
+    bool m_showThumbnails = true;
     std::vector<RowLayout> m_rows;       ///< 行布局（旧→新，与显示顺序一致）
     std::vector<int> m_prefix;           ///< 行高前缀和（size = 行数 + 1）
     std::wstring m_emptyHint;            ///< 空列表提示文本

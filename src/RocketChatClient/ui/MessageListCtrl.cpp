@@ -270,6 +270,7 @@ CMessageListCtrl::RowLayout CMessageListCtrl::BuildRowLayout(const Message& mess
     row.sourceText = message.text;
     row.attachment = message.attachment;
     row.quotedText = message.quotedText;
+    row.thumbnails = m_showThumbnails;
     row.media = message.MediaType();
     row.filePath = message.filePath;
     row.encrypted = message.encrypted;
@@ -284,8 +285,8 @@ CMessageListCtrl::RowLayout CMessageListCtrl::BuildRowLayout(const Message& mess
     row.senderLabel = message.sender.displayName.empty() ? message.sender.username : message.sender.displayName;
     auto display = Utf8ToWide(message.text);
     Emoji::Expand(display);
-    row.text = message.isSystem || display.find_first_of(L"*_~\x60[]#|>\n") == std::wstring::npos &&
-               display.rfind(L"- ", 0) != 0 ? display : Utf8ToWide(MarkdownPreview(WideToUtf8(display)));
+    row.text = message.isSystem || (display.find_first_of(L"*_~\x60[]#|>\n") == std::wstring::npos &&
+               display.rfind(L"- ", 0) != 0) ? display : Utf8ToWide(MarkdownPreview(WideToUtf8(display)));
     if (!message.quotedText.empty())
     {
         auto quoted = Utf8ToWide(message.quotedText);
@@ -743,6 +744,19 @@ void CMessageListCtrl::OnKeyDown(UINT nChar, UINT nRepCnt, UINT nFlags)
 // ---------------------------------------------------------------------------
 // 绘制
 // ---------------------------------------------------------------------------
+
+void CMessageListCtrl::ShowThumbnails(bool enabled)
+{
+    if (m_showThumbnails == enabled) return;
+    const auto position = Remember();
+    const bool follow = AtEnd();
+    m_showThumbnails = enabled;
+    m_thumbnails.clear();
+    for (auto& row : m_rows) row.thumbnails = enabled;
+    RecomputeAllRows();
+    if (follow) ToEnd(); else Restore(position);
+    Invalidate(FALSE);
+}
 
 std::string CMessageListCtrl::NextThumbnail() const
 {

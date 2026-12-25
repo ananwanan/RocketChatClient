@@ -52,7 +52,7 @@ void CMainDlg::Revoke()
 
 void CMainDlg::Tools()
 {
-    enum { Diagnostics = 1, Persist, Clear, Exit, Alerts, DirectOnly, ShowBody, Night, Wallpaper, ResetWall, RoomFiles, Export };
+    enum { Diagnostics = 1, Persist, Clear, Exit, Alerts, DirectOnly, ShowBody, Night, Wallpaper, ResetWall, RoomFiles, Export, Thumbnails };
     CMenu menu;
     menu.CreatePopupMenu();
     const auto epoch = m_epoch;
@@ -67,6 +67,7 @@ void CMainDlg::Tools()
     check(DirectOnly, L"仅通知私聊", m_preferences.directOnly);
     check(ShowBody, L"通知显示发送者和消息内容", m_preferences.previews);
     menu.AppendMenu(MF_SEPARATOR);
+    check(Thumbnails, L"自动加载图片和视频缩略图", m_preferences.thumbnails);
     check(Night, L"夜间模式", m_preferences.dark);
     menu.AppendMenu(MF_STRING, Wallpaper, L"选择聊天背景图…");
     menu.AppendMenu(MF_STRING, ResetWall, L"恢复默认背景");
@@ -86,6 +87,13 @@ void CMainDlg::Tools()
     if (m_closing || !cmd) return;
     if (cmd == Export) { if (epoch == m_epoch) ExportHistory(); return; }
     if (cmd == RoomFiles) { if (epoch == m_epoch) Attachments(false); return; }
+    if (cmd == Thumbnails)
+    {
+        m_preferences.thumbnails = !m_preferences.thumbnails;
+        m_view.ShowThumbnails(m_preferences.thumbnails);
+        SavePreferences();
+        return;
+    }
     if (cmd == Wallpaper)
     {
         CFileDialog file(TRUE, nullptr, nullptr, OFN_FILEMUSTEXIST | OFN_NOCHANGEDIR,
@@ -153,6 +161,7 @@ void CMainDlg::ApplyTheme()
     Theme::SetDark(m_preferences.dark);
     Theme::Apply(*this);
     m_list.RefreshTheme();
+    m_view.ShowThumbnails(m_preferences.thumbnails);
     m_view.RefreshTheme();
     RedrawWindow(nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN);
 }
