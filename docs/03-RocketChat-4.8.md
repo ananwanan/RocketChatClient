@@ -17,6 +17,8 @@
 | 线程回复 | `POST chat.sendMessage` 的 `message` 含 `rid`、`msg`、`tmid`、`tshow`。回复子消息时定位到根消息。父消息已加载时显示预览 |
 | 编辑和删除 | `POST chat.update` 传 `roomId/msgId/text`。删除为 `POST chat.delete`，传 `roomId/msgId` |
 | 已读 | `POST subscriptions.read` 使用 `rid`。只在当前会话、窗口前台、位于底部且不在搜索状态时请求 |
+| 附件列表 | 按房间类型调用 `channels.files`、`groups.files` 或 `im.files`，传 roomId、count、offset 和 sort。只使用当前房间记录的文件 ID 和编码后的文件名构造本站上传路径。文件 ID 不参与回复、编辑或删除 |
+| 历史导出 | 使用与历史浏览相同的 history 接口。每页请求 100 条，以最新一页的最早时间和该毫秒累计条数推进，按 ID 去重，空页结束。服务端保留策略、账号权限和导出期间发生的变更会影响可见范围 |
 | 文件 | `POST rooms.upload/{rid}`，multipart 字段名为 `file`。4.8 直接创建文件消息并返回 `message`，不再二次发送 |
 | 个人信息 | `GET me` 读取 `status` 和 `statusText`。`POST users.setStatus` 发送 `status`、`message`，签名使用自定义状态文字。`POST users.setAvatar` 通过 multipart 字段 `image` 单独上传头像。头像上传失败后可保留已保存的状态并重试 |
 | 头像与在线状态 | `GET users.info` 按用户 ID 或登录名查询。访问同站 `/avatar/{username}?format=png&size=68`，WIC 生成 34×34 缩略图，缓存失败则显示首字母 |
@@ -27,7 +29,7 @@
 
 ## 通知与附件
 
-当前会话的新消息、其他会话的 DDP 通知和离线补拉的未读变化共用提醒逻辑。使用消息 ID 去重，同一房间 1.5 秒内合并提醒。用户忙碌、已在前台看到当前会话末尾或命中免打扰设置时不弹窗。配置联系人免打扰后，若服务器未提供发送者且无法由私聊对象确认身份，该条提醒也会被抑制。偏好仅影响本机。
+桌面通知、仅私聊和显示内容开关按账号保存，开启通知仍遵循联系人和会话免打扰。当前会话的新消息、其他会话的 DDP 通知和离线补拉的未读变化共用提醒逻辑。使用消息 ID 去重，同一房间 1.5 秒内合并提醒。用户忙碌、已在前台看到当前会话末尾或命中免打扰设置时不弹窗。配置联系人免打扰后，若服务器未提供发送者且无法由私聊对象确认身份，该条提醒也会被抑制。偏好仅影响本机。
 
 图片与视频通过当前站点的 `/file-upload/` 路径下载，客户端限制单个文件为 64 MiB。图片通过 WIC 读取首帧并按比例缩放。视频将内存字节流交给 [Media Foundation 播放器](https://learn.microsoft.com/en-us/windows/win32/api/mfmediaengine/nf-mfmediaengine-imfmediaengineex-setsourcefrombytestream)。正文中的外部 HTTP 或 HTTPS 地址需要用户确认才会交给浏览器。
 
