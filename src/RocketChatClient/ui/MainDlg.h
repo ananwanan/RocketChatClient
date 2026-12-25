@@ -92,6 +92,7 @@ private:
     void Mute(const std::string& id, bool contact);
     bool Muted(const Channel& c) const;
     bool AddTray();
+    void HideToTray();
     void RestoreWindow(const std::string& room = {});
     void ChannelMenu(CPoint screen);
     void ExitClient();

@@ -28,13 +28,12 @@ bool CMainDlg::AddTray()
     return m_tray;
 }
 
-void CMainDlg::OnClose()
+void CMainDlg::HideToTray()
 {
-    if (m_closing) return;
-    if (!m_ready || (!m_tray && !AddTray()))
+    if (m_closing || !m_ready) return;
+    if (!m_tray && !AddTray())
     {
-        // 托盘不可用时不能隐藏唯一可操作的窗口。
-        ExitClient();
+        Status(L"系统托盘不可用，窗口将保持打开", true);
         return;
     }
     CloseMembers();
@@ -42,7 +41,8 @@ void CMainDlg::OnClose()
     ShowWindow(SW_HIDE);
 }
 
-void CMainDlg::OnCancel() { OnClose(); }
+void CMainDlg::OnClose() { ExitClient(); }
+void CMainDlg::OnCancel() { ExitClient(); }
 
 void CMainDlg::ExitClient()
 {

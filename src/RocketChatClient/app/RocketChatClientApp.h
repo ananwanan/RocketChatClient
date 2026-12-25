@@ -27,6 +27,9 @@ public:
     // CWinApp 重写：初始化应用并显示主窗口
     virtual BOOL InitInstance() override;
 
+    /// \brief 主窗口正常关闭时返回成功，避免把触发关闭的消息参数当作退出码。
+    int ExitInstance() override;
+
     DECLARE_MESSAGE_MAP()
 
 private:
@@ -43,6 +46,7 @@ private:
     ///        随后关闭 HTTP 客户端并销毁 API。
     void LogoutAndShutdown();
 
+    bool m_bUserExit = false;
     std::unique_ptr<CHttpClient> m_httpClient;    ///< 异步 HTTP 客户端（启动时创建，退出时 Shutdown）
     std::unique_ptr<RocketChatClientApi> m_api;   ///< 登录/会话 API（登录框、自动登录、主窗口会话校验与退出注销共用）
 };

@@ -52,7 +52,7 @@ void CMainDlg::Revoke()
 
 void CMainDlg::Tools()
 {
-    enum { Diagnostics = 1, Persist, Clear, Exit, Alerts, DirectOnly, ShowBody, Night, Wallpaper, ResetWall, RoomFiles, Export, Thumbnails };
+    enum { Diagnostics = 1, Persist, Clear, Exit, Alerts, DirectOnly, ShowBody, Night, Wallpaper, ResetWall, RoomFiles, Export, Thumbnails, Hide };
     CMenu menu;
     menu.CreatePopupMenu();
     const auto epoch = m_epoch;
@@ -79,6 +79,7 @@ void CMainDlg::Tools()
                     Persist, L"在此电脑保留当前账号的消息缓存");
     menu.AppendMenu(flags, Clear, L"清空当前账号的消息缓存…");
     menu.AppendMenu(MF_SEPARATOR);
+    menu.AppendMenu(MF_STRING, Hide, L"隐藏到托盘");
     menu.AppendMenu(MF_STRING, Exit, L"退出程序");
     CRect pos;
     GetDlgItem(IDC_DIAGNOSTICS)->GetWindowRect(&pos);
@@ -111,6 +112,7 @@ void CMainDlg::Tools()
         SavePreferences();
         return;
     }
+    if (cmd == Hide) { HideToTray(); return; }
     if (cmd == Exit) { ExitClient(); return; }
     if (cmd == Diagnostics) { Choose(true); return; }
     if (m_cacheBusy) return;

@@ -135,7 +135,11 @@ BOOL CRocketChatClientApp::InitInstance()
             result = mainDlg.DoModal();
             m_pMainWnd = nullptr;
         }
-        if (result != CMainDlg::ID_SWITCH && result != CMainDlg::ID_SESSION_INVALID) break;
+        if (result != CMainDlg::ID_SWITCH && result != CMainDlg::ID_SESSION_INVALID)
+        {
+            m_bUserExit = (result == IDCANCEL);
+            break;
+        }
         loginNotice = result == CMainDlg::ID_SWITCH ? L"" : L"登录状态已失效，请重新登录";
         LogoutAndShutdown();
     }
@@ -150,6 +154,13 @@ BOOL CRocketChatClientApp::InitInstance()
 
     // 返回 FALSE：对话框应用退出 DoModal 后直接结束，不再进入默认消息循环
     return FALSE;
+}
+
+int CRocketChatClientApp::ExitInstance()
+{
+    // 模态对话框结束后没有外层消息循环，MFC 默认会返回最后一条消息的 wParam。
+    const int result = CWinAppEx::ExitInstance();
+    return m_bUserExit ? 0 : result;
 }
 
 bool CRocketChatClientApp::TryAutoLogin(std::wstring* failureNotice)
