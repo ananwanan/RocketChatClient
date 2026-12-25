@@ -148,12 +148,20 @@ private:
         GetClientRect(client);
         const int w = client.Width(), h = client.Height();
         if (w < 370 || h < 160) return;
-        GetDlgItem(IDC_MEDIA_SURFACE)->MoveWindow(0, 0, w, h - 48);
+        auto* surface = GetDlgItem(IDC_MEDIA_SURFACE);
+        if (Video())
+            surface->MoveWindow(0, 0, w, h - 48);
+        else
+            surface->SetWindowPos(nullptr, 0, 0, w, h - 48,
+                                  SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOCOPYBITS);
         GetDlgItem(IDC_MEDIA_PLAY)->MoveWindow(10, h - 39, 68, 30);
         GetDlgItem(IDC_MEDIA_SEEK)->MoveWindow(86, h - 39, w - 320, 30);
         GetDlgItem(IDC_MEDIA_INFO)->MoveWindow(Video() ? w - 226 : 14, h - 33, Video() ? 142 : w - 100, 22);
         GetDlgItem(IDCANCEL)->MoveWindow(w - 76, h - 39, 66, 30);
-        FitVideo();
+        if (Video())
+            FitVideo();
+        else
+            surface->Invalidate(FALSE);
     }
 
     afx_msg void OnDrawItem(int id, LPDRAWITEMSTRUCT item)
@@ -164,18 +172,23 @@ private:
         dc->FillSolidRect(r, RGB(25, 32, 45));
         if (Video()) return;
         const auto w = m_data->width, h = m_data->height;
-        if (!w || !h || m_data->pixels.empty()) return;
+        if (!w || !h || m_data->pixels.empty() || r.IsRectEmpty()) return;
         const auto scale = (std::min)(r.Width() / double(w), r.Height() / double(h));
-        const int width = static_cast<int>(scale * w), height = static_cast<int>(scale * h);
+        const int width = (std::max)(1, static_cast<int>(scale * w));
+        const int height = (std::max)(1, static_cast<int>(scale * h));
         BITMAPINFO info{};
         info.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
         info.bmiHeader.biWidth = w;
         info.bmiHeader.biHeight = -static_cast<LONG>(h);
         info.bmiHeader.biPlanes = 1;
         info.bmiHeader.biBitCount = 32;
+        info.bmiHeader.biCompression = BI_RGB;
+        const int saved = dc->SaveDC();
         dc->SetStretchBltMode(HALFTONE);
-        ::StretchDIBits(item->hDC, (r.Width() - width) / 2, (r.Height() - height) / 2,
+        ::SetBrushOrgEx(item->hDC, 0, 0, nullptr);
+        ::StretchDIBits(item->hDC, r.left + (r.Width() - width) / 2, r.top + (r.Height() - height) / 2,
                         width, height, 0, 0, w, h, m_data->pixels.data(), &info, DIB_RGB_COLORS, SRCCOPY);
+        if (saved != 0) dc->RestoreDC(saved);
     }
 
     afx_msg void OnSize(UINT type, int cx, int cy)
