@@ -38,6 +38,9 @@ int RunApiTests();
 ///        返回该套件的失败断言数。
 int RunMessagePagerTests();
 
+/// \brief 公式定界、排版树和回退用例。
+int RunLatexTests();
+
 namespace
 {
 
@@ -122,11 +125,14 @@ int main()
     std::printf("[test_messagepager]\n");
     const int pagerFailures = RunMessagePagerTests();
 
+    std::printf("[test_latex]\n");
+    const int latexFailures = RunLatexTests();
+
     const int total = testutil::AssertionCount();
     const int failed = testutil::FailureCount();
-    std::printf("\n汇总：%d 条断言，%d 条失败（json:%d logger:%d config:%d credstore:%d httpclient:%d api:%d pager:%d）\n",
+    std::printf("\n汇总：%d 条断言，%d 条失败（json:%d logger:%d config:%d credstore:%d httpclient:%d api:%d pager:%d latex:%d）\n",
                 total, failed, jsonFailures, loggerFailures, configFailures, credstoreFailures,
-                httpFailures, apiFailures, pagerFailures);
+                httpFailures, apiFailures, pagerFailures, latexFailures);
 
     return failed == 0 ? 0 : 1;
 }

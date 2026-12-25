@@ -91,6 +91,8 @@
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="core\util\Markdown.h"><Filter>Headers\core\util</Filter></ClInclude>
+    <ClInclude Include="core\util\Latex.h"><Filter>Headers\core\util</Filter></ClInclude>
+    <ClCompile Include="core\util\Latex.cpp"><Filter>Sources\core\util</Filter></ClCompile>
     <ClInclude Include="core\storage\HistoryStore.h"><Filter>Headers\core\storage</Filter></ClInclude>
     <ClInclude Include="core\util\CacheKey.h"><Filter>Headers\core\util</Filter></ClInclude>
     <ClCompile Include="core\util\Markdown.cpp"><Filter>Sources\core\util</Filter></ClCompile>

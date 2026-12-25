@@ -94,6 +94,8 @@
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="test_main.cpp" />
+    <ClCompile Include="test_latex.cpp" />
+    <ClCompile Include="..\RocketChatClient\core\util\Latex.cpp" />
     <ClCompile Include="test_json.cpp" />
     <ClCompile Include="test_logger.cpp" />
     <ClCompile Include="test_config.cpp" />

@@ -133,6 +133,10 @@
   </Target>
   <ItemGroup>
     <ClInclude Include="core\util\Markdown.h" />
+    <ClInclude Include="core\util\Latex.h" />
+    <ClCompile Include="core\util\Latex.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
     <ClInclude Include="core\storage\HistoryStore.h" />
     <ClInclude Include="core\util\CacheKey.h" />
     <ClCompile Include="core\util\Markdown.cpp">
