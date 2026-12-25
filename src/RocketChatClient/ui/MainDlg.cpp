@@ -49,6 +49,7 @@ void CMainDlg::DoDataExchange(CDataExchange* dx)
 {
     CDialogEx::DoDataExchange(dx);
     DDX_Control(dx, IDC_CHANNEL_LIST, m_list);
+    DDX_Control(dx, IDC_COMPOSE, m_compose);
 }
 
 BEGIN_MESSAGE_MAP(CMainDlg, CDialogEx)
@@ -1015,7 +1016,7 @@ void CMainDlg::Upload(const std::wstring& path, bool dump)
     if (dump || !_wcsicmp(std::filesystem::path(path).extension().c_str(), L".dmp"))
         text += L"\n\n转储可能包含敏感数据，会话内的成员均可访问。";
     if (MessageBox(text.c_str(), L"发送文件", MB_YESNO | MB_DEFBUTTON2) == IDYES &&
-        !m_closing && p.room == m_room.roomId) Submit(p);
+        !m_closing && !m_room.encrypted && !m_search && !m_denied && p.room == m_room.roomId) Submit(p);
 }
 
 void CMainDlg::OnDropFiles(HDROP files)

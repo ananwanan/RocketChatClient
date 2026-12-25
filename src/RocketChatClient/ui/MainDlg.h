@@ -146,6 +146,10 @@ private:
 
     Api* m_api;
     std::shared_ptr<Mailbox> m_box = std::make_shared<Mailbox>();
+    class ComposeEdit final : public CEdit
+    {
+        LRESULT WindowProc(UINT message, WPARAM wp, LPARAM lp) override;
+    } m_compose;
     CChannelListCtrl m_list;
     CMessageListCtrl m_view;
     CMessageListCtrl::ReadingPosition m_returnPosition;

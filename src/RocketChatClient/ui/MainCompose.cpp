@@ -288,3 +288,37 @@ bool CMainDlg::PasteAttachment()
         !m_closing && !m_denied && !m_room.encrypted && !m_search) Submit(p);
     return true;
 }
+
+LRESULT CMainDlg::ComposeEdit::WindowProc(UINT message, WPARAM wp, LPARAM lp)
+{
+    if ((message == WM_PASTE || message == WM_CONTEXTMENU) && IsWindowEnabled())
+    {
+        auto owner = static_cast<CMainDlg*>(GetParent());
+        if (message == WM_PASTE && owner && owner->m_ready && owner->PasteAttachment()) return 0;
+        if (message == WM_CONTEXTMENU && owner && owner->m_ready &&
+            (::IsClipboardFormatAvailable(CF_HDROP) || ::IsClipboardFormatAvailable(CF_BITMAP) ||
+             ::IsClipboardFormatAvailable(::RegisterClipboardFormatW(L"PNG"))))
+        {
+            CPoint pt(lp);
+            if (pt == CPoint(-1,-1)) { pt = GetCaretPos(); ClientToScreen(&pt); }
+            CMenu menu;
+            menu.CreatePopupMenu();
+            int begin{}, end{};
+            GetSel(begin,end);
+            const UINT selected = MF_STRING | (begin == end ? MF_GRAYED : 0);
+            menu.AppendMenu(MF_STRING | (CanUndo() ? 0 : MF_GRAYED), WM_UNDO, L"撤销");
+            menu.AppendMenu(selected, WM_CUT, L"剪切");
+            menu.AppendMenu(selected, WM_COPY, L"复制");
+            menu.AppendMenu(MF_STRING, WM_PASTE, L"粘贴图片或文件…\tCtrl+V");
+            menu.AppendMenu(MF_STRING, EM_SETSEL, L"全选");
+            const auto epoch = owner->m_epoch;
+            const auto action = menu.TrackPopupMenu(TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_NONOTIFY,
+                                                     pt.x, pt.y, this);
+            if (epoch != owner->m_epoch || owner->m_closing || !GetSafeHwnd()) return 0;
+            if (action == EM_SETSEL) SetSel(0,-1);
+            else if (action) SendMessage(action);
+            return 0;
+        }
+    }
+    return CEdit::WindowProc(message,wp,lp);
+}
