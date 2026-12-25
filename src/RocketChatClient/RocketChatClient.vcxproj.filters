@@ -58,6 +58,7 @@
     <ClCompile Include="ui\Emoji.cpp"><Filter>Sources\ui</Filter></ClCompile>
     <ClCompile Include="ui\Theme.cpp"><Filter>Sources\ui</Filter></ClCompile>
     <ClCompile Include="ui\MainHistory.cpp"><Filter>Sources\ui</Filter></ClCompile>
+    <ClCompile Include="ui\MainExport.cpp"><Filter>Sources\ui</Filter></ClCompile>
     <ClCompile Include="ui\MainSync.cpp"><Filter>Sources\ui</Filter></ClCompile>
     <ClCompile Include="pch.cpp"><Filter>Sources</Filter></ClCompile>
     <ClCompile Include="app\RocketChatClientApp.cpp"><Filter>Sources\app</Filter></ClCompile>

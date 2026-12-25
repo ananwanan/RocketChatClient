@@ -178,6 +178,7 @@ void CMainDlg::OnDestroy()
     m_closing = true;
     if (AfxGetApp()->m_pMainWnd == this) AfxGetApp()->m_pMainWnd = nullptr;
     m_ready = false;
+    m_export.reset();
     KillTimer(ClockId);
     if (m_tray)
     {
@@ -490,6 +491,7 @@ void CMainDlg::Switch(const Channel& next)
 {
     m_pendingToast.clear();
     if (!m_room.roomId.empty()) m_drafts[m_room.roomId].text = Text(IDC_COMPOSE);
+    m_export.reset();
     ++m_epoch;
     ++m_query;
     ResetPreview();

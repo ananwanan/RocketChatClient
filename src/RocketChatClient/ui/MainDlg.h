@@ -113,6 +113,10 @@ private:
     void SearchPage(const std::vector<Message>& messages, bool more);
     void Tools();
     void Attachments(bool next);
+    struct ExportJob;
+    std::shared_ptr<ExportJob> m_export;
+    void ExportHistory();
+    void ExportPage();
     bool m_attachmentList = false;
     void Preview();
     void Revoke();
