@@ -132,11 +132,16 @@ private:
     {
         *result = Theme::DrawButton(*reinterpret_cast<NMCUSTOMDRAW*>(header));
     }
+    afx_msg HBRUSH OnCtlColor(CDC* dc, CWnd* wnd, UINT type)
+    {
+        return Theme::ControlColor(dc, type, CDialogEx::OnCtlColor(dc, wnd, type));
+    }
     DECLARE_MESSAGE_MAP()
 };
 
 BEGIN_MESSAGE_MAP(CProfileDlg, CDialogEx)
     ON_BN_CLICKED(IDC_PROFILE_PICK, &CProfileDlg::OnPick)
+    ON_WM_CTLCOLOR()
     ON_WM_DRAWITEM()
     ON_NOTIFY_RANGE(NM_CUSTOMDRAW, IDOK, IDCANCEL, &CProfileDlg::OnButtonDraw)
 END_MESSAGE_MAP()

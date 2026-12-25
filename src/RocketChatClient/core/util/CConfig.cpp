@@ -309,6 +309,11 @@ ConfigLoadResult CConfig::LoadLocked(std::string* errorMessage)
             };
             ids("mutedRooms", prefs.mutedRooms);
             ids("mutedUsers", prefs.mutedUsers);
+            prefs.background = FieldValue<std::string>(entry, "background", {});
+            prefs.notifications = FieldValue<bool>(entry, "notifications", true);
+            prefs.previews = FieldValue<bool>(entry, "previews", true);
+            prefs.directOnly = FieldValue<bool>(entry, "directOnly", false);
+            prefs.dark = FieldValue<bool>(entry, "dark", false);
             prefs.collapsed = FieldValue<std::string>(entry, "collapsed", {});
         }
     }
@@ -385,7 +390,9 @@ bool CConfig::Save(std::string* errorMessage)
     j["language"] = m_settings.language;
     for (const auto& [key, prefs] : m_settings.chat)
         j["chat"][key] = {{"mutedRooms", prefs.mutedRooms}, {"mutedUsers", prefs.mutedUsers},
-                          {"collapsed", prefs.collapsed}};
+                          {"collapsed", prefs.collapsed}, {"background", prefs.background},
+                          {"notifications", prefs.notifications}, {"previews", prefs.previews},
+                          {"directOnly", prefs.directOnly}, {"dark", prefs.dark}};
     const std::string text = j.dump(4) + "\n";
 
     // 原子写：先写 .tmp 再整体替换（MoveFileExW），避免崩溃/断电产生半截配置

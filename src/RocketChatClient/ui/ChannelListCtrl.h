@@ -10,6 +10,7 @@ class CChannelListCtrl : public CListCtrl
 {
 public:
     CChannelListCtrl();
+    void RefreshTheme();
     virtual ~CChannelListCtrl();
 
     /// 就地更新显示行。仅用户主动定位会话时滚动到选中项。

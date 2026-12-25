@@ -412,11 +412,19 @@ void TestSaveTwiceOverwrites()
     TEST_ASSERT(config.Save());
 
     s.serverUrl = "https://second.example.com";
+    auto& chat = s.chat["account"];
+    chat.mutedRooms.insert("quiet");
+    chat.notifications = chat.previews = false;
+    chat.dark = chat.directOnly = true;
+    chat.background = "D:/聊天背景.jpg";
     config.SetSettings(s);
     TEST_ASSERT(config.Save());    // 覆盖已存在文件
 
     TEST_ASSERT(config.Load() == ConfigLoadResult::Loaded);
     TEST_ASSERT(config.GetSettings().serverUrl == "https://second.example.com");
+    auto saved = config.GetSettings().chat.at("account");
+    TEST_ASSERT(!saved.notifications && !saved.previews && saved.dark && saved.directOnly);
+    TEST_ASSERT(saved.background == chat.background && saved.mutedRooms.count("quiet"));
 
     RemoveTree(dir);
     RemoveTree(GetTestBaseDir());    // 清理全部测试目录

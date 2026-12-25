@@ -53,14 +53,6 @@ constexpr int kDefaultClientWidth = 640;  ///< 句柄未就绪时布局兜底宽
 constexpr int kDefaultClientHeight = 480; ///< 句柄未就绪时可见区兜底高度
 
 // ---- 配色 ----
-constexpr COLORREF kBackgroundColor = Theme::Surface;
-constexpr COLORREF kOtherBubbleFill = RGB(255, 255, 255);
-constexpr COLORREF kOtherBubbleBorder = RGB(224, 231, 241);
-constexpr COLORREF kSelfBubbleFill = RGB(223, 237, 255);
-constexpr COLORREF kSelfBubbleBorder = RGB(199, 220, 250);
-constexpr COLORREF kTextColor = Theme::Ink;
-constexpr COLORREF kSecondaryTextColor = Theme::Secondary;
-constexpr COLORREF kSystemTextColor = RGB(108, 122, 143);
 
 /// \brief 头像占位配色（8 色；昵称同色。白字粗体首字母在全部色上可读）。
 const COLORREF kAvatarColors[] = {
@@ -822,7 +814,7 @@ void CMessageListCtrl::DrawContent(CDC* pDC) const
 {
     CRect client;
     GetClientRect(&client);
-    pDC->FillSolidRect(&client, kBackgroundColor);
+    pDC->FillSolidRect(&client, Theme::Surface);
     if (m_background) FitImage(pDC, client, *m_background, true);
 
     if (m_rows.empty())
@@ -852,7 +844,7 @@ void CMessageListCtrl::DrawEmptyHint(CDC* pDC) const
     CRect client;
     GetClientRect(&client);
     pDC->SetBkMode(TRANSPARENT);
-    pDC->SetTextColor(kSecondaryTextColor);
+    pDC->SetTextColor(Theme::Secondary);
     CFont* pBaseFont = Theme::GetBodyFont();
     CFont* pOldFont = (pBaseFont != nullptr) ? pDC->SelectObject(pBaseFont) : nullptr;
     pDC->DrawText(m_emptyHint.c_str(), -1, &client,
@@ -873,7 +865,7 @@ void CMessageListCtrl::DrawRow(CDC* pDC, size_t index, int rowTop, int clientWid
     if (row.isSystem)
     {
         pDC->SetBkMode(TRANSPARENT);
-        pDC->SetTextColor(kSystemTextColor);
+        pDC->SetTextColor(Theme::Secondary);
         if (!row.text.empty())
         {
             CRect rc(0, rowTop, clientWidth, rowTop + row.height);
@@ -946,7 +938,7 @@ void CMessageListCtrl::DrawRow(CDC* pDC, size_t index, int rowTop, int clientWid
             CFont* pNickFont = (m_nicknameFont.GetSafeHandle() != nullptr)
                                    ? &m_nicknameFont : pBaseFont;
             CFont* pOldNickFont = (pNickFont != nullptr) ? pDC->SelectObject(pNickFont) : nullptr;
-            pDC->SetTextColor(kAvatarColors[static_cast<size_t>(row.colorIndex)]);
+            pDC->SetTextColor(Theme::Dark ? Theme::Accent : kAvatarColors[static_cast<size_t>(row.colorIndex)]);
             const CSize nickExtent = pDC->GetTextExtent(
                 row.nickname.c_str(), static_cast<int>(row.nickname.size()));
             const int right = clientWidth - kRowSideMargin - (row.groupSize > 1 ? 96 : 0);
@@ -974,7 +966,7 @@ void CMessageListCtrl::DrawRow(CDC* pDC, size_t index, int rowTop, int clientWid
         if (!timeText.empty())
         {
             if (pBaseFont) pDC->SelectObject(pBaseFont);
-            pDC->SetTextColor(kSecondaryTextColor);
+            pDC->SetTextColor(Theme::Secondary);
             if (row.isSelf)
             {
                 CRect rc(kRowSideMargin, headerTop, clientWidth - kRowSideMargin,
@@ -995,7 +987,7 @@ void CMessageListCtrl::DrawRow(CDC* pDC, size_t index, int rowTop, int clientWid
     if (row.groupSize > 1)
     {
         CRect region = GroupRect(row, rowTop, clientWidth);
-        pDC->FillSolidRect(region, kBackgroundColor);
+        pDC->FillSolidRect(region, Theme::Surface);
         pDC->SetTextColor(Theme::Accent);
         const auto caption = std::wstring(row.folded ? L"展开 " : L"收起 ") + std::to_wstring(row.groupSize) + L" 条";
         pDC->DrawText(caption.c_str(), -1, region, DT_SINGLELINE | DT_CENTER | DT_VCENTER | DT_NOPREFIX);
@@ -1020,14 +1012,14 @@ void CMessageListCtrl::DrawRow(CDC* pDC, size_t index, int rowTop, int clientWid
     if (row.text.empty())
     {
         // 空文本（纯附件消息，F2 渲染附件前）：灰色占位
-        pDC->SetTextColor(kSecondaryTextColor);
+        pDC->SetTextColor(Theme::Secondary);
         pDC->DrawText(kAttachmentPlaceholder, -1, &textRect,
                       DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
     }
     else if (!row.emoji || !Emoji::Draw(*row.emoji, pDC->GetSafeHdc(), textRect,
-                                         row.isSelf ? kSelfBubbleFill : kOtherBubbleFill, first, count))
+                                         row.isSelf ? Theme::Self : Theme::Panel, first, count))
     {
-        pDC->SetTextColor(kTextColor);
+        pDC->SetTextColor(Theme::Ink);
         pDC->DrawText(row.text.c_str(), -1, &textRect, DT_WORDBREAK | DT_NOPREFIX);
     }
 
@@ -1070,6 +1062,18 @@ void CMessageListCtrl::DrawRow(CDC* pDC, size_t index, int rowTop, int clientWid
     if (pOldFont != nullptr) pDC->SelectObject(pOldFont);
 }
 
+void CMessageListCtrl::RefreshTheme()
+{
+    m_bubbleBrushOther.DeleteObject();
+    m_bubbleBrushSelf.DeleteObject();
+    m_bubblePenOther.DeleteObject();
+    m_bubblePenSelf.DeleteObject();
+    m_nullPen.DeleteObject();
+    m_nicknameFont.DeleteObject();
+    for (auto& brush : m_avatarBrushes) brush.DeleteObject();
+    Invalidate(FALSE);
+}
+
 void CMessageListCtrl::EnsureDrawResources() const
 {
     if (m_bubbleBrushOther.GetSafeHandle() != nullptr)
@@ -1077,10 +1081,10 @@ void CMessageListCtrl::EnsureDrawResources() const
         return;    // 已创建
     }
 
-    m_bubbleBrushOther.CreateSolidBrush(kOtherBubbleFill);
-    m_bubbleBrushSelf.CreateSolidBrush(kSelfBubbleFill);
-    m_bubblePenOther.CreatePen(PS_SOLID, 1, kOtherBubbleBorder);
-    m_bubblePenSelf.CreatePen(PS_SOLID, 1, kSelfBubbleBorder);
+    m_bubbleBrushOther.CreateSolidBrush(Theme::Panel);
+    m_bubbleBrushSelf.CreateSolidBrush(Theme::Self);
+    m_bubblePenOther.CreatePen(PS_SOLID, 1, Theme::Border);
+    m_bubblePenSelf.CreatePen(PS_SOLID, 1, Theme::Border);
     m_nullPen.CreatePen(PS_NULL, 0, RGB(0, 0, 0));
 
     static_assert(sizeof(kAvatarColors) / sizeof(kAvatarColors[0]) == kAvatarColorCount,

@@ -31,9 +31,7 @@ const wchar_t* HeaderTitleFor(char type)
 // ---- 自绘配色 ----
 const COLORREF kBadgeBack = RGB(216, 57, 80);
 const COLORREF kBadgeText = RGB(255, 255, 255);
-const COLORREF kHeaderBack = Theme::Surface;
-const COLORREF kHeaderText = Theme::Secondary;
-const COLORREF kHeaderLine = RGB(229, 235, 244);
+
 
 /// \brief 未读角标区域预留宽度（名称区右边界让位；角标实际宽度 <= 此值）。
 const int kBadgeReserveWidth = 56;
@@ -251,12 +249,12 @@ void CChannelListCtrl::DrawRow(HDC hdc, int row, const RECT& rowRect, bool selec
     if (info.isHeader)
     {
         CBrush headerBrush;
-        headerBrush.CreateSolidBrush(kHeaderBack);
+        headerBrush.CreateSolidBrush(Theme::Surface);
         FillRect(hdc, &bg, headerBrush);
     }
     else
     {
-        CBrush back(selected ? Theme::Selected : RGB(255, 255, 255));
+        CBrush back(selected ? Theme::Selected : Theme::Panel);
         ::FillRect(hdc, &bg, back);
         if (selected)
         {
@@ -270,7 +268,7 @@ void CChannelListCtrl::DrawRow(HDC hdc, int row, const RECT& rowRect, bool selec
     if (info.isHeader)
     {
         ::SetBkMode(hdc, TRANSPARENT);
-        ::SetTextColor(hdc, kHeaderText);
+        ::SetTextColor(hdc, Theme::Secondary);
         HGDIOBJ oldFont = ::SelectObject(hdc, m_headerFont.GetSafeHandle());
         CRect textRect(rowRect);
         Theme::Icon(hdc, CRect(bg.left + 5, bg.top, bg.left + 25, bg.bottom),
@@ -431,6 +429,14 @@ void CChannelListCtrl::EnsureDrawResources()
     }
     if (m_headerPen.GetSafeHandle() == nullptr)
     {
-        m_headerPen.CreatePen(PS_SOLID, 1, kHeaderLine);
+        m_headerPen.CreatePen(PS_SOLID, 1, Theme::Border);
     }
+}
+void CChannelListCtrl::RefreshTheme()
+{
+    m_headerPen.DeleteObject();
+    SetBkColor(Theme::Panel);
+    SetTextBkColor(Theme::Panel);
+    SetTextColor(Theme::Ink);
+    Invalidate(FALSE);
 }

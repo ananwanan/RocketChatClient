@@ -134,6 +134,8 @@ BOOL CMainDlg::OnInitDialog()
     m_view.SetServerUrl(session.serverUrl);
     m_account = CacheKey(session.serverUrl + "\n" + session.userId);
     if (const auto it = settings.chat.find(m_account); it != settings.chat.end()) m_preferences = it->second;
+    ApplyTheme();
+    if (!m_preferences.background.empty()) SetBackground(Utf8ToWide(m_preferences.background), false);
     SendDlgItemMessage(IDC_SEARCH_TERM, EM_SETLIMITTEXT, 512);
     m_store.Start(session.serverUrl, session.userId, Bind([](CMainDlg& ui, const HistoryStore::Result& result) {
         ui.m_persistent = result.persistent;
@@ -196,6 +198,7 @@ void CMainDlg::OnDestroy()
     m_images.Stop();
     if (m_list.GetSafeHwnd()) m_list.SetImageList(nullptr, LVSIL_SMALL);
     CDialogEx::OnDestroy();
+    Theme::SetDark(false);
 }
 
 void CMainDlg::OnGetMinMaxInfo(MINMAXINFO* info)
@@ -275,13 +278,13 @@ void CMainDlg::Status(const std::wstring& text, bool error)
 
 HBRUSH CMainDlg::OnCtlColor(CDC* dc, CWnd* wnd, UINT type)
 {
-    auto brush = CDialogEx::OnCtlColor(dc, wnd, type);
+    auto brush = Theme::ControlColor(dc, type, CDialogEx::OnCtlColor(dc, wnd, type));
     if (wnd && type == CTLCOLOR_STATIC)
     {
         auto id = wnd->GetDlgCtrlID();
-        if (id == IDC_MAIN_STATUS) dc->SetTextColor(m_error ? RGB(183, 45, 49) : RGB(67, 85, 106));
-        if (id == IDC_CONNECTION) dc->SetTextColor(m_live ? RGB(8, 110, 76) : RGB(142, 86, 10));
-        if (id == IDC_CURRENT_CHANNEL) dc->SetTextColor(RGB(22, 59, 94));
+        if (id == IDC_MAIN_STATUS) dc->SetTextColor(m_error ? (Theme::Dark ? RGB(255,138,138) : RGB(183,45,49)) : Theme::Secondary);
+        if (id == IDC_CONNECTION) dc->SetTextColor(Theme::Dark ? (m_live ? RGB(97,221,172) : RGB(251,196,126)) : (m_live ? RGB(8,110,76) : RGB(142,86,10)));
+        if (id == IDC_CURRENT_CHANNEL) dc->SetTextColor(Theme::Ink);
     }
     return brush;
 }

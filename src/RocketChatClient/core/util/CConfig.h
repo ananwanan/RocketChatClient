@@ -64,7 +64,8 @@ public:
     struct ChatPreferences
     {
         std::set<std::string> mutedRooms, mutedUsers;
-        std::string collapsed;
+        std::string collapsed, background;
+        bool notifications = true, previews = true, directOnly = false, dark = false;
     };
 
     struct Settings

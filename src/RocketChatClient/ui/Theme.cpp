@@ -7,6 +7,7 @@ namespace
 HANDLE bodyResource{}, iconResource{};
 CFont body, icons, heading;
 bool highContrast = false;
+CBrush surfaceBrush, panelBrush;
 
 HANDLE LoadFontResource(UINT id)
 {
@@ -75,8 +76,37 @@ void Theme::Initialize()
     if (iconResource) icons.CreateFontIndirect(&lf);
 }
 
+void Theme::SetDark(bool dark)
+{
+    Dark = dark && !highContrast;
+    Surface = Dark ? RGB(23,28,37) : RGB(245,248,252);
+    Panel = Dark ? RGB(38,46,60) : RGB(255,255,255);
+    Border = Dark ? RGB(58,72,94) : RGB(224,231,241);
+    Self = Dark ? RGB(34,66,108) : RGB(223,237,255);
+    Accent = Dark ? RGB(137,187,255) : RGB(31,93,207);
+    Ink = Dark ? RGB(235,241,250) : RGB(30,46,71);
+    Secondary = Dark ? RGB(174,189,210) : RGB(90,108,132);
+    Selected = Dark ? RGB(44,67,100) : RGB(225,237,255);
+    Highlight = Dark ? RGB(30,104,182) : RGB(144,197,255);
+    surfaceBrush.DeleteObject();
+    panelBrush.DeleteObject();
+    surfaceBrush.CreateSolidBrush(Surface);
+    panelBrush.CreateSolidBrush(Panel);
+}
+
+HBRUSH Theme::ControlColor(CDC* dc, UINT type, HBRUSH fallback)
+{
+    if (!Dark) return fallback;
+    bool panel = type == CTLCOLOR_EDIT || type == CTLCOLOR_LISTBOX;
+    dc->SetTextColor(Ink);
+    dc->SetBkColor(panel ? Panel : Surface);
+    return static_cast<HBRUSH>((panel ? panelBrush : surfaceBrush).GetSafeHandle());
+}
+
 void Theme::Shutdown()
 {
+    surfaceBrush.DeleteObject();
+    panelBrush.DeleteObject();
     icons.DeleteObject();
     body.DeleteObject();
     heading.DeleteObject();
@@ -122,9 +152,9 @@ LRESULT Theme::DrawButton(const NMCUSTOMDRAW& draw)
     const bool enabled = !!::IsWindowEnabled(draw.hdr.hwndFrom);
     const bool down = (draw.uItemState & CDIS_SELECTED) != 0;
     const bool hot = (draw.uItemState & CDIS_HOT) != 0;
-    const auto bg = !enabled ? RGB(237, 241, 247) : primary ?
-        (down ? RGB(22, 68, 164) : hot ? RGB(46, 108, 228) : Accent) :
-        (down ? RGB(211, 229, 255) : hot ? Selected : RGB(255, 255, 255));
+    const auto bg = !enabled ? (Dark ? Surface : RGB(237, 241, 247)) : primary ?
+        (down ? RGB(22, 68, 164) : hot ? RGB(46, 108, 228) : RGB(31,93,207)) :
+        (down ? Self : hot ? Selected : Panel);
     const auto fg = !enabled ? RGB(138, 151, 170) : primary ? RGB(255, 255, 255) : Ink;
     CRect rect(draw.rc);
     CDC* dc = CDC::FromHandle(draw.hdc);
@@ -132,7 +162,7 @@ LRESULT Theme::DrawButton(const NMCUSTOMDRAW& draw)
     dc->FillSolidRect(rect, Surface);
     CBrush brush(bg);
     CPen pen(PS_SOLID, 1, (draw.uItemState & CDIS_FOCUS) ? Accent :
-             primary && enabled ? bg : RGB(221, 229, 240));
+             primary && enabled ? bg : Border);
     dc->SelectObject(&brush);
     dc->SelectObject(&pen);
     dc->RoundRect(rect, CPoint(12, 12));

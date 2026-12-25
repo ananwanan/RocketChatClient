@@ -249,10 +249,15 @@ private:
         if (m_platform) ::FreeLibrary(m_platform);
         CDialogEx::OnDestroy();
     }
+    afx_msg HBRUSH OnCtlColor(CDC* dc, CWnd* wnd, UINT type)
+    {
+        return Theme::ControlColor(dc, type, CDialogEx::OnCtlColor(dc, wnd, type));
+    }
     DECLARE_MESSAGE_MAP()
 };
 
 BEGIN_MESSAGE_MAP(CMediaDlg, CDialogEx)
+    ON_WM_CTLCOLOR()
     ON_WM_DRAWITEM()
     ON_WM_GETMINMAXINFO()
     ON_WM_SIZE()

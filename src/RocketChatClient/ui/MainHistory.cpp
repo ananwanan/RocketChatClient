@@ -1,5 +1,7 @@
 #include "pch.h"
 #include "MainDlg.h"
+#include "TextConv.h"
+#include "Theme.h"
 #include <algorithm>
 
 bool CMainDlg::CanCache() const
@@ -49,9 +51,20 @@ void CMainDlg::Revoke()
 
 void CMainDlg::Tools()
 {
-    enum { Diagnostics = 1, Persist, Clear, Exit };
+    enum { Diagnostics = 1, Persist, Clear, Exit, Alerts, DirectOnly, ShowBody, Night, Wallpaper, ResetWall };
     CMenu menu;
     menu.CreatePopupMenu();
+    auto check = [&](UINT cmd, LPCWSTR label, bool state) {
+        menu.AppendMenu(MF_STRING | (state ? MF_CHECKED : 0), cmd, label);
+    };
+    check(Alerts, L"桌面通知", m_preferences.notifications);
+    check(DirectOnly, L"仅通知私聊", m_preferences.directOnly);
+    check(ShowBody, L"通知显示发送者和消息内容", m_preferences.previews);
+    menu.AppendMenu(MF_SEPARATOR);
+    check(Night, L"夜间模式", m_preferences.dark);
+    menu.AppendMenu(MF_STRING, Wallpaper, L"选择聊天背景图…");
+    menu.AppendMenu(MF_STRING, ResetWall, L"恢复默认背景");
+    menu.AppendMenu(MF_SEPARATOR);
     menu.AppendMenu(MF_STRING, Diagnostics, L"诊断与转储…");
     menu.AppendMenu(MF_SEPARATOR);
     UINT flags = MF_STRING | (m_cacheBusy ? MF_GRAYED : MF_ENABLED);
@@ -65,6 +78,23 @@ void CMainDlg::Tools()
     const auto cmd = menu.TrackPopupMenu(TPM_RIGHTALIGN | TPM_BOTTOMALIGN | TPM_RETURNCMD |
                                           TPM_NONOTIFY | TPM_RIGHTBUTTON, pos.right, pos.top, this);
     if (m_closing || !cmd) return;
+    if (cmd == Wallpaper)
+    {
+        CFileDialog file(TRUE, nullptr, nullptr, OFN_FILEMUSTEXIST | OFN_NOCHANGEDIR,
+                         L"背景图片|*.png;*.jpg;*.jpeg;*.bmp;*.webp;*.gif||", this);
+        if (file.DoModal() == IDOK && !m_closing) SetBackground(file.GetPathName().GetString(), true);
+        return;
+    }
+    if (cmd == ResetWall) { SetBackground({}, true); return; }
+    if (cmd == Alerts || cmd == DirectOnly || cmd == ShowBody || cmd == Night)
+    {
+        if (cmd == Alerts) m_preferences.notifications = !m_preferences.notifications;
+        if (cmd == DirectOnly) m_preferences.directOnly = !m_preferences.directOnly;
+        if (cmd == ShowBody) m_preferences.previews = !m_preferences.previews;
+        if (cmd == Night) { m_preferences.dark = !m_preferences.dark; ApplyTheme(); }
+        SavePreferences();
+        return;
+    }
     if (cmd == Exit) { ExitClient(); return; }
     if (cmd == Diagnostics) { Choose(true); return; }
     if (m_cacheBusy) return;
@@ -108,4 +138,35 @@ void CMainDlg::Tools()
             m_store.Save(m_room.roomId, std::vector<Message>(messages.end() - count, messages.end()));
         }
     }
+}
+
+void CMainDlg::ApplyTheme()
+{
+    Theme::SetDark(m_preferences.dark);
+    Theme::Apply(*this);
+    m_list.RefreshTheme();
+    m_view.RefreshTheme();
+    RedrawWindow(nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN);
+}
+
+void CMainDlg::SetBackground(std::wstring path, bool remember)
+{
+    const auto ticket = ++m_backgroundTicket;
+    if (path.empty())
+    {
+        m_view.Background({});
+        m_preferences.background.clear();
+        if (remember) SavePreferences();
+        return;
+    }
+    if (path.size() < 3 || path[1] != L':' || path[2] != L'\\' ||
+        ::GetDriveTypeW(path.substr(0,3).c_str()) != DRIVE_FIXED)
+        return Status(L"请选择本机磁盘上的图片", true);
+    m_images.Background(path, Bind([ticket, path, remember](CMainDlg& ui, const MediaQueue::PreviewPtr& data) {
+        if (ticket != ui.m_backgroundTicket) return;
+        if (data->pixels.empty()) return ui.Status(L"背景图无法读取，请选择 64 MiB 以内的本机图片", true);
+        ui.m_view.Background(data);
+        ui.m_preferences.background = WideToUtf8(path);
+        if (remember) ui.SavePreferences();
+    }));
 }

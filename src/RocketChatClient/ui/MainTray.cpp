@@ -177,10 +177,11 @@ void CMainDlg::Alert(const std::string& room, const std::string& sender, const s
                      std::wstring title, std::wstring body)
 {
     // 当前会话增量、其他会话的 DDP 通知、断线后的未读变化都走同一出口。
-    if (m_closing || m_self.status == "busy" || sender == m_self.userId ||
+    if (!m_preferences.notifications || m_closing || m_self.status == "busy" || sender == m_self.userId ||
         (Focused() && room == m_room.roomId && !m_search && m_view.AtEnd())) return;
     if (m_preferences.mutedRooms.count(room) || m_preferences.mutedUsers.count(sender)) return;
     auto it = std::find_if(m_rooms.begin(), m_rooms.end(), [&](const Channel& c) { return c.roomId == room; });
+    if (m_preferences.directOnly && (it == m_rooms.end() || it->type != Channel::TYPE_DIRECT)) return;
     if (it != m_rooms.end() && Muted(*it)) return;
     if (room == m_room.roomId && Muted(m_room)) return;
     if (room.empty() && (!m_preferences.mutedRooms.empty() || !m_preferences.mutedUsers.empty())) return;
@@ -192,6 +193,7 @@ void CMainDlg::Alert(const std::string& room, const std::string& sender, const s
     auto& last = m_lastAlert[room];
     if (last && now - last < 1500) return;
     last = now;
+    if (!m_preferences.previews) { title = L"Rocket.Chat"; body = L"收到新消息"; }
     if (title.empty()) title = L"Rocket.Chat";
     if (body.empty()) body = L"收到新消息";
     auto open = [room, weak = std::weak_ptr<Mailbox>(m_box)] {
