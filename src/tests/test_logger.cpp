@@ -97,6 +97,18 @@ void TestWriteAndReadBack()
     CLogger& logger = CLogger::Instance();
     TEST_ASSERT(logger.Initialize(WideToUtf8(dir)));
 
+    const auto defaultLevel = logger.GetLevel();
+#ifdef _DEBUG
+    TEST_ASSERT(defaultLevel == LogLevel::Debug);
+#else
+    TEST_ASSERT(defaultLevel == LogLevel::Error);
+    logger.Warn("DEFAULT_WARN");
+    logger.Error("DEFAULT_ERROR");
+    const auto output = ReadFileUtf8(TodayLogFile(dir));
+    TEST_ASSERT(output.find("DEFAULT_WARN") == std::string::npos);
+    TEST_ASSERT(output.find("DEFAULT_ERROR") != std::string::npos);
+#endif
+    logger.SetLevel(LogLevel::Debug);
     logger.Info("logger 测试 info 行");
     logger.Warn("logger 测试 warn 行");
 
@@ -106,6 +118,7 @@ void TestWriteAndReadBack()
     TEST_ASSERT(content.find("logger 测试 info 行") != std::string::npos);
     TEST_ASSERT(content.find("logger 测试 warn 行") != std::string::npos);
 
+    logger.SetLevel(defaultLevel);
     logger.Shutdown();
 }
 
@@ -118,6 +131,7 @@ void TestLevelFiltering()
     CLogger& logger = CLogger::Instance();
     TEST_ASSERT(logger.Initialize(WideToUtf8(dir)));
 
+    const auto previousLevel = logger.GetLevel();
     logger.SetLevel(LogLevel::Warn);
     logger.Trace("TRACE_SHOULD_NOT_APPEAR");
     logger.Debug("DEBUG_SHOULD_NOT_APPEAR");
@@ -130,7 +144,7 @@ void TestLevelFiltering()
     TEST_ASSERT(content.find("WARN_SHOULD_APPEAR") != std::string::npos);
     TEST_ASSERT(content.find("ERROR_SHOULD_APPEAR") != std::string::npos);
 
-    logger.SetLevel(LogLevel::Debug);  // 恢复默认级别，避免影响后续用例
+    logger.SetLevel(previousLevel);
     logger.Shutdown();
 }
 
@@ -144,9 +158,9 @@ void TestReInitializeSwitchesDirectory()
 
     CLogger& logger = CLogger::Instance();
     TEST_ASSERT(logger.Initialize(WideToUtf8(dir1)));
-    logger.Info("first-dir-log-line");
+    logger.Error("first-dir-log-line");
     TEST_ASSERT(logger.Initialize(WideToUtf8(dir2)));
-    logger.Info("second-dir-log-line");
+    logger.Error("second-dir-log-line");
 
     const std::string first = ReadFileUtf8(TodayLogFile(dir1));
     const std::string second = ReadFileUtf8(TodayLogFile(dir2));

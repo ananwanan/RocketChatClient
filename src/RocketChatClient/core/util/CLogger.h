@@ -41,7 +41,7 @@ public:
     /// \brief 关闭日志文件。之后的 Write 会自动重新打开当日文件。
     void Shutdown();
 
-    /// \brief 设置允许写入的最低级别（默认 LogLevel::Debug）。
+    /// \brief 设置允许写入的最低级别（Debug 构建默认 Debug，Release 构建默认 Error）。
     void SetLevel(LogLevel level);
 
     /// \brief 获取当前最低写入级别。
@@ -69,7 +69,11 @@ private:
     bool OpenLocked();
 
     mutable std::mutex m_mutex;
+#ifdef _DEBUG
     LogLevel m_level = LogLevel::Debug;
+#else
+    LogLevel m_level = LogLevel::Error;
+#endif
     std::wstring m_logDir;
     std::unique_ptr<Backend> m_backend;
 };
