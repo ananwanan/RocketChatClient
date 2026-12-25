@@ -1,0 +1,5 @@
+# 源码同时使用 CRLF 和 LF。检查行尾空白时识别 CRLF，保留文件原有换行符。
+src/RocketChatClient/**/*.cpp whitespace=cr-at-eol
+src/RocketChatClient/**/*.h   whitespace=cr-at-eol
+src/tests/**/*.cpp            whitespace=cr-at-eol
+src/tests/**/*.h              whitespace=cr-at-eol

@@ -1,0 +1,64 @@
+# RocketChatClient · 使用 clang-format 22.1.3 验证
+# 在仓库根目录用 PowerShell 检查格式，将 --dry-run --Werror 换成 -i 可批量应用。
+# clang-format --style=file --dry-run --Werror (git ls-files -- 'src/*.cpp' 'src/*.h' ':!src/vendor-config')
+BasedOnStyle: Microsoft
+Language: Cpp
+Standard: c++20
+ColumnLimit: 120
+
+# 与 Visual Studio 的缩进习惯一致，保留每个文件已有的换行符。
+UseTab: Never
+TabWidth: 4
+IndentWidth: 4
+ContinuationIndentWidth: 4
+AccessModifierOffset: -4
+NamespaceIndentation: None
+IndentCaseLabels: false
+IndentPPDirectives: None
+LineEnding: DeriveCRLF
+InsertNewlineAtEOF: true
+MaxEmptyLinesToKeep: 1
+KeepEmptyLinesAtTheStartOfBlocks: false
+
+# 延续 Microsoft 风格的 Allman 大括号，lambda 的左大括号紧跟签名。
+BreakBeforeBraces: Custom
+BraceWrapping:
+  AfterCaseLabel: true
+  AfterUnion: true
+  BeforeLambdaBody: false
+AllowShortBlocksOnASingleLine: Never
+AllowShortFunctionsOnASingleLine: Inline
+AllowShortIfStatementsOnASingleLine: Never
+AllowShortLambdasOnASingleLine: Inline
+AllowShortLoopsOnASingleLine: false
+SeparateDefinitionBlocks: Always
+
+# 长声明按参数换行，长调用从下一行开始，限制嵌套回调的缩进深度。
+AlwaysBreakTemplateDeclarations: Yes
+AlignAfterOpenBracket: AlwaysBreak
+PenaltyIndentedWhitespace: 4
+BinPackParameters: false
+AllowAllParametersOfDeclarationOnNextLine: false
+BinPackArguments: true
+BreakConstructorInitializers: BeforeColon
+PackConstructorInitializers: CurrentLine
+LambdaBodyIndentation: Signature
+DerivePointerAlignment: false
+PointerAlignment: Left
+ReferenceAlignment: Pointer
+SpaceBeforeParens: ControlStatements
+SpacesBeforeTrailingComments: 2
+AlignConsecutiveMacros: Consecutive
+AlignEscapedNewlines: Left
+
+# 预编译头 pch.h 必须在前，MFC、WinSock 和 Windows SDK 头文件也有顺序依赖。
+SortIncludes: Never
+SortUsingDeclarations: Never
+FixNamespaceComments: false
+ReflowComments: false
+BreakStringLiterals: false
+
+# MFC 消息映射中的宏调用没有分号，每个处理函数单独占一行。
+MacroBlockBegin: '^BEGIN_MESSAGE_MAP$'
+MacroBlockEnd: '^END_MESSAGE_MAP$'
+StatementMacros: [DECLARE_MESSAGE_MAP]

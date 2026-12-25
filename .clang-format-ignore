@@ -1,0 +1,5 @@
+# 上游源码、依赖配置头与本机生成文件
+third_party/**
+src/vendor-config/**
+build/**
+**/.vs/**
