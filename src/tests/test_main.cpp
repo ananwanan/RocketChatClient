@@ -10,6 +10,7 @@
 #define NOMINMAX
 #endif
 #include <windows.h>
+#include <roapi.h>
 
 #include <cstdio>
 #include <string>
@@ -105,11 +106,18 @@ int main()
     std::printf("[test_credstore]\n");
     const int credstoreFailures = RunCredentialStoreTests();
 
+    // 与客户端一样，在各网络用例反复创建和销毁工作线程期间保持 WinRT 运行。
+    if (FAILED(::RoInitialize(RO_INIT_MULTITHREADED)))
+    {
+        std::fprintf(stderr, "网络测试无法初始化 WinRT\n");
+        return 1;
+    }
     std::printf("[test_httpclient]\n");
     const int httpFailures = RunHttpClientTests();
 
     std::printf("[test_api]\n");
     const int apiFailures = RunApiTests();
+    ::RoUninitialize();
 
     std::printf("[test_messagepager]\n");
     const int pagerFailures = RunMessagePagerTests();
