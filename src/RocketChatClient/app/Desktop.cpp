@@ -9,6 +9,8 @@
 #include <propkey.h>
 #include <propvarutil.h>
 #include <dbghelp.h>
+#include <roerrorapi.h>
+#include <windows.ui.notifications.h>
 #include <winrt/Windows.Foundation.h>
 #include <winrt/Windows.Data.Xml.Dom.h>
 #include <winrt/Windows.UI.Notifications.h>
@@ -24,6 +26,7 @@
 
 namespace
 {
+namespace ToastAbi = ABI::Windows::UI::Notifications;
 constexpr wchar_t AppId[] = L"RocketChatClient.Win32.Desktop";
 wchar_t dumpPath[1024]{};
 bool initialized = false;
@@ -53,6 +56,14 @@ bool RegisterShortcut()
     check_hresult(props->Commit());
     check_hresult(link.as<IPersistFile>()->Save(path.c_str(), TRUE));
     return true;
+}
+
+bool ToastSucceeded(HRESULT hr) noexcept
+{
+    if (SUCCEEDED(hr)) return true;
+    // 失败由托盘提醒接管，不把 WinRT 错误信息留给 UI 线程上的下一次调用。
+    RoClearError();
+    return false;
 }
 
 std::wstring Line(std::wstring s, size_t limit)
@@ -113,19 +124,30 @@ bool Desktop::Toast(const std::wstring& title, const std::wstring& body, std::fu
         if (!shortcut) shortcut = RegisterShortcut();
         if (!shortcut) return false;
         using namespace winrt::Windows::UI::Notifications;
+        // 首次通知时，即使快捷方式已存在，查询设置也可能返回 ERROR_NOT_FOUND。
+        // 直接检查 ABI 返回值，避免 C++/WinRT 将可恢复的失败转为 hresult_error。
+        auto manager = winrt::try_get_activation_factory<ToastNotificationManager,
+                                                         ToastAbi::IToastNotificationManagerStatics>();
+        if (!manager) return false;
+        const winrt::hstring id(AppId);
+        winrt::com_ptr<ToastAbi::IToastNotifier> notifier;
+        if (!ToastSucceeded(manager->CreateToastNotifierWithId(
+                static_cast<HSTRING>(winrt::get_abi(id)), notifier.put())) || !notifier) return false;
+        ToastAbi::NotificationSetting setting{};
+        if (!ToastSucceeded(notifier->get_Setting(&setting)) ||
+            setting != ToastAbi::NotificationSetting_Enabled) return false;
+
         winrt::Windows::Data::Xml::Dom::XmlDocument xml;
         xml.LoadXml(L"<toast><visual><binding template='ToastGeneric'><text/><text/></binding></visual></toast>");
         auto nodes = xml.GetElementsByTagName(L"text");
         nodes.Item(0).AppendChild(xml.CreateTextNode(Line(title, 64)));
         nodes.Item(1).AppendChild(xml.CreateTextNode(Line(body, 140)));
-        auto notifier = ToastNotificationManager::CreateToastNotifier(AppId);
-        if (notifier.Setting() != NotificationSetting::Enabled) return false;
         ToastNotification toast(xml);
         toast.Activated([activate = std::move(activate)](const auto&, const auto&) noexcept {
             try { if (activate) activate(); } catch (...) {}
         });
-        notifier.Show(toast);
-        return true;
+        auto notification = toast.try_as<ToastAbi::IToastNotification>();
+        return notification && ToastSucceeded(notifier->Show(notification.get()));
     }
     catch (...) { return false; }
 }
