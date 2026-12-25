@@ -1,6 +1,7 @@
 #include "pch.h"
 #include "Emoji.h"
 #include "Theme.h"
+#include "MathLayout.h"
 #include <algorithm>
 #include <cmath>
 #include <vector>
@@ -98,7 +99,8 @@ UINT32 Emoji::Caret(const Layout& layout, int x, int y)
     return hit.textPosition + (trailing ? hit.length : 0);
 }
 
-std::shared_ptr<Emoji::Layout> Emoji::Measure(const std::wstring& text, int wrap, int& width, int& height)
+std::shared_ptr<Emoji::Layout> Emoji::Measure(const std::wstring& text, int wrap, int& width, int& height,
+                                               const std::vector<Latex::Span>& formulas)
 {
     auto symbol = [](wchar_t c) { return (c >= 0xd83c && c <= 0xd83e) || (c >= 0x2600 && c <= 0x27bf); };
     if (text.empty()) return {};
@@ -131,6 +133,8 @@ std::shared_ptr<Emoji::Layout> Emoji::Measure(const std::wstring& text, int wrap
         if (body.fonts && body.system) layout->run->SetFontCollection(body.system.Get(), {i, n});
         layout->run->SetFontFamilyName(L"Segoe UI Emoji", DWRITE_TEXT_RANGE{i, n});
     }
+    for (const auto& span : formulas)
+        MathLayout::Attach(factory.Get(), layout->run.Get(), span, size, static_cast<float>(wrap - 2));
     DWRITE_TEXT_METRICS metrics{};
     if (FAILED(layout->run->GetMetrics(&metrics))) return {};
     width = (std::min)(wrap, static_cast<int>(std::ceil(metrics.widthIncludingTrailingWhitespace)) + 2);

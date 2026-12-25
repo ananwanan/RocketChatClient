@@ -1,4 +1,5 @@
 #pragma once
+#include "core/util/Latex.h"
 #include <memory>
 #include <string>
 
@@ -24,7 +25,8 @@ namespace Emoji
     void Expand(std::wstring& text);
     struct Layout;
     /// 用同一份 DirectWrite 排版数据测量、绘制与命中。
-    std::shared_ptr<Layout> Measure(const std::wstring& text, int wrap, int& width, int& height);
+    std::shared_ptr<Layout> Measure(const std::wstring& text, int wrap, int& width, int& height,
+                                    const std::vector<Latex::Span>& formulas = {});
     /// 启用系统彩色字形，目标不可用时返回 false 交回 GDI。
     bool Draw(const Layout& layout, HDC dc, const RECT& area, COLORREF background,
               UINT32 first, UINT32 count);

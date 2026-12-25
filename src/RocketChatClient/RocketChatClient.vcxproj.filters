@@ -57,6 +57,8 @@
     <ClCompile Include="ui\MainGroup.cpp"><Filter>Sources\ui</Filter></ClCompile>
     <ClCompile Include="ui\MainTray.cpp"><Filter>Sources\ui</Filter></ClCompile>
     <ClCompile Include="ui\Emoji.cpp"><Filter>Sources\ui</Filter></ClCompile>
+    <ClCompile Include="ui\MathLayout.cpp"><Filter>Sources\ui</Filter></ClCompile>
+    <ClInclude Include="ui\MathLayout.h"><Filter>Headers\ui</Filter></ClInclude>
     <ClCompile Include="ui\Theme.cpp"><Filter>Sources\ui</Filter></ClCompile>
     <ClCompile Include="ui\MainHistory.cpp"><Filter>Sources\ui</Filter></ClCompile>
     <ClCompile Include="ui\MainExport.cpp"><Filter>Sources\ui</Filter></ClCompile>

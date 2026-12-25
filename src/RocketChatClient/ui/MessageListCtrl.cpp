@@ -283,16 +283,22 @@ CMessageListCtrl::RowLayout CMessageListCtrl::BuildRowLayout(const Message& mess
     row.replyCount = message.replyCount;
     row.wasReply = !message.threadId.empty();
     row.senderLabel = message.sender.displayName.empty() ? message.sender.username : message.sender.displayName;
-    auto display = Utf8ToWide(message.text);
-    Emoji::Expand(display);
-    row.text = message.isSystem || (display.find_first_of(L"*_~\x60[]#|>\n") == std::wstring::npos &&
-               display.rfind(L"- ", 0) != 0) ? display : Utf8ToWide(MarkdownPreview(WideToUtf8(display)));
+    row.text = Utf8ToWide(message.text);
+    if (message.isSystem) Emoji::Expand(row.text);
+    else if (!message.removed)
+    {
+        row.formulas = Latex::Preview(row.text, [](std::wstring& display) {
+            Emoji::Expand(display);
+            if (display.find_first_of(L"*_~\x60[]#|>\n") != std::wstring::npos || display.rfind(L"- ", 0) == 0)
+                display = Utf8ToWide(MarkdownPreview(WideToUtf8(display)));
+        });
+    }
     if (!message.quotedText.empty())
     {
         auto quoted = Utf8ToWide(message.quotedText);
         Emoji::Expand(quoted);
         if (quoted.size() > 160) quoted = quoted.substr(0, 160) + L"…";
-        row.text = L"▎ " + quoted + L"\r\n" + row.text;
+        row.PrependQuote(L"▎ " + quoted + L"\r\n");
     }
     if (!message.attachment.empty())
     {
@@ -367,7 +373,7 @@ void CMessageListCtrl::ComputeRowGeometry(RowLayout& row, const RowLayout* prev,
     const std::wstring body = row.text.empty() ? std::wstring(kAttachmentPlaceholder) : row.text;
     int measuredW = 0;
     int measuredH = 0;
-    row.emoji = Emoji::Measure(body, wrapWidth, measuredW, measuredH);
+    row.emoji = Emoji::Measure(body, wrapWidth, measuredW, measuredH, row.formulas);
     if (!row.emoji) MeasureText(body, wrapWidth, &measuredW, &measuredH);
 
     row.bubbleW = ClampInt(measuredW + 2 * kBubblePadX, 2 * kBubblePadX + 8, available);
@@ -1423,7 +1429,7 @@ void CMessageListCtrl::Update(const std::vector<Message>& messages, bool follow)
                 if (excerpt.size() > 72) excerpt = excerpt.substr(0, 72) + L"…";
                 quote = L"↳ " + Utf8ToWide(p.sender.displayName) + L"  " + excerpt;
             }
-            row.text = quote + L"\r\n" + row.text;
+            row.PrependQuote(quote + L"\r\n");
         }
         const RowLayout* prev = pos ? &rows.back() : nullptr;
         if (!reuse || row.grouped != Grouped(row, prev))

@@ -104,6 +104,12 @@ private:
         std::string sourceText, attachment, senderLabel, quotedText, filePath;
         std::wstring fileAction, linkAction;
         std::shared_ptr<Emoji::Layout> emoji;
+        std::vector<Latex::Span> formulas;
+        void PrependQuote(const std::wstring& quote)
+        {
+            text.insert(0, quote);
+            for (auto& formula : formulas) formula.start += quote.size();
+        }
         Message::Media media = Message::Media::File;
         bool hidden = false, folded = false;
         size_t groupSize = 1;
