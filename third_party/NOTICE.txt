@@ -48,6 +48,11 @@ Font Awesome Free 6.7.2 — SIL Open Font License 1.1 (font)
   https://github.com/FortAwesome/Font-Awesome/tree/6.7.2
   licenses/fontawesome-free-6.7.2.txt
 
+GitHub gemoji — MIT
+  gemoji/aliases.inc (Unicode and alias data with Rocket.Chat additions)
+  https://github.com/github/gemoji/tree/fadaeaf1f1a9be82b321316a6c5502e43138b2f6
+  gemoji/LICENSE (installed as licenses/gemoji-LICENSE)
+
 MiSans Regular — optional local resource, Xiaomi
   https://hyperos.mi.com/font/download
   If supplied, the application embeds MiSans/ttf/MiSans-Regular.ttf from

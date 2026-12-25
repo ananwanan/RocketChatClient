@@ -76,5 +76,15 @@
     "license_url": "https://raw.githubusercontent.com/FortAwesome/Font-Awesome/6.7.2/LICENSE.txt",
     "license_file": "licenses/fontawesome-free-6.7.2.txt",
     "license_sha256": "9b914eae88817d63b576eab5aafde7068c7a1abae125d7cdfb034f1da43a9afc"
+  },
+  {
+    "library": "github/gemoji",
+    "version": "fadaeaf1f1a9be82b321316a6c5502e43138b2f6",
+    "source_url": "https://github.com/github/gemoji/blob/fadaeaf1f1a9be82b321316a6c5502e43138b2f6/db/emoji.json",
+    "file": "gemoji/aliases.inc",
+    "file_sha256": "537acc87eb73898adc1d56aef4b5925a7a02e619c2268ca0a99f9c05517b7785",
+    "license": "MIT",
+    "license_file": "gemoji/LICENSE",
+    "license_sha256": "7ea1d1fd0602e6623b9a65e791499a0ea5a2f5f60f91bfad78cbaeee19da26e6"
   }
 ]

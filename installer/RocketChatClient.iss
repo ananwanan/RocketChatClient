@@ -14,7 +14,7 @@ DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
-MinVersion=10.0
+MinVersion=10.0.14393
 WizardStyle=modern
 OutputDir={#Root}\build\installer
 OutputBaseFilename=RocketChatClient-{#Version}-x64
@@ -33,6 +33,7 @@ Source: "{#Root}\build\x64\Release\{#ExeName}"; DestDir: "{app}"; Flags: ignorev
 Source: "{#Root}\README.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Root}\third_party\NOTICE.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Root}\third_party\licenses\*"; DestDir: "{app}\licenses"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{#Root}\third_party\gemoji\LICENSE"; DestDir: "{app}\licenses"; DestName: "gemoji-LICENSE"; Flags: ignoreversion
 
 [Icons]
 Name: "{userprograms}\{#AppName}"; Filename: "{app}\{#ExeName}"; WorkingDir: "{app}"; AppUserModelID: "RocketChatClient.Win32.Desktop"
