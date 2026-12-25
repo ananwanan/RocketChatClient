@@ -1,6 +1,7 @@
 #include "pch.h"
 #include "Theme.h"
 #include "resource.h"
+#include <cstdlib>
 
 namespace
 {
@@ -8,6 +9,90 @@ HANDLE bodyResource{}, iconResource{};
 CFont body, icons, heading;
 bool highContrast = false;
 CBrush surfaceBrush, panelBrush;
+
+// 滚动条属于非客户区。保留系统的命中、捕获和滚动逻辑，只在原位置重画。
+void PaintVerticalScroll(HWND window)
+{
+    if (!Theme::Dark || !(::GetWindowLongPtr(window, GWL_STYLE) & WS_VSCROLL)) return;
+    SCROLLBARINFO info{sizeof(info)};
+    RECT frame{};
+    if (!::GetScrollBarInfo(window, OBJID_VSCROLL, &info) ||
+        (info.rgstate[0] & (STATE_SYSTEM_INVISIBLE | STATE_SYSTEM_OFFSCREEN)) ||
+        !::GetWindowRect(window, &frame)) return;
+    RECT bar = info.rcScrollBar;
+    POINT cursor{};
+    const bool hover = ::GetCursorPos(&cursor) && ::PtInRect(&bar, cursor);
+    ::OffsetRect(&bar, -frame.left, -frame.top);
+    const int arrow = info.dxyLineButton;
+    const int middle = (bar.left + bar.right) / 2;
+    HDC dc = ::GetWindowDC(window);
+    if (!dc) return;
+    const auto brush = static_cast<HBRUSH>(::GetStockObject(DC_BRUSH));
+    const auto old = ::SetDCBrushColor(dc, Theme::Surface);
+    ::FillRect(dc, &bar, brush);
+    const bool disabled = (info.rgstate[0] & STATE_SYSTEM_UNAVAILABLE) || !::IsWindowEnabled(window);
+    const auto color = [&](int part, bool hot) {
+        if (disabled || (info.rgstate[part] & STATE_SYSTEM_UNAVAILABLE)) return Theme::Border;
+        if (info.rgstate[part] & STATE_SYSTEM_PRESSED) return Theme::Accent;
+        return hot ? Theme::Ink : Theme::Secondary;
+    };
+    auto drawArrow = [&](int part, int y, int sign) {
+        ::SetDCBrushColor(dc, color(part, hover && std::abs(cursor.y - frame.top - y) <= arrow / 2));
+        for (int i = 0; i < 4 && i * 2 < arrow; ++i)
+        {
+            const int top = y + sign * (i - 2);
+            RECT line{middle - i, top, middle + i + 1, top + 1};
+            ::FillRect(dc, &line, brush);
+        }
+    };
+    drawArrow(1, bar.top + arrow / 2, 1);
+    drawArrow(5, bar.bottom - arrow / 2, -1);
+    if (!disabled && info.xyThumbBottom > info.xyThumbTop)
+    {
+        RECT thumb{bar.left + 3, bar.top + info.xyThumbTop, bar.right - 3, bar.top + info.xyThumbBottom};
+        ::SetDCBrushColor(dc, color(3, hover && cursor.y >= frame.top + thumb.top &&
+                                             cursor.y < frame.top + thumb.bottom));
+        ::FillRect(dc, &thumb, brush);
+    }
+    ::SetDCBrushColor(dc, old);
+    ::ReleaseDC(window, dc);
+}
+
+LRESULT CALLBACK ScrollTheme(HWND window, UINT msg, WPARAM wp, LPARAM lp, UINT_PTR id, DWORD_PTR)
+{
+    constexpr UINT repaint = WM_APP + 0x274;
+    if (msg == WM_NCDESTROY)
+        ::RemoveWindowSubclass(window, ScrollTheme, id);
+    if (msg == repaint)
+    {
+        PaintVerticalScroll(window);
+        return 0;
+    }
+    const LRESULT result = ::DefSubclassProc(window, msg, wp, lp);
+    switch (msg)
+    {
+    case WM_NCMOUSEMOVE:
+        if (wp == HTVSCROLL)
+        {
+            TRACKMOUSEEVENT track{sizeof(track), TME_NONCLIENT | TME_LEAVE, window, 0};
+            ::TrackMouseEvent(&track);
+        }
+        break;
+    case WM_VSCROLL:
+        // 系统的拖动循环会在返回后再画滑块，等它完成后刷新一次。
+        if (LOWORD(wp) == SB_THUMBTRACK) ::PostMessage(window, repaint, 0, 0);
+        break;
+    case WM_NCPAINT: case WM_PAINT: case WM_SIZE: case WM_MOUSEWHEEL:
+    case WM_NCMOUSELEAVE: case WM_NCLBUTTONDOWN: case WM_CAPTURECHANGED:
+    case WM_ENABLE: case WM_KEYDOWN: case WM_CHAR: case WM_SETTEXT:
+    case EM_SCROLLCARET: case EM_LINESCROLL: case LB_SETTOPINDEX: case LVM_SCROLL:
+        break;
+    default:
+        return result;
+    }
+    if (::IsWindow(window)) PaintVerticalScroll(window);
+    return result;
+}
 
 HANDLE LoadFontResource(UINT id)
 {
@@ -121,13 +206,23 @@ CFont* Theme::GetBodyFont()
 
 void Theme::Apply(CDialogEx& dialog)
 {
-    if (!body.GetSafeHandle()) return;
-    dialog.SetFont(&body, FALSE);
+    if (body.GetSafeHandle()) dialog.SetFont(&body, FALSE);
     for (auto child = dialog.GetWindow(GW_CHILD); child; child = child->GetNextWindow())
     {
         const auto id = child->GetDlgCtrlID();
         const bool title = id == IDC_CURRENT_CHANNEL || id == IDC_PROFILE_NAME || id == IDC_STATIC_TITLE;
-        child->SetFont(title && heading.GetSafeHandle() ? &heading : &body, FALSE);
+        if (body.GetSafeHandle()) child->SetFont(title && heading.GetSafeHandle() ? &heading : &body, FALSE);
+        // 列表控件可能要到加载数据后才获得 WS_VSCROLL。
+        wchar_t type[32]{};
+        ::GetClassName(child->GetSafeHwnd(), type, _countof(type));
+        if (id == IDC_CHANNEL_LIST || id == IDC_MESSAGE_LIST || !_wcsicmp(type, L"ListBox") ||
+            (!_wcsicmp(type, L"Edit") && (child->GetStyle() & WS_VSCROLL)))
+        {
+            const auto hwnd = child->GetSafeHwnd();
+            if (Dark) ::SetWindowSubclass(hwnd, ScrollTheme, 1, 0);
+            else ::RemoveWindowSubclass(hwnd, ScrollTheme, 1);
+            child->RedrawWindow(nullptr, nullptr, RDW_FRAME | RDW_INVALIDATE);
+        }
     }
     if (!highContrast) dialog.SetBackgroundColor(Surface);
 }
