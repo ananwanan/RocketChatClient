@@ -1038,7 +1038,7 @@ void TestInvalidUrl()
     CHttpClient client;
     SetupTestClient(client);
 
-    for (const char* badUrl : {"not-a-url", "ftp://example.com/x", "http://"})
+    for (const char* badUrl : {"not-a-url", "ftp://example.com/x", "http://", "http://user:pass@localhost/", "https://localhost/\r\n"})
     {
         HttpRequest request;
         request.url = badUrl;
