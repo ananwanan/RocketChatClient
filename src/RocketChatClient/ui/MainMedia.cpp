@@ -342,3 +342,20 @@ void CMainDlg::ActivateMessage(const std::string& id, bool links)
     if (reinterpret_cast<INT_PTR>(::ShellExecuteW(m_hWnd, L"open", url.c_str(), nullptr, nullptr, SW_SHOWNORMAL)) <= 32)
         Status(L"打开链接失败，请检查默认浏览器设置", true);
 }
+
+void CMainDlg::LoadThumbnail()
+{
+    if (m_thumbnailBusy || !m_initial || m_denied || m_room.encrypted || IsSnapshot()) return;
+    auto id = m_view.NextThumbnail();
+    auto m = FindMessage(id);
+    if (!m) return;
+    m_thumbnailBusy = true;
+    m_thumbnails.Thumbnail(m_api->GetSession(), *m, Bind(
+        [epoch=m_epoch, query=m_query, id, path=m->filePath](CMainDlg& ui, const MediaQueue::PreviewPtr& data) {
+            ui.m_thumbnailBusy = false;
+            if (epoch != ui.m_epoch || query != ui.m_query || ui.IsSnapshot() ||
+                ui.m_room.encrypted || ui.m_denied) return;
+            auto current = ui.FindMessage(id);
+            if (current && current->filePath == path) ui.m_view.Thumbnail(path, data);
+        }));
+}

@@ -198,3 +198,93 @@ void CMainDlg::AcceptMention()
     SendDlgItemMessage(IDC_COMPOSE, EM_SETSEL, start, end);
     Insert(L"@" + Utf8ToWide(name) + L" ");
 }
+
+bool CMainDlg::PasteAttachment()
+{
+    if (m_room.roomId.empty() || m_closing || m_denied || m_room.encrypted || m_search) return false;
+    const auto epoch = m_epoch;
+    const UINT png = ::RegisterClipboardFormatW(L"PNG");
+    std::vector<std::wstring> files;
+    auto image = std::make_shared<MediaQueue::PreviewData>();
+    constexpr size_t limit = 64ull*1024*1024;
+    {
+        if (!::OpenClipboard(m_hWnd)) return false;
+        struct Guard { ~Guard() { ::CloseClipboard(); } } guard;
+        if (auto drop = static_cast<HDROP>(::GetClipboardData(CF_HDROP)))
+        {
+            const UINT count = DragQueryFileW(drop, 0xffffffff, nullptr, 0);
+            for (UINT i = 0; i < count; ++i)
+            {
+                const auto n = DragQueryFileW(drop, i, nullptr, 0);
+                std::wstring path(n+1, 0);
+                if (!DragQueryFileW(drop,i,path.data(),n+1)) continue;
+                path.resize(n);
+                files.emplace_back(std::move(path));
+            }
+            // CF_HDROP 由剪贴板持有，不能 DragFinish。
+        }
+        else if (png && ::IsClipboardFormatAvailable(png))
+        {
+            auto block = ::GetClipboardData(png);
+            auto n = ::GlobalSize(block);
+            if (n && n <= limit)
+            {
+                image->bytes.resize(n);
+                if (auto data = ::GlobalLock(block))
+                {
+                    memcpy(image->bytes.data(), data, n);
+                    ::GlobalUnlock(block);
+                }
+                else image->bytes.clear();
+            }
+        }
+        else if (!::IsClipboardFormatAvailable(CF_BITMAP) && !::IsClipboardFormatAvailable(CF_DIB) &&
+                 !::IsClipboardFormatAvailable(CF_DIBV5)) return false;
+        if (files.empty() && image->bytes.empty())
+        {
+            // 由系统把 DIB / DIBV5 转成位图，避免手工解析不可信的调色板和行跨度。
+            auto bitmap = static_cast<HBITMAP>(::GetClipboardData(CF_BITMAP));
+            BITMAP bm{};
+            if (bitmap && ::GetObject(bitmap, sizeof(bm), &bm) &&
+                bm.bmWidth > 0 && bm.bmHeight > 0 && bm.bmWidth <= 16384 && bm.bmHeight <= 16384 &&
+                4ull*bm.bmWidth*bm.bmHeight <= limit)
+            {
+                BITMAPINFO info{};
+                info.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+                info.bmiHeader.biPlanes = 1;
+                info.bmiHeader.biBitCount = 32;
+                info.bmiHeader.biWidth = image->width = bm.bmWidth;
+                image->height = bm.bmHeight;
+                info.bmiHeader.biHeight = -bm.bmHeight;
+                image->pixels.resize(4ull*bm.bmWidth*bm.bmHeight);
+                CClientDC dc(this);
+                if (::GetDIBits(dc.GetSafeHdc(), bitmap, 0, bm.bmHeight, image->pixels.data(),
+                                &info, DIB_RGB_COLORS) != bm.bmHeight) image->pixels.clear();
+            }
+        }
+    }
+    if (m_epoch != epoch || m_closing) return true;
+    if (!files.empty())
+    {
+        for (auto& file : files)
+        {
+            if (m_closing || epoch != m_epoch) break;
+            Upload(file, false);
+        }
+        return true;
+    }
+    if (image->pixels.empty() && image->bytes.empty())
+    {
+        Status(L"无法读取剪贴板图片，可能超过 64 MiB", true);
+        return true;
+    }
+    Pending p;
+    p.clipboard = image;
+    p.file = L"clipboard.png";
+    p.room = m_room.roomId;
+    p.label = CChannelListCtrl::FormatName(m_room);
+    if (MessageBox((L"将剪贴板图片发送到 " + p.label + L"？").c_str(), L"发送图片",
+                   MB_YESNO | MB_DEFBUTTON2) == IDYES && epoch == m_epoch &&
+        !m_closing && !m_denied && !m_room.encrypted && !m_search) Submit(p);
+    return true;
+}

@@ -30,6 +30,12 @@ public:
     void Stop();
     void Avatar(Session session, std::string uid, std::string username, std::function<void(Pixels)> done);
     void Upload(Session session, std::string room, Path file, Completion done);
+    /// 上传剪贴板快照。重试复用原始像素或 PNG，避免落盘。
+    void UploadImage(Session session, std::string room, PreviewPtr image, Completion done);
+    /// 按可视区域请求缩略图。视频只提取一个静音画面。
+    void Thumbnail(Session session, Message message, PreviewDone done);
+    /// 解码本机聊天背景。
+    void Background(Path path, PreviewDone done);
     void Download(Session session, std::string path, Path target, Completion done);
     /// 异步读取本机头像并解码供确认，保存时上传同一份字节。
     void LoadAvatar(Path file, PreviewDone done);

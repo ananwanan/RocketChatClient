@@ -191,6 +191,7 @@ void CMainDlg::OnDestroy()
     }
     m_store.Stop();
     m_ddp.Stop();
+    m_thumbnails.Stop();
     m_files.Stop();
     m_images.Stop();
     if (m_list.GetSafeHwnd()) m_list.SetImageList(nullptr, LVSIL_SMALL);
@@ -299,6 +300,7 @@ void CMainDlg::OnTimer(UINT_PTR id)
     OnWork(0, 0);
     if (m_closing) return;
     const auto now = GetTickCount64();
+    if (IsWindowVisible() && !IsIconic()) LoadThumbnail();
     if (m_memberDue && now >= m_memberDue) FetchMembers(0);
     m_ddp.Select(m_api->GetSession(), m_room.roomId);
     if (now >= m_nextRefresh) Refresh();
@@ -592,6 +594,8 @@ BOOL CMainDlg::PreTranslateMessage(MSG* msg)
     {
         const int id = ::GetDlgCtrlID(msg->hwnd);
         const bool ctrl = (::GetKeyState(VK_CONTROL) & 0x8000) != 0;
+        if (id == IDC_COMPOSE && ((ctrl && msg->wParam == 'V') ||
+            (msg->wParam == VK_INSERT && (::GetKeyState(VK_SHIFT) & 0x8000))) && PasteAttachment()) return TRUE;
         if (ctrl && id == IDC_MESSAGE_LIST && msg->wParam == 'C')
         {
             const auto text = m_view.SelectedText();
@@ -782,7 +786,8 @@ void CMainDlg::Submit(Pending p)
     auto done = Bind([p](CMainDlg& ui, const Action& result) { ui.Complete(p, result); });
     Status(p.file.empty() ? L"正在发送…" : L"正在上传文件…");
     Controls();
-    if (!p.file.empty()) m_files.Upload(m_api->GetSession(), p.room, p.file, done);
+    if (p.clipboard) m_files.UploadImage(m_api->GetSession(), p.room, p.clipboard, done);
+    else if (!p.file.empty()) m_files.Upload(m_api->GetSession(), p.room, p.file, done);
     else if (!p.edit.empty()) m_api->Edit(p.room, p.edit, p.text, done);
     else m_api->SendText(p.room, p.text, p.reply, done);
 }

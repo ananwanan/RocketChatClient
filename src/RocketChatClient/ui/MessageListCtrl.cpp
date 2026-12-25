@@ -14,6 +14,7 @@
 
 #include "TextConv.h"
 #include "Theme.h"
+#pragma comment(lib, "msimg32.lib")
 #include "core/util/Markdown.h"
 #include <unordered_map>
 #define FMT_HEADER_ONLY
@@ -187,6 +188,7 @@ void CMessageListCtrl::SetMessages(const std::vector<Message>& oldestFirst)
 {
     ClearSelection();
     m_folded.clear();
+    m_thumbnails.clear();
     m_rows.clear();
     m_rows.reserve(oldestFirst.size());
     for (const Message& message : oldestFirst)
@@ -380,7 +382,8 @@ void CMessageListCtrl::ComputeRowGeometry(RowLayout& row, const RowLayout* prev,
         const int minWidth = !row.fileAction.empty() && !row.linkAction.empty() ? 226 : 124;
         row.bubbleW = (std::min)(available, (std::max)(minWidth, row.bubbleW));
     }
-    row.bubbleH = measuredH + 2 * kBubblePadY + row.ActionHeight();
+    if (row.PreviewHeight()) row.bubbleW = (std::min)(available, (std::max)(264, row.bubbleW));
+    row.bubbleH = measuredH + 2 * kBubblePadY + row.ActionHeight() + row.PreviewHeight();
     const int headerBlock = row.grouped ? 0 : (kHeaderHeight + kHeaderGap);
     row.height = headerBlock + row.bubbleH + kRowGap;
 
@@ -749,11 +752,78 @@ void CMessageListCtrl::OnKeyDown(UINT nChar, UINT nRepCnt, UINT nFlags)
 // 绘制
 // ---------------------------------------------------------------------------
 
+std::string CMessageListCtrl::NextThumbnail() const
+{
+    int first{}, last{};
+    VisibleRange(&first, &last);
+    for (int i = first; i < last; ++i)
+    {
+        const auto& r = m_rows[i];
+        if (!r.hidden && r.PreviewHeight() && !m_thumbnails.count(r.filePath)) return r.id;
+    }
+    return {};
+}
+
+void CMessageListCtrl::Thumbnail(const std::string& path, MediaQueue::PreviewPtr data)
+{
+    if (m_thumbnails.size() >= 48)
+    {
+        int first{}, last{};
+        VisibleRange(&first, &last);
+        std::erase_if(m_thumbnails, [&](const auto& entry) {
+            for (int i=first; i<last; ++i)
+                if (!m_rows[i].hidden && m_rows[i].filePath == entry.first) return false;
+            return true;
+        });
+    }
+    m_thumbnails[path] = std::move(data);
+    Invalidate(FALSE);
+}
+
+namespace
+{
+void FitImage(CDC* dc, CRect area, const MediaQueue::PreviewData& image, bool cover)
+{
+    if (area.IsRectEmpty() || !image.width || !image.height || image.pixels.empty()) return;
+    const double sx = double(area.Width())/image.width, sy = double(area.Height())/image.height;
+    const double scale = cover ? (std::max)(sx,sy) : (std::min)(sx,sy);
+    const int w = (std::max)(1,int(image.width*scale)), h = (std::max)(1,int(image.height*scale));
+    const auto center = area.CenterPoint();
+    BITMAPINFO bi{};
+    bi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+    bi.bmiHeader.biWidth = image.width;
+    bi.bmiHeader.biHeight = -int(image.height);
+    bi.bmiHeader.biPlanes = 1;
+    bi.bmiHeader.biBitCount = 32;
+    int saved = dc->SaveDC();
+    dc->IntersectClipRect(area);
+    dc->SetStretchBltMode(HALFTONE);
+    ::SetBrushOrgEx(dc->GetSafeHdc(), 0, 0, nullptr);
+    ::StretchDIBits(dc->GetSafeHdc(), center.x-w/2, center.y-h/2, w,h,0,0,image.width,image.height,
+                    image.pixels.data(), &bi, DIB_RGB_COLORS, SRCCOPY);
+    if (cover)
+    {
+        CDC tint;
+        CBitmap pixel;
+        if (tint.CreateCompatibleDC(dc) && pixel.CreateCompatibleBitmap(dc,1,1))
+        {
+            auto old = tint.SelectObject(&pixel);
+            tint.FillSolidRect(0,0,1,1,Theme::Surface);
+            ::AlphaBlend(dc->GetSafeHdc(), area.left,area.top,area.Width(),area.Height(),
+                         tint.GetSafeHdc(),0,0,1,1,BLENDFUNCTION{AC_SRC_OVER,0,160,0});
+            tint.SelectObject(old);
+        }
+    }
+    dc->RestoreDC(saved);
+}
+}
+
 void CMessageListCtrl::DrawContent(CDC* pDC) const
 {
     CRect client;
     GetClientRect(&client);
     pDC->FillSolidRect(&client, kBackgroundColor);
+    if (m_background) FitImage(pDC, client, *m_background, true);
 
     if (m_rows.empty())
     {
@@ -945,7 +1015,7 @@ void CMessageListCtrl::DrawRow(CDC* pDC, size_t index, int rowTop, int clientWid
     if (pBaseFont) pDC->SelectObject(pBaseFont);
     pDC->SetBkMode(TRANSPARENT);
     CRect textRect(bubbleRect.left + kBubblePadX, bubbleRect.top + kBubblePadY,
-                   bubbleRect.right - kBubblePadX, bubbleRect.bottom - kBubblePadY - row.ActionHeight());
+                   bubbleRect.right - kBubblePadX, bubbleRect.bottom - kBubblePadY - row.ActionHeight() - row.PreviewHeight());
     const auto [first, count] = Selection(index);
     if (row.text.empty())
     {
@@ -961,9 +1031,28 @@ void CMessageListCtrl::DrawRow(CDC* pDC, size_t index, int rowTop, int clientWid
         pDC->DrawText(row.text.c_str(), -1, &textRect, DT_WORDBREAK | DT_NOPREFIX);
     }
 
+    if (row.PreviewHeight())
+    {
+        CRect box(textRect.left, textRect.bottom+6, textRect.right, textRect.bottom+row.PreviewHeight());
+        pDC->FillSolidRect(box, Theme::Surface);
+        const auto it = m_thumbnails.find(row.filePath);
+        const bool ready = it != m_thumbnails.end() && it->second && !it->second->pixels.empty();
+        if (ready) FitImage(pDC, box, *it->second, false);
+        if (!ready || row.media == Message::Media::Video)
+        {
+            pDC->SetTextColor(ready ? RGB(255,255,255) : Theme::Secondary);
+            auto label = ready ? L"▶ 播放" : it == m_thumbnails.end() ? L"点击预览" : L"无缩略图，点击打开";
+            if (ready)
+            {
+                box.DeflateRect((std::max)(0,(box.Width()-76)/2), 56);
+                pDC->FillSolidRect(box, RGB(30,46,71));
+            }
+            pDC->DrawText(label, -1, box, DT_SINGLELINE | DT_CENTER | DT_VCENTER | DT_NOPREFIX);
+        }
+    }
     if (row.ActionHeight())
     {
-        CRect action(textRect.left, textRect.bottom + 4, textRect.right, bubbleRect.bottom - 3);
+        CRect action(textRect.left, textRect.bottom + row.PreviewHeight() + 4, textRect.right, bubbleRect.bottom - 3);
         const int mid = bubbleRect.CenterPoint().x;
         pDC->SetTextColor(Theme::Accent);
         if (!row.fileAction.empty())
@@ -1090,6 +1179,10 @@ std::string CMessageListCtrl::Hit(CPoint screen, Part* part) const
     else if (!row.grouped && !row.isSystem && !row.isSelf &&
              CRect(kRowSideMargin, top, kRowSideMargin + kAvatarSize, top + kAvatarSize + 1).PtInRect(screen))
         result = Part::Avatar;
+    else if (row.PreviewHeight() && screen.x >= row.bubbleX && screen.x < row.bubbleX + row.bubbleW &&
+             screen.y >= bottom - kBubblePadY - row.ActionHeight() - row.PreviewHeight() &&
+             screen.y < bottom - row.ActionHeight() - 4)
+        result = Part::Attachment;
     else if (row.ActionHeight() && screen.x >= row.bubbleX && screen.x < row.bubbleX + row.bubbleW &&
              screen.y >= bottom - row.ActionHeight() - 4 && screen.y < bottom)
         result = !row.fileAction.empty() && (row.linkAction.empty() || screen.x < row.bubbleX + row.bubbleW / 2)
@@ -1140,7 +1233,7 @@ bool CMessageListCtrl::TextCursor(CPoint pt, Cursor& cursor, bool start) const
     const auto& r = m_rows[i];
     int x = pt.x - r.bubbleX - kBubblePadX;
     int dy = pt.y + m_scrollPos - m_prefix[i] - (r.grouped ? 0 : kHeaderHeight+kHeaderGap) - kBubblePadY;
-    const int h = r.bubbleH - 2*kBubblePadY - r.ActionHeight();
+    const int h = r.bubbleH - 2*kBubblePadY - r.ActionHeight() - r.PreviewHeight();
     if (start && (r.text.empty() || !r.emoji || x < 0 || x >= r.bubbleW-2*kBubblePadX || dy < 0 || dy >= h))
         return false;
     const UINT32 end = static_cast<UINT32>(r.text.size());

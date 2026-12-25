@@ -2,6 +2,7 @@
 
 #include "core/model/Message.h"
 #include "Emoji.h"
+#include "core/net/MediaQueue.h"
 
 #include <cstddef>
 #include <map>
@@ -62,6 +63,11 @@ public:
     bool AtEnd() const { return MaxScroll() - m_scrollPos < 12; }
     void ToEnd();
     void RefreshDate();
+    /// 只为可见消息加载，按路径缓存有限数量的缩略图。
+    std::string NextThumbnail() const;
+    void Thumbnail(const std::string& path, MediaQueue::PreviewPtr data);
+    void Background(MediaQueue::PreviewPtr data) { m_background = std::move(data); Invalidate(FALSE); }
+    void RefreshTheme();
     /// 已选中的显示文本，跨气泡用 CRLF 分隔。
     std::wstring SelectedText() const;
     void Update(const std::vector<Message>& messages, bool follow);
@@ -100,6 +106,7 @@ private:
         Message::Media media = Message::Media::File;
         bool hidden = false, folded = false;
         size_t groupSize = 1;
+        int PreviewHeight() const { return !fileAction.empty() && media != Message::Media::File ? 154 : 0; }
         int ActionHeight() const { return fileAction.empty() && linkAction.empty() ? 0 : 26; }
         int replyCount = 0;
         bool wasReply = false, encrypted = false;
@@ -192,6 +199,8 @@ private:
     std::set<std::string> m_folded;
     int m_lastClientHeight = 0;
     std::map<std::string, std::vector<unsigned char>> m_images;
+    std::map<std::string, MediaQueue::PreviewPtr> m_thumbnails;
+    MediaQueue::PreviewPtr m_background;
     std::vector<RowLayout> m_rows;       ///< 行布局（旧→新，与显示顺序一致）
     std::vector<int> m_prefix;           ///< 行高前缀和（size = 行数 + 1）
     std::wstring m_emptyHint;            ///< 空列表提示文本

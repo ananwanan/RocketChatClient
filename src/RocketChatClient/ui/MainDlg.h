@@ -77,6 +77,7 @@ private:
     {
         std::string room, text, reply, edit;
         std::wstring file, label;
+        MediaQueue::PreviewPtr clipboard;
     };
     void Layout();
     void Status(const std::wstring& text, bool error = false);
@@ -151,7 +152,13 @@ private:
     bool m_tray = false;
     std::string m_account, m_filteredCollapse, m_balloonRoom, m_pendingToast;
     CConfig::ChatPreferences m_preferences;
-    MediaQueue m_images, m_files;
+    void LoadThumbnail();
+    void SetBackground(std::wstring path, bool remember);
+    void ApplyTheme();
+    bool PasteAttachment();
+    bool m_thumbnailBusy = false;
+    UINT64 m_backgroundTicket = 0;
+    MediaQueue m_images, m_files, m_thumbnails;
     DdpClient m_ddp;
     HistoryStore m_store;
     bool m_persistent = false, m_canPersist = false, m_cacheBusy = true;

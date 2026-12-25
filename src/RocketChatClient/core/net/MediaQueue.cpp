@@ -4,6 +4,12 @@
 #include <wrl/client.h>
 #include "core/util/CacheKey.h"
 #include <fstream>
+#include <mfapi.h>
+#include <mfidl.h>
+#include <mfreadwrite.h>
+#include <shlwapi.h>
+#pragma comment(lib, "mfuuid.lib")
+#pragma comment(lib, "shlwapi.lib")
 #include <future>
 #include <chrono>
 #include <algorithm>
@@ -40,7 +46,7 @@ HttpRequest MakeRequest(const MediaQueue::Session& s, const std::string& path, b
 }
 
 Bytes Decode(std::string& data, unsigned& width, unsigned& height, bool avatar,
-             const std::string& uploadMime = {})
+             const std::string& uploadMime = {}, unsigned limit = 2560)
 {
     if (data.empty() || data.size() > (avatar ? 4u * 1024 * 1024 : MaxFile)) return {};
     ComPtr<IWICImagingFactory> factory;
@@ -64,7 +70,7 @@ Bytes Decode(std::string& data, unsigned& width, unsigned& height, bool avatar,
         const auto& expected = uploadMime == "image/png" ? GUID_ContainerFormatPng : GUID_ContainerFormatJpeg;
         if (!IsEqualGUID(format, expected)) return {};
     }
-    const double scale = (std::min)(1.0, 2560.0 / (std::max)(w, h));
+    const double scale = (std::min)(1.0, double(limit) / (std::max)(w, h));
     width = avatar ? Size : (std::max)(1u, static_cast<unsigned>(w * scale));
     height = avatar ? Size : (std::max)(1u, static_cast<unsigned>(h * scale));
     if (FAILED(factory->CreateBitmapScaler(&scaler)) ||
@@ -363,4 +369,183 @@ void MediaQueue::SetAvatar(Session session, PreviewPtr image, Completion done)
         }
         catch (...) { done(Error("头像上传失败")); }
     })) done(Error("文件队列已满"));
+}
+
+namespace
+{
+bool EncodePng(MediaQueue::PreviewData& image)
+{
+    if (!image.bytes.empty())
+        return image.bytes.size() <= MaxFile && image.bytes.compare(0, 8, "\x89PNG\r\n\x1a\n") == 0;
+    const UINT w = image.width, h = image.height;
+    if (!w || !h || w > 16384 || h > 16384 || image.pixels.size() != 4ull*w*h) return false;
+    ComPtr<IWICImagingFactory> factory;
+    ComPtr<IStream> stream;
+    ComPtr<IWICBitmapEncoder> encoder;
+    ComPtr<IWICBitmapFrameEncode> frame;
+    WICPixelFormatGUID format = GUID_WICPixelFormat32bppBGR;
+    if (FAILED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER,
+                                IID_PPV_ARGS(factory.GetAddressOf()))) ||
+        FAILED(CreateStreamOnHGlobal(nullptr, TRUE, &stream)) ||
+        FAILED(factory->CreateEncoder(GUID_ContainerFormatPng, nullptr, &encoder)) ||
+        FAILED(encoder->Initialize(stream.Get(), WICBitmapEncoderNoCache)) ||
+        FAILED(encoder->CreateNewFrame(&frame, nullptr)) || FAILED(frame->Initialize(nullptr)) ||
+        FAILED(frame->SetSize(w,h))) return false;
+    ComPtr<IWICBitmap> bitmap;
+    if (FAILED(factory->CreateBitmapFromMemory(w,h,format,4*w,static_cast<UINT>(image.pixels.size()),
+                                               image.pixels.data(), &bitmap))) return false;
+    format = GUID_WICPixelFormat24bppBGR;
+    if (FAILED(frame->SetPixelFormat(&format)) || FAILED(frame->WriteSource(bitmap.Get(), nullptr)) ||
+        FAILED(frame->Commit()) || FAILED(encoder->Commit())) return false;
+    STATSTG info{};
+    if (FAILED(stream->Stat(&info, STATFLAG_NONAME)) || !info.cbSize.QuadPart ||
+        info.cbSize.QuadPart > MaxFile || FAILED(stream->Seek({}, STREAM_SEEK_SET, nullptr))) return false;
+    std::string png(info.cbSize.LowPart, '\0');
+    ULONG read = 0;
+    if (FAILED(stream->Read(png.data(), info.cbSize.LowPart, &read)) || read != png.size()) return false;
+    image.bytes.swap(png);
+    Bytes{}.swap(image.pixels);
+    return true;
+}
+
+// N 版 Windows 未安装媒体包时仍可显示图片、下载附件。
+struct VideoRuntime
+{
+    HMODULE platform = LoadLibraryExW(L"mfplat.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
+    HMODULE reader = LoadLibraryExW(L"mfreadwrite.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
+    decltype(&MFShutdown) shutdown = nullptr;
+    ~VideoRuntime()
+    {
+        if (shutdown) shutdown();
+        if (reader) FreeLibrary(reader);
+        if (platform) FreeLibrary(platform);
+    }
+};
+
+void Poster(const std::string& bytes, MediaQueue::PreviewData& out)
+{
+    if (bytes.size() < 16 || (bytes.compare(4,4,"ftyp") && bytes.compare(4,4,"moov") &&
+        bytes.compare(4,4,"mdat") && bytes.compare(0,4,"\x1a\x45\xdf\xa3") &&
+        (bytes.compare(0,4,"RIFF") || bytes.compare(8,4,"AVI ")) &&
+        bytes.compare(0,8,"\x30\x26\xb2\x75\x8e\x66\xcf\x11"))) return;
+    VideoRuntime mf;
+    if (!mf.platform || !mf.reader) return;
+    auto start = reinterpret_cast<decltype(&MFStartup)>(GetProcAddress(mf.platform,"MFStartup"));
+    auto stop = reinterpret_cast<decltype(&MFShutdown)>(GetProcAddress(mf.platform,"MFShutdown"));
+    auto wrap = reinterpret_cast<decltype(&MFCreateMFByteStreamOnStream)>(GetProcAddress(mf.platform,"MFCreateMFByteStreamOnStream"));
+    auto attrs = reinterpret_cast<decltype(&MFCreateAttributes)>(GetProcAddress(mf.platform,"MFCreateAttributes"));
+    auto type = reinterpret_cast<decltype(&MFCreateMediaType)>(GetProcAddress(mf.platform,"MFCreateMediaType"));
+    auto create = reinterpret_cast<decltype(&MFCreateSourceReaderFromByteStream)>(
+        GetProcAddress(mf.reader,"MFCreateSourceReaderFromByteStream"));
+    if (!start || !stop || !wrap || !attrs || !type || !create || FAILED(start(MF_VERSION, MFSTARTUP_FULL))) return;
+    mf.shutdown = stop;
+    ComPtr<IStream> data;
+    data.Attach(SHCreateMemStream(reinterpret_cast<const BYTE*>(bytes.data()), static_cast<UINT>(bytes.size())));
+    ComPtr<IMFByteStream> stream;
+    ComPtr<IMFAttributes> settings;
+    ComPtr<IMFSourceReader> reader;
+    ComPtr<IMFMediaType> rgb, actual;
+    constexpr DWORD video = MF_SOURCE_READER_FIRST_VIDEO_STREAM;
+    if (!data || FAILED(wrap(data.Get(), &stream)) || FAILED(attrs(&settings, 1)) ||
+        FAILED(settings->SetUINT32(MF_SOURCE_READER_ENABLE_VIDEO_PROCESSING, TRUE)) ||
+        FAILED(create(stream.Get(), settings.Get(), &reader)) ||
+        FAILED(reader->SetStreamSelection(MF_SOURCE_READER_ALL_STREAMS, FALSE)) ||
+        FAILED(reader->SetStreamSelection(video, TRUE)) || FAILED(type(&rgb)) ||
+        FAILED(rgb->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Video)) ||
+        FAILED(rgb->SetGUID(MF_MT_SUBTYPE, MFVideoFormat_RGB32)) ||
+        FAILED(reader->SetCurrentMediaType(video, nullptr, rgb.Get())) ||
+        FAILED(reader->GetCurrentMediaType(video, &actual))) return;
+    UINT w{},h{};
+    if (FAILED(MFGetAttributeSize(actual.Get(), MF_MT_FRAME_SIZE, &w, &h)) || !w || !h ||
+        w > 8192 || h > 8192 || w*h > 16777216) return;
+    ComPtr<IMFSample> sample;
+    for (int i = 0; i < 12 && !sample; ++i)
+    {
+        DWORD flags{};
+        if (FAILED(reader->ReadSample(video, 0, nullptr, &flags, nullptr, &sample)) ||
+            (flags & (MF_SOURCE_READERF_ERROR | MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED))) return;
+        if (!sample && (flags & MF_SOURCE_READERF_ENDOFSTREAM)) return;
+    }
+    ComPtr<IMFMediaBuffer> buffer;
+    if (!sample || FAILED(sample->ConvertToContiguousBuffer(&buffer))) return;
+    UINT32 strideBits = w*4;
+    actual->GetUINT32(MF_MT_DEFAULT_STRIDE, &strideBits);
+    const auto stride = static_cast<LONG>(strideBits);
+    const auto pitch = std::abs(static_cast<long long>(stride));
+    if (pitch < w*4 || pitch > 65536) return;
+    double scale = (std::min)(1., 360. / (std::max)(w,h));
+    const UINT tw = (std::max)(1u,UINT(w*scale)), th = (std::max)(1u,UINT(h*scale));
+    Bytes pixels(tw*th*4);
+    BYTE* ptr = nullptr;
+    DWORD length{};
+    if (FAILED(buffer->Lock(&ptr, nullptr, &length))) return;
+    if (length >= pitch*h)
+    {
+        for (UINT y=0; y<th; ++y)
+        {
+            UINT sy = y*h/th;
+            const BYTE* row = ptr + pitch*(stride < 0 ? h-1-sy : sy);
+            for (UINT x=0; x<tw; ++x)
+                memcpy(pixels.data()+4*(y*tw+x), row+4*(x*w/tw), 4);
+        }
+        out.width = tw;
+        out.height = th;
+        out.pixels.swap(pixels);
+    }
+    buffer->Unlock();
+}
+}
+
+void MediaQueue::UploadImage(Session s, std::string room, PreviewPtr image, Completion done)
+{
+    if (!Add([=, this] {
+        try
+        {
+            if (!image || !EncodePng(*image)) return done(Error("剪贴板图片无法转换为 PNG"));
+            auto req = MakeRequest(s, "/api/v1/rooms.upload/" + RocketChatClientApi::Escape(room));
+            auto tail = BeginMultipart(req, "file", "clipboard.png", "image/png", image->bytes.size());
+            req.body += image->bytes;
+            req.body += tail;
+            done(RocketChatClientApi::DecodeAction(Transfer(req)));
+        }
+        catch (...) { done(Error("图片上传失败")); }
+    })) done(Error("文件队列已满"));
+}
+
+void MediaQueue::Thumbnail(Session s, Message message, PreviewDone done)
+{
+    auto data = std::make_shared<PreviewData>();
+    if (!Add([=, this] {
+        try
+        {
+            auto response = Fetch(s, message.filePath);
+            if (response.result == HttpResult::Ok && response.statusCode == 200)
+            {
+                if (message.MediaType() == Message::Media::Video) Poster(response.body, *data);
+                else data->pixels = Decode(response.body, data->width, data->height, false, {}, 360);
+            }
+        }
+        catch (...) {}
+        done(data);
+    })) done(data);
+}
+
+void MediaQueue::Background(Path file, PreviewDone done)
+{
+    auto data = std::make_shared<PreviewData>();
+    if (!Add([=] {
+        try
+        {
+            auto size = fs::file_size(file);
+            if (size && size <= MaxFile)
+            {
+                std::string bytes(static_cast<size_t>(size), '\0');
+                std::ifstream in(file, std::ios::binary);
+                if (in.read(bytes.data(), static_cast<std::streamsize>(size)))
+                    data->pixels = Decode(bytes, data->width, data->height, false);
+            }
+        }
+        catch (...) {}
+        done(data);
+    })) done(data);
 }
