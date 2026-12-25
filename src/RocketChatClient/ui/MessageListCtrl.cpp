@@ -275,7 +275,7 @@ CMessageListCtrl::RowLayout CMessageListCtrl::BuildRowLayout(const Message& mess
     row.encrypted = message.encrypted;
     if (!message.removed && !message.encrypted && !message.UploadPath(m_server).empty())
         row.fileAction = row.media == Message::Media::Image ? L"预览图片" :
-                         row.media == Message::Media::Video ? L"播放视频" : L"下载附件";
+                         row.media == Message::Media::Video ? L"播放视频" : L"查看附件";
     const auto links = message.WebLinks();
     if (!links.empty() && !message.removed && !message.encrypted)
         row.linkAction = links.size() == 1 ? L"打开链接" : L"打开链接 (" + std::to_wstring(links.size()) + L")";

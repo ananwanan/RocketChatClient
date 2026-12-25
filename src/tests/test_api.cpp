@@ -1567,6 +1567,15 @@ void TestChannelModelParsing()
 void TestMessageModelParsing()
 {
     {
+        nlohmann::json file = {{"_id","F1"},{"rid","R1"},{"name","a b.mp4"},{"type","video/mp4"}};
+        auto entry = RocketChatClientApi::FileEntry(file,"R1");
+        TEST_ASSERT(entry.filePath == "/file-upload/F1/a%20b.mp4");
+        TEST_ASSERT(entry.MediaType() == Message::Media::Video);
+        TEST_ASSERT(RocketChatClientApi::FileEntry(file,"other").messageId.empty());
+        file["_id"] = "../bad";
+        TEST_ASSERT(RocketChatClientApi::FileEntry(file,"R1").messageId.empty());
+    }
+    {
         const auto source = nlohmann::json::parse(R"json({
             "msg":"[页面](https://example.test/a(b)) 和 http://intranet/a?b=1&c=2。file:///C:/test",
             "u":{"_id":"U1","statusText":"会议中"},

@@ -112,6 +112,8 @@ private:
     void Search(bool next, bool local = false);
     void SearchPage(const std::vector<Message>& messages, bool more);
     void Tools();
+    void Attachments(bool next);
+    bool m_attachmentList = false;
     void Preview();
     void Revoke();
     void ResetPreview();
@@ -124,6 +126,7 @@ private:
     void Upload(const std::wstring& path, bool dump);
     void Choose(bool dump);
     void Save(const Message& msg);
+    void ViewAttachment(Message msg);
     void OpenMedia(const Message& msg);
     void ActivateMessage(const std::string& id, bool links);
     const Message* FindMessage(const std::string& id) const;

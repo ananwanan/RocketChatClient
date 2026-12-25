@@ -294,6 +294,16 @@ public:
     void Read(const std::string& room, ActionCallback done);
     void Direct(const std::string& username, ActionCallback done);
     void Profile(const std::string& id, const std::string& name, ActionCallback done);
+    struct FilePage
+    {
+        bool success = false, sessionInvalid = false, more = false;
+        int nextOffset = 0;
+        std::vector<Message> files;
+    };
+    /// 读取当前会话上传列表。条目使用独立 ID，不能用于消息操作。
+    void Files(const Channel& room, int offset, std::function<void(FilePage)> done);
+    /// 将 4.8 上传记录转换为仅供显示与下载的条目。
+    static Message FileEntry(const nlohmann::json& file, const std::string& room);
     struct MemberPage
     {
         bool success = false, sessionInvalid = false;

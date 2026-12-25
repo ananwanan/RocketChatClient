@@ -306,7 +306,11 @@ void MediaQueue::Preview(Session session, Message message, PreviewDone done)
                 data->mime = message.mime.empty() ? response.contentType : message.mime;
                 data->bytes = std::move(response.body);
             }
-            else data->error = "该附件不支持预览";
+            else if (response.body.size() <= 1024*1024 && response.body.find('\0') == std::string::npos &&
+                     MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, response.body.data(),
+                                         static_cast<int>(response.body.size()), nullptr, 0) > 0)
+                data->bytes = std::move(response.body);
+            else data->error = "仅支持预览 1 MiB 以内的 UTF-8 文本，可另存为后查看。";
         }
         catch (...) { data->error = "附件预览失败"; }
         done(data);

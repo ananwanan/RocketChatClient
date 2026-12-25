@@ -36,7 +36,7 @@ void CMainDlg::Revoke()
     ++m_query;
     ++m_epoch;
     m_denied = true;
-    m_searching = m_search = m_localSearch = m_more = false;
+    m_attachmentList = m_searching = m_search = m_localSearch = m_more = false;
     m_initial = m_reading = m_needRead = m_polling = m_loading = false;
     m_results.clear();
     m_earlyDeleted.clear();
@@ -51,9 +51,13 @@ void CMainDlg::Revoke()
 
 void CMainDlg::Tools()
 {
-    enum { Diagnostics = 1, Persist, Clear, Exit, Alerts, DirectOnly, ShowBody, Night, Wallpaper, ResetWall };
+    enum { Diagnostics = 1, Persist, Clear, Exit, Alerts, DirectOnly, ShowBody, Night, Wallpaper, ResetWall, RoomFiles };
     CMenu menu;
     menu.CreatePopupMenu();
+    const auto epoch = m_epoch;
+    const UINT roomFlags = MF_STRING | ((!m_initial || m_room.encrypted || m_denied) ? MF_GRAYED : 0);
+    menu.AppendMenu(roomFlags, RoomFiles, L"会话附件…");
+    menu.AppendMenu(MF_SEPARATOR);
     auto check = [&](UINT cmd, LPCWSTR label, bool state) {
         menu.AppendMenu(MF_STRING | (state ? MF_CHECKED : 0), cmd, label);
     };
@@ -78,6 +82,7 @@ void CMainDlg::Tools()
     const auto cmd = menu.TrackPopupMenu(TPM_RIGHTALIGN | TPM_BOTTOMALIGN | TPM_RETURNCMD |
                                           TPM_NONOTIFY | TPM_RIGHTBUTTON, pos.right, pos.top, this);
     if (m_closing || !cmd) return;
+    if (cmd == RoomFiles) { if (epoch == m_epoch) Attachments(false); return; }
     if (cmd == Wallpaper)
     {
         CFileDialog file(TRUE, nullptr, nullptr, OFN_FILEMUSTEXIST | OFN_NOCHANGEDIR,
@@ -168,5 +173,47 @@ void CMainDlg::SetBackground(std::wstring path, bool remember)
         ui.m_view.Background(data);
         ui.m_preferences.background = WideToUtf8(path);
         if (remember) ui.SavePreferences();
+    }));
+}
+
+void CMainDlg::Attachments(bool next)
+{
+    if (!m_initial || m_room.encrypted || m_denied || (next && (m_searching || !m_more))) return;
+    if (!next)
+    {
+        if (!m_search) m_returnPosition = m_view.Remember();
+        m_search = m_attachmentList = true;
+        m_more = m_localSearch = false;
+        m_offset = 0;
+        m_results.clear();
+        m_view.SetMessages({});
+        m_view.SetEmptyHint(L"正在读取附件列表…");
+    }
+    m_searching = true;
+    Controls();
+    m_api->Files(m_room, m_offset, Bind([number=++m_query, next](CMainDlg& ui, const Api::FilePage& page) {
+        if (ui.Invalid(page.sessionInvalid) || number != ui.m_query) return;
+        ui.m_searching = false;
+        if (!page.success)
+        {
+            ui.m_view.SetEmptyHint(L"暂时无法读取附件列表");
+            ui.Status(L"附件列表读取失败，请检查会话权限后重试", true);
+            ui.Controls();
+            return;
+        }
+        std::set<std::string> seen;
+        for (const auto& m : ui.m_results) seen.insert(m.messageId);
+        for (const auto& m : page.files)
+            if (seen.insert(m.messageId).second) ui.m_results.push_back(m);
+        ui.m_more = page.more && page.nextOffset > ui.m_offset;
+        ui.m_offset = page.nextOffset;
+        std::stable_sort(ui.m_results.begin(), ui.m_results.end(), [](const Message& a, const Message& b) {
+            return a.timestampMs < b.timestampMs;
+        });
+        ui.m_view.SetEmptyHint(L"没有可显示的附件");
+        ui.m_view.Update(ui.m_results, !next);
+        ui.Status(L"已加载 " + std::to_wstring(ui.m_results.size()) + L" 个附件" +
+                  (ui.m_more ? L"，点击“更多”继续加载" : L""));
+        ui.Controls();
     }));
 }

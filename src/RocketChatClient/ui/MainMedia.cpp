@@ -44,6 +44,23 @@ const wchar_t* VideoName(const std::string& data, const std::string& mime)
     return nullptr;
 }
 
+class CAttachmentDlg final : public CDialogEx
+{
+public:
+    CAttachmentDlg(CWnd* owner, std::wstring name, std::wstring text)
+        : CDialogEx(IDD_ATTACHMENT, owner), title(std::move(name)), body(std::move(text)) {}
+private:
+    std::wstring title, body;
+    BOOL OnInitDialog() override
+    {
+        CDialogEx::OnInitDialog();
+        Theme::Apply(*this);
+        SetWindowText(title.c_str());
+        SetDlgItemText(IDC_ATTACHMENT_BODY, body.c_str());
+        CenterWindow();
+        return TRUE;
+    }
+};
 class CMediaDlg final : public CDialogEx
 {
 public:
@@ -283,6 +300,48 @@ const Message* CMainDlg::FindMessage(const std::string& id) const
     return it == source.end() ? nullptr : &*it;
 }
 
+void CMainDlg::ViewAttachment(Message msg)
+{
+    if (msg.MediaType() != Message::Media::File) return OpenMedia(msg);
+    if (m_closing || m_denied || m_room.encrypted || IsSnapshot()) return;
+    auto show = [epoch=m_epoch, query=m_query, msg](CMainDlg& ui, const MediaQueue::PreviewPtr& data) {
+        if (ui.m_epoch != epoch || ui.m_query != query || ui.m_denied || ui.m_room.encrypted ||
+            !ui.IsWindowVisible() || !ui.IsWindowEnabled()) return;
+        auto current = ui.FindMessage(msg.messageId);
+        if (!current || current->filePath != msg.filePath) return;
+        std::wstring text = L"文件名  " + Utf8ToWide(msg.attachment) + L"\r\n类型  " +
+            Utf8ToWide(msg.mime.empty() ? "application/octet-stream" : msg.mime) +
+            L"\r\n上传者  " + Utf8ToWide(msg.sender.displayName.empty() ? msg.sender.username : msg.sender.displayName) +
+            L"\r\n\r\n";
+        if (!data) text += L"此格式不支持内嵌预览，可另存为后查看。";
+        else if (!data->error.empty()) text += Utf8ToWide(data->error);
+        else
+        {
+            for (auto c : Utf8ToWide(data->bytes))
+            {
+                if (c == L'\n' && text.back() != L'\r') text += L'\r';
+                text += c;
+            }
+        }
+        CAttachmentDlg dialog(&ui, Utf8ToWide(msg.attachment), std::move(text));
+        if (dialog.DoModal() == IDOK && epoch == ui.m_epoch && !ui.m_closing && !ui.m_denied)
+            ui.Save(msg);
+    };
+    auto ext = std::filesystem::path(Utf8ToWide(msg.attachment)).extension().wstring();
+    bool plain = msg.mime.starts_with("text/") || msg.mime == "application/json";
+    for (auto type : {L".txt",L".log",L".csv",L".md",L".json",L".xml"})
+        if (!_wcsicmp(type,ext.c_str())) plain = true;
+    if (!plain) return show(*this, {});
+    if (m_mediaBusy) return Status(L"正在读取上一份附件，请稍候");
+    m_mediaBusy = true;
+    Status(L"正在读取文本附件…");
+    m_files.Preview(m_api->GetSession(), msg, Bind([show](CMainDlg& ui, const MediaQueue::PreviewPtr& data) {
+        ui.m_mediaBusy = false;
+        ui.Status(L"");
+        show(ui, data);
+    }));
+}
+
 void CMainDlg::OpenMedia(const Message& msg)
 {
     if (m_mediaBusy) return Status(L"正在读取上一份附件，请稍候");
@@ -311,8 +370,7 @@ void CMainDlg::ActivateMessage(const std::string& id, bool links)
     if (!links)
     {
         if (IsSnapshot() || m_room.encrypted) return;
-        if (message->MediaType() == Message::Media::File) Save(*message);
-        else OpenMedia(*message);
+        ViewAttachment(*message);
         return;
     }
     const auto urls = message->WebLinks();

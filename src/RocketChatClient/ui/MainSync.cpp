@@ -345,6 +345,7 @@ void CMainDlg::Profile(const Channel& room)
 
 void CMainDlg::Search(bool next, bool local)
 {
+    if (next && m_attachmentList) { Attachments(true); return; }
     if (next) local = m_localSearch;
     if (m_room.roomId.empty() || m_room.encrypted || m_searching || m_denied) return;
     if (local ? (!CanCache() || m_cacheBusy) : !m_initial) return;
@@ -352,6 +353,7 @@ void CMainDlg::Search(bool next, bool local)
     term.Trim();
     if (term.IsEmpty() && !local && !next) { if (m_search) CancelSearch(); return; }
     if (!m_search) m_returnPosition = m_view.Remember();
+    m_attachmentList = false;
     const auto query = next ? m_term : WideToUtf8(term.GetString());
     if (!next || local != m_localSearch || query != m_term)
     {
@@ -426,7 +428,7 @@ void CMainDlg::SearchPage(const std::vector<Message>& page, bool more)
 void CMainDlg::CancelSearch()
 {
     ++m_query;
-    m_searching = m_search = m_localSearch = m_more = false;
+    m_attachmentList = m_searching = m_search = m_localSearch = m_more = false;
     m_results.clear();
     Set(IDC_SEARCH_TERM, L"");
     Render(false);

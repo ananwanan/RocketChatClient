@@ -1466,6 +1466,58 @@ void RocketChatClientApi::Profile(const std::string& id, const std::string& name
             nullptr, done);
 }
 
+Message RocketChatClientApi::FileEntry(const nlohmann::json& file, const std::string& room)
+{
+    const auto id = Str(file, "_id"), name = Str(file, "name");
+    if (room.empty() || id.empty() || name.empty() || Str(file,"rid") != room ||
+        !Flag(file,"complete",true) || Flag(file,"uploading") || Flag(file,"encrypted") ||
+        id.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_") != std::string::npos)
+        return {};
+    Message entry;
+    entry.messageId = "upload:" + id;
+    entry.roomId = room;
+    entry.attachment = name;
+    entry.mime = Str(file,"type");
+    entry.filePath = "/file-upload/" + id + "/" + Escape(name);
+    if (entry.UploadPath({}).empty()) return {};
+    if (file.contains("user")) entry.sender = User::FromJson(file["user"]);
+    if (entry.sender.userId.empty()) entry.sender.userId = Str(file,"userId");
+    if (file.contains("uploadedAt")) entry.timestampMs = ParseRocketTimestampToEpochMs(file["uploadedAt"]);
+    entry.timestampSec = entry.timestampMs/1000;
+    if (file.contains("size") && file["size"].is_number_unsigned())
+        entry.text = std::to_string(file["size"].get<unsigned long long>()) + " B";
+    return entry;
+}
+
+void RocketChatClientApi::Files(const Channel& room, int offset, std::function<void(FilePage)> done)
+{
+    if (!done) return;
+    if (room.roomId.empty() || room.encrypted || offset < 0) return done({});
+    const std::string endpoint = room.type == Channel::TYPE_DIRECT ? "/im.files" :
+        room.type == Channel::TYPE_PRIVATE ? "/groups.files" : "/channels.files";
+    auto path = endpoint + "?roomId=" + Escape(room.roomId) + "&count=50&offset=" + std::to_string(offset)
+        + "&sort=" + Escape(R"({"uploadedAt":-1,"_id":-1})");
+    AuthedRequest("GET", path, {}, [done, offset, rid=room.roomId](const AuthedRequestOutcome& r) {
+        FilePage page;
+        page.sessionInvalid = r.sessionInvalid;
+        const auto obj = ReadObject(r.response);
+        if (Flag(obj,"success") && obj.contains("files") && obj["files"].is_array())
+        {
+            for (const auto& item : obj["files"])
+            {
+                auto entry = FileEntry(item,rid);
+                if (!entry.messageId.empty()) page.files.push_back(std::move(entry));
+            }
+            const int count = static_cast<int>(obj["files"].size());
+            page.nextOffset = offset + count;
+            page.more = count && (obj.contains("total") && obj["total"].is_number_integer()
+                ? page.nextOffset < obj["total"].get<long long>() : count >= 50);
+            page.success = true;
+        }
+        done(std::move(page));
+    });
+}
+
 void RocketChatClientApi::Members(const Channel& room, const std::string& filter, int offset,
                                   std::function<void(MemberPage)> done)
 {

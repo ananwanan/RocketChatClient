@@ -7,6 +7,8 @@
 #define IDD_ROCKETCHATCLIENT_AUTOLOGIN    102
 #define IDD_PROFILE                       103
 #define IDD_MEDIA                         104
+#define IDD_ATTACHMENT                    106
+#define IDC_ATTACHMENT_BODY               1064
 #define IDD_EMOJI                         105
 #define IDR_MISANS                        126
 #define IDR_FA_SOLID                      127

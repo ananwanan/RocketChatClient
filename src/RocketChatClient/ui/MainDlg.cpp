@@ -118,7 +118,8 @@ BOOL CMainDlg::OnInitDialog()
     m_view.SetLoadMoreCallback([this] {
         if (m_search)
         {
-            if (m_localSearch && m_more && !m_searching) Search(true);
+            if (m_attachmentList && m_more && !m_searching) Attachments(true);
+            else if (m_localSearch && m_more && !m_searching) Search(true);
         }
         else HistoryPage(true);
     });
@@ -492,7 +493,7 @@ void CMainDlg::Switch(const Channel& next)
     ++m_epoch;
     ++m_query;
     ResetPreview();
-    m_localSearch = m_denied = false;
+    m_attachmentList = m_localSearch = m_denied = false;
     m_room = next;
     m_pager.Reset();
     m_earlyDeleted.clear();
@@ -697,6 +698,7 @@ void CMainDlg::Controls()
     Set(IDC_RETRY, failed ? L"重试 (" + std::to_wstring(failed) + L")" : L"重试");
     std::wstring mode = m_search ? L"搜索结果 · 按 Esc 返回会话" :
         (!draft.mode.empty() ? draft.mode : L"Enter 发送    Shift + Enter 换行");
+    if (m_attachmentList) mode = L"会话附件 · 向上滚动加载更多 · Esc 返回";
     if (m_search && m_localSearch) mode = m_more ? L"本地缓存 · 向上滚动加载更多 · Esc 返回" : L"本地缓存 · Esc 返回";
     if (!m_search && !m_initial && !m_preview.empty()) mode = L"本地缓存预览 · 正在等待服务器更新";
     if (m_denied) mode = L"会话暂不可访问，按 F5 重试";
@@ -726,7 +728,7 @@ void CMainDlg::OnButton(UINT id)
     case IDC_CATALOG: Browse(); break;
     case IDC_SEARCH: Search(false); break;
     case IDC_LOCAL_SEARCH: Search(false, true); break;
-    case IDC_NEXT_PAGE: Search(true); break;
+    case IDC_NEXT_PAGE: if (m_attachmentList) Attachments(true); else Search(true); break;
     case IDC_RETURN_CHAT: CancelSearch(); break;
     case IDC_SEND: Send(); break;
     case IDC_ATTACH: Choose(false); break;
@@ -865,15 +867,16 @@ void CMainDlg::OnContextMenu(CWnd* window, CPoint point)
     if (!selection.empty()) menu.AppendMenu(MF_STRING, CopySelection, L"复制选中文字\tCtrl+C");
     menu.AppendMenu(MF_STRING, Copy, L"复制原文");
     if (!m.WebLinks().empty()) menu.AppendMenu(MF_STRING, Link, L"打开链接…");
-    if (!readOnly && !m.isSystem) menu.AppendMenu(MF_STRING, Quote, L"引用消息");
-    if (!readOnly && !m.isSystem && !m_room.encrypted) menu.AppendMenu(MF_STRING, Reply, L"在线程中回复");
+    if (!m_attachmentList && !readOnly && !m.isSystem) menu.AppendMenu(MF_STRING, Quote, L"引用消息");
+    if (!m_attachmentList && !readOnly && !m.isSystem && !m_room.encrypted) menu.AppendMenu(MF_STRING, Reply, L"在线程中回复");
     if (!readOnly && !m.UploadPath(m_api->GetServerUrl()).empty())
     {
         if (m.MediaType() != Message::Media::File)
             menu.AppendMenu(MF_STRING, Media, m.MediaType() == Message::Media::Image ? L"预览图片" : L"播放视频");
+        else menu.AppendMenu(MF_STRING, Media, L"查看附件…");
         menu.AppendMenu(MF_STRING, Download, L"附件另存为…");
     }
-    if (!readOnly && !m.isSystem && !m_room.encrypted && m.sender.userId == m_self.userId)
+    if (!m_attachmentList && !readOnly && !m.isSystem && !m_room.encrypted && m.sender.userId == m_self.userId)
     {
         if (!m.text.empty()) menu.AppendMenu(MF_STRING, Edit, L"编辑");
         menu.AppendMenu(MF_STRING, Remove, L"删除…");
@@ -892,7 +895,7 @@ void CMainDlg::OnContextMenu(CWnd* window, CPoint point)
     else if (action == At) Mention(m.sender.username);
     else if (action == Quiet) Mute(m.sender.userId, true);
     else if (action == Link) ActivateMessage(id, true);
-    else if (action == Media) OpenMedia(m);
+    else if (action == Media) ViewAttachment(m);
     else if (action == Download) Save(m);
     else if (action == Reply || action == Edit || action == Quote)
     {
