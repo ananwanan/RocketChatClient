@@ -88,19 +88,19 @@ public:
         if (node.kind == Kind::Text) return Text(node.text, em);
         Box result;
         const auto& children = node.children;
-        const float small = (std::max)(8.f, em * .73f);
         if (node.kind == Kind::Row)
         {
             for (const auto& child : children) result.Add(Build(child, em), result.width, 0);
         }
         else if (node.kind == Kind::Scripts)
         {
+            const float scriptSize = (std::max)(8.f, em * .73f);
             result = Build(children[0], em);
             const float x = result.width + .5f;
             const float up = (std::max)(em * .49f, result.above - .4f * em);
             const float down = (std::max)(em * .33f, result.below + .09f * em);
-            result.Add(Build(children[1], small), x, -up);
-            result.Add(Build(children[2], small), x, down);
+            result.Add(Build(children[1], scriptSize), x, -up);
+            result.Add(Build(children[2], scriptSize), x, down);
         }
         else if (node.kind == Kind::Fraction)
         {

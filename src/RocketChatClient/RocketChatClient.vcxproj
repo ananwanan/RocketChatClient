@@ -135,6 +135,7 @@
     <ClInclude Include="core\util\Markdown.h" />
     <ClInclude Include="core\util\Latex.h" />
     <ClCompile Include="core\util\Latex.cpp">
+      <ObjectFileName>$(IntDir)RocketLatex.obj</ObjectFileName>
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
     </ClCompile>
     <ClInclude Include="core\storage\HistoryStore.h" />
@@ -258,6 +259,7 @@
       <PreprocessorDefinitions>CMARK_GFM_STATIC_DEFINE;CMARK_GFM_EXTENSIONS_STATIC_DEFINE;_CRT_SECURE_NO_WARNINGS;_CRT_NONSTDC_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
     <ClCompile Include="..\..\third_party\cmark-gfm-0.29.0.gfm.14\src\latex.c">
+      <ObjectFileName>$(IntDir)CmarkLatex.obj</ObjectFileName>
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <AdditionalIncludeDirectories>$(CmarkIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <CompileAs>CompileAsC</CompileAs>
