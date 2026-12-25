@@ -21,7 +21,7 @@ struct Emoji::Layout
 namespace
 {
 struct Alias { std::wstring_view name, value; };
-constexpr Alias aliases[] = {
+const Alias aliases[] = {
 #include "../../../third_party/gemoji/aliases.inc"
 };
 
@@ -31,8 +31,10 @@ struct BodyFonts
     ComPtr<IDWriteFactory5> factory;
     ComPtr<IDWriteInMemoryFontFileLoader> loader;
     ComPtr<IDWriteFontCollection1> fonts;
+    ComPtr<IDWriteFontCollection> system;
     BodyFonts(IDWriteFactory* base)
     {
+        base->GetSystemFontCollection(&system);
         auto module = AfxGetResourceHandle();
         auto res = ::FindResource(module, MAKEINTRESOURCE(IDR_MISANS), RT_RCDATA);
         if (!res || FAILED(base->QueryInterface(IID_PPV_ARGS(&factory)))) return;
@@ -107,9 +109,18 @@ std::shared_ptr<Emoji::Layout> Emoji::Measure(const std::wstring& text, int wrap
     auto layout = std::make_shared<Layout>();
     ComPtr<IDWriteTextFormat> format;
     const bool single = text.size() <= 2 && symbol(text[0]);
-    if (FAILED(factory->CreateTextFormat(body.fonts ? L"MiSans" : L"Microsoft YaHei UI", body.fonts.Get(), DWRITE_FONT_WEIGHT_NORMAL,
+    LOGFONT lf{};
+    if (auto font = Theme::GetBodyFont()) font->GetLogFont(&lf);
+    const wchar_t* family = body.fonts ? L"MiSans" : lf.lfFaceName;
+    UINT32 index{};
+    BOOL present = FALSE;
+    if (!body.fonts && (!body.system || !*family ||
+        FAILED(body.system->FindFamilyName(family, &index, &present)) || !present))
+        family = L"Microsoft YaHei UI";
+    const float size = lf.lfHeight < 0 ? float(-lf.lfHeight) : 14.f;
+    if (FAILED(factory->CreateTextFormat(family, body.fonts.Get(), DWRITE_FONT_WEIGHT_NORMAL,
                                        DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL,
-                                       single ? 30.f : 14.f, L"zh-CN", &format)) ||
+                                       single ? 30.f : size, L"zh-CN", &format)) ||
         FAILED(factory->CreateTextLayout(text.c_str(), static_cast<UINT32>(text.size()), format.Get(),
                                          static_cast<float>(wrap - 2), 10000000.f, &layout->run))) return {};
     layout->run->SetWordWrapping(DWRITE_WORD_WRAPPING_EMERGENCY_BREAK);
@@ -117,7 +128,7 @@ std::shared_ptr<Emoji::Layout> Emoji::Measure(const std::wstring& text, int wrap
     {
         if (!symbol(text[i])) continue;
         UINT32 n = IS_HIGH_SURROGATE(text[i]) && i + 1 < text.size() && IS_LOW_SURROGATE(text[i + 1]) ? 2 : 1;
-        if (body.fonts) layout->run->SetFontCollection(nullptr, {i, n});
+        if (body.fonts && body.system) layout->run->SetFontCollection(body.system.Get(), {i, n});
         layout->run->SetFontFamilyName(L"Segoe UI Emoji", DWRITE_TEXT_RANGE{i, n});
     }
     DWRITE_TEXT_METRICS metrics{};

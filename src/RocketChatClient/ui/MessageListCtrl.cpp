@@ -290,6 +290,7 @@ CMessageListCtrl::RowLayout CMessageListCtrl::BuildRowLayout(const Message& mess
     if (!message.quotedText.empty())
     {
         auto quoted = Utf8ToWide(message.quotedText);
+        Emoji::Expand(quoted);
         if (quoted.size() > 160) quoted = quoted.substr(0, 160) + L"…";
         row.text = L"▎ " + quoted + L"\r\n" + row.text;
     }
@@ -1416,6 +1417,7 @@ void CMessageListCtrl::Update(const std::vector<Message>& messages, bool follow)
             {
                 const Message& p = *parent->second;
                 auto excerpt = Utf8ToWide(p.text.empty() ? p.attachment : p.text);
+                Emoji::Expand(excerpt);
                 std::replace(excerpt.begin(), excerpt.end(), L'\n', L' ');
                 std::replace(excerpt.begin(), excerpt.end(), L'\r', L' ');
                 if (excerpt.size() > 72) excerpt = excerpt.substr(0, 72) + L"…";
