@@ -57,6 +57,7 @@ BEGIN_MESSAGE_MAP(CMainDlg, CDialogEx)
     ON_MESSAGE(WM_APP + 0x251, &CMainDlg::OnTray)
     ON_REGISTERED_MESSAGE(TaskbarCreated, &CMainDlg::OnTaskbarCreated)
     ON_NOTIFY_RANGE(NM_CUSTOMDRAW, IDC_DIRECT, IDC_MENTION, &CMainDlg::OnDrawButton)
+    ON_NOTIFY_RANGE(NM_CUSTOMDRAW, IDC_CREATE_GROUP, IDC_CREATE_GROUP, &CMainDlg::OnDrawButton)
     ON_EN_CHANGE(IDC_COMPOSE, &CMainDlg::OnComposeChanged)
     ON_LBN_SELCHANGE(IDC_MEMBER_LIST, &CMainDlg::AcceptMention)
     ON_MESSAGE(WorkMessage, &CMainDlg::OnWork)
@@ -64,6 +65,7 @@ BEGIN_MESSAGE_MAP(CMainDlg, CDialogEx)
     ON_NOTIFY(LVN_ITEMCHANGED, IDC_CHANNEL_LIST, &CMainDlg::OnChannelChanged)
     ON_NOTIFY(NM_CUSTOMDRAW, IDC_CHANNEL_LIST, &CMainDlg::OnDrawChannel)
     ON_CONTROL_RANGE(BN_CLICKED, IDC_DIRECT, IDC_MENTION, &CMainDlg::OnButton)
+    ON_CONTROL_RANGE(BN_CLICKED, IDC_CREATE_GROUP, IDC_CREATE_GROUP, &CMainDlg::OnButton)
     ON_EN_CHANGE(IDC_FILTER, &CMainDlg::OnFilter)
     ON_WM_TIMER()
     ON_WM_GETMINMAXINFO()
@@ -232,7 +234,8 @@ void CMainDlg::Layout()
     place(IDC_FILTER, 12, 12, left - 77, 29);
     place(IDC_DIRECT, left - 58, 12, 70, 29);
     place(IDC_CHANNEL_LIST, 12, 49, left, bottom - 125);
-    place(IDC_PROFILE, 12, bottom - 68, left, 32);
+    place(IDC_PROFILE, 12, bottom - 68, left / 2 - 3, 32);
+    place(IDC_CREATE_GROUP, 16 + left / 2, bottom - 68, left / 2 - 4, 32);
     place(IDC_SERVER, 12, bottom - 30, left / 2 - 3, 30);
     place(IDC_CATALOG, 16 + left / 2, bottom - 30, left / 2 - 4, 30);
     const int searchWidth = std::clamp((right - x) / 4, 116, 225);
@@ -339,9 +342,11 @@ void CMainDlg::Refresh()
     if (m_refreshing) return;
     m_refreshing = true;
     m_nextRefresh = GetTickCount64() + m_refreshSec * 1000ULL;
-    m_api->GetInbox(Bind([](CMainDlg& ui, const ChannelListOutcome& out) {
+    m_api->GetInbox(Bind([revision = m_roomRevision](CMainDlg& ui, const ChannelListOutcome& out) {
         ui.m_refreshing = false;
         if (ui.Invalid(out.sessionInvalid)) return;
+        // 建群前发出的订阅快照不能覆盖刚打开的新群。
+        if (revision != ui.m_roomRevision) { ui.m_nextRefresh = 0; return; }
         std::string notification;
         notification.swap(ui.m_pendingToast);
         if (!out.success)
@@ -716,6 +721,7 @@ void CMainDlg::Controls()
 
 void CMainDlg::OnButton(UINT id)
 {
+    if (id == IDC_CREATE_GROUP) return GroupDialog();
     if (!m_ready || m_closing) return;
     switch (id)
     {

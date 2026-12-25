@@ -463,6 +463,7 @@
     <ClCompile Include="ui\MainCompose.cpp" />
     <ClCompile Include="ui\MainMedia.cpp" />
     <ClCompile Include="ui\MainProfile.cpp" />
+    <ClCompile Include="ui\MainGroup.cpp" />
     <ClCompile Include="ui\MainTray.cpp" />
     <ClCompile Include="ui\Emoji.cpp" />
     <ClCompile Include="ui\Theme.cpp" />

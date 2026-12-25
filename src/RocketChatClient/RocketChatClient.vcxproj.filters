@@ -54,6 +54,7 @@
     <ClCompile Include="ui\MainCompose.cpp"><Filter>Sources\ui</Filter></ClCompile>
     <ClCompile Include="ui\MainMedia.cpp"><Filter>Sources\ui</Filter></ClCompile>
     <ClCompile Include="ui\MainProfile.cpp"><Filter>Sources\ui</Filter></ClCompile>
+    <ClCompile Include="ui\MainGroup.cpp"><Filter>Sources\ui</Filter></ClCompile>
     <ClCompile Include="ui\MainTray.cpp"><Filter>Sources\ui</Filter></ClCompile>
     <ClCompile Include="ui\Emoji.cpp"><Filter>Sources\ui</Filter></ClCompile>
     <ClCompile Include="ui\Theme.cpp"><Filter>Sources\ui</Filter></ClCompile>

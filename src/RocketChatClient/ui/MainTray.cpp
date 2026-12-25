@@ -162,6 +162,8 @@ void CMainDlg::ChannelMenu(CPoint point)
     if (!m_list.GetChannelAtRow(row, &c)) return;
     CMenu menu;
     menu.CreatePopupMenu();
+    menu.AppendMenu(MF_STRING, 3, c.type == Channel::TYPE_DIRECT ? L"私聊信息与成员…" : L"群信息与成员…");
+    menu.AppendMenu(MF_SEPARATOR);
     menu.AppendMenu(MF_STRING | (m_preferences.mutedRooms.count(c.roomId) ? MF_CHECKED : 0),
                     1, L"此会话免打扰");
     if (c.type == Channel::TYPE_DIRECT && !c.peerId.empty() && c.peerId != m_self.userId)
@@ -171,6 +173,7 @@ void CMainDlg::ChannelMenu(CPoint point)
                                          point.x, point.y, this);
     if (cmd == 1) Mute(c.roomId, false);
     if (cmd == 2) Mute(c.peerId, true);
+    if (cmd == 3 && !m_closing) GroupDialog(c);
 }
 
 void CMainDlg::Alert(const std::string& room, const std::string& sender, const std::string& id,

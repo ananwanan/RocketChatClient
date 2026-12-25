@@ -98,6 +98,9 @@ private:
     void ExitClient();
     void Switch(const Channel& room);
     void StartDirect();
+    class CGroupDlg;
+    void GroupDialog(Channel room = {});
+    UINT64 m_roomRevision = 0;
     void Browse();
     void HistoryPage(bool older);
     void Poll();

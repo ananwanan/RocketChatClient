@@ -52,11 +52,13 @@ void CMainDlg::Revoke()
 
 void CMainDlg::Tools()
 {
-    enum { Diagnostics = 1, Persist, Clear, Exit, Alerts, DirectOnly, ShowBody, Night, Wallpaper, ResetWall, RoomFiles, Export, Thumbnails, Hide };
+    enum { Diagnostics = 1, Persist, Clear, Exit, Alerts, DirectOnly, ShowBody, Night, Wallpaper, ResetWall, RoomFiles, Export, Thumbnails, Hide, Group };
     CMenu menu;
     menu.CreatePopupMenu();
     const auto epoch = m_epoch;
     const UINT roomFlags = MF_STRING | ((!m_initial || m_room.encrypted || m_denied) ? MF_GRAYED : 0);
+    menu.AppendMenu(MF_STRING | ((m_room.roomId.empty() || m_denied) ? MF_GRAYED : 0), Group,
+                    m_room.type == Channel::TYPE_DIRECT ? L"私聊信息与成员…" : L"群信息与成员…");
     menu.AppendMenu(roomFlags, RoomFiles, L"会话附件…");
     menu.AppendMenu(roomFlags, Export, m_export ? L"取消导出聊天记录" : L"导出聊天记录…");
     menu.AppendMenu(MF_SEPARATOR);
@@ -86,6 +88,7 @@ void CMainDlg::Tools()
     const auto cmd = menu.TrackPopupMenu(TPM_RIGHTALIGN | TPM_BOTTOMALIGN | TPM_RETURNCMD |
                                           TPM_NONOTIFY | TPM_RIGHTBUTTON, pos.right, pos.top, this);
     if (m_closing || !cmd) return;
+    if (cmd == Group) { if (epoch == m_epoch) GroupDialog(m_room); return; }
     if (cmd == Export) { if (epoch == m_epoch) ExportHistory(); return; }
     if (cmd == RoomFiles) { if (epoch == m_epoch) Attachments(false); return; }
     if (cmd == Thumbnails)
