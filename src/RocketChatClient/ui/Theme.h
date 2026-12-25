@@ -10,6 +10,7 @@ namespace Theme
     constexpr COLORREF Selected = RGB(225, 237, 255);
     void Initialize();
     void Shutdown();
+    CFont* GetBodyFont();
     void Apply(CDialogEx& dialog);
     void Icon(HDC dc, const RECT& rect, wchar_t glyph, COLORREF color);
     LRESULT DrawButton(const NMCUSTOMDRAW& draw);

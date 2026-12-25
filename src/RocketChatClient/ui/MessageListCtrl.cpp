@@ -787,7 +787,7 @@ void CMessageListCtrl::DrawEmptyHint(CDC* pDC) const
     GetClientRect(&client);
     pDC->SetBkMode(TRANSPARENT);
     pDC->SetTextColor(kSecondaryTextColor);
-    CFont* pBaseFont = GetParent() ? GetParent()->GetFont() : GetFont();
+    CFont* pBaseFont = Theme::GetBodyFont();
     CFont* pOldFont = (pBaseFont != nullptr) ? pDC->SelectObject(pBaseFont) : nullptr;
     pDC->DrawText(m_emptyHint.c_str(), -1, &client,
                   DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
@@ -800,7 +800,7 @@ void CMessageListCtrl::DrawEmptyHint(CDC* pDC) const
 void CMessageListCtrl::DrawRow(CDC* pDC, size_t index, int rowTop, int clientWidth) const
 {
     const RowLayout& row = m_rows[index];
-    CFont* pBaseFont = GetParent() ? GetParent()->GetFont() : GetFont();
+    CFont* pBaseFont = Theme::GetBodyFont();
     CFont* pOldFont = (pBaseFont != nullptr) ? pDC->SelectObject(pBaseFont) : nullptr;
 
     // ---- 系统消息：居中灰色单行 ----
@@ -1004,8 +1004,8 @@ void CMessageListCtrl::EnsureDrawResources() const
         m_avatarBrushes[i].CreateSolidBrush(kAvatarColors[i]);
     }
 
-    // 昵称/头像首字母字体：控件当前字体（继承对话框字体）的粗体版本
-    CFont* pBase = GetParent() ? GetParent()->GetFont() : GetFont();
+    // 昵称/头像首字母字体：主题正文字体的粗体版本
+    CFont* pBase = Theme::GetBodyFont();
     if (pBase != nullptr && pBase->GetSafeHandle() != nullptr)
     {
         LOGFONT lf = {};
@@ -1040,7 +1040,7 @@ void CMessageListCtrl::MeasureText(const std::wstring& text, int wrapWidth,
         return;
     }
 
-    CFont* pFont = GetParent() ? GetParent()->GetFont() : GetFont();
+    CFont* pFont = Theme::GetBodyFont();
     CFont* pOldFont = (pFont != nullptr) ? pDC->SelectObject(pFont) : nullptr;
     CRect rc(0, 0, wrapWidth, 0);
     pDC->DrawText(text.c_str(), -1, &rc, DT_CALCRECT | DT_WORDBREAK | DT_NOPREFIX);

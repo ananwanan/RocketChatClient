@@ -84,6 +84,11 @@ void Theme::Shutdown()
     if (bodyResource) ::RemoveFontMemResourceEx(bodyResource);
 }
 
+CFont* Theme::GetBodyFont()
+{
+    return body.GetSafeHandle() ? &body : nullptr;
+}
+
 void Theme::Apply(CDialogEx& dialog)
 {
     if (!body.GetSafeHandle()) return;
