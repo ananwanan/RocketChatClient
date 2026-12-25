@@ -225,16 +225,14 @@ void CMainDlg::Layout()
     if (w < 550 || h < 300) return;
     const int left = std::clamp(w / 4, 228, 310), x = left + 24, right = w - 12;
     const int bottom = h - 42;
+    // 逐个移动时，新位置可能覆盖尚未移动的控件。等全部就位后再统一重绘。
     auto place = [this](int id, int l, int t, int width, int height) {
-        if (auto wnd = GetDlgItem(id)) wnd->MoveWindow(l, t, (std::max)(width, 1), height);
+        if (auto wnd = GetDlgItem(id)) wnd->MoveWindow(l, t, (std::max)(width, 1), height, FALSE);
     };
     place(IDC_FILTER, 12, 12, left - 77, 29);
     place(IDC_DIRECT, left - 58, 12, 70, 29);
     place(IDC_CHANNEL_LIST, 12, 49, left, bottom - 125);
     place(IDC_PROFILE, 12, bottom - 68, left, 32);
-    CRect list;
-    m_list.GetClientRect(&list);
-    m_list.SetColumnWidth(0, (std::max)(1, list.Width() - 1));
     place(IDC_SERVER, 12, bottom - 30, left / 2 - 3, 30);
     place(IDC_CATALOG, 16 + left / 2, bottom - 30, left / 2 - 4, 30);
     const int searchWidth = std::clamp((right - x) / 4, 116, 225);
@@ -257,7 +255,12 @@ void CMainDlg::Layout()
     place(IDC_CONNECTION, 14, h - 30, left - 2, 21);
     place(IDC_MAIN_STATUS, x, h - 30, right - x - 86, 21);
     place(IDC_DIAGNOSTICS, right - 76, h - 36, 76, 29);
+    CRect list;
+    m_list.GetClientRect(&list);
+    const int columnWidth = (std::max)(1, list.Width() - 1);
+    if (m_list.GetColumnWidth(0) != columnWidth) m_list.SetColumnWidth(0, columnWidth);
     if (m_members.IsWindowVisible()) PositionMembers();
+    RedrawWindow(nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_FRAME | RDW_ALLCHILDREN);
 }
 
 void CMainDlg::OnDrawButton(UINT, NMHDR* header, LRESULT* result)
