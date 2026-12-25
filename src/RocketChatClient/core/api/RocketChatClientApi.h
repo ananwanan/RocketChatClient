@@ -294,6 +294,25 @@ public:
     void Read(const std::string& room, ActionCallback done);
     void Direct(const std::string& username, ActionCallback done);
     void Profile(const std::string& id, const std::string& name, ActionCallback done);
+    /// 群资料不进入会话缓存。-1 表示服务器没有提供人数。
+    struct GroupResult
+    {
+        bool success = false, sessionInvalid = false;
+        std::string error, topic, description, announcement, creator;
+        Channel room;
+        long long memberCount = -1;
+        bool readOnly = false, archived = false;
+    };
+    using GroupCallback = std::function<void(const GroupResult&)>;
+    /// 创建私有分组、公开频道或多人私聊。成员使用登录名。
+    void CreateGroup(char type, const std::string& name, const std::vector<std::string>& members,
+                     GroupCallback done);
+    /// 查询指定私有分组或公开频道的信息，拒绝与请求房间不符的响应。
+    void GetGroupInfo(const Channel& room, GroupCallback done);
+    /// 使用服务器用户 ID 邀请成员进入指定分组或频道。
+    void InviteMember(const Channel& room, const std::string& userId, ActionCallback done);
+    /// 从指定分组或频道移除成员，不允许移除当前账号。
+    void RemoveMember(const Channel& room, const std::string& userId, ActionCallback done);
     struct FilePage
     {
         bool success = false, sessionInvalid = false, more = false;
@@ -310,6 +329,8 @@ public:
         std::vector<User> users;
         int nextOffset = 0;
         bool more = false;
+        long long total = -1;
+        std::string error;
     };
     /// 按房间类型查询成员，支持按显示名或登录名过滤及分页。
     void Members(const Channel& room, const std::string& filter, int offset,

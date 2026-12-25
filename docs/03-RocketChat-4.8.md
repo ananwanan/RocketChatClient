@@ -8,6 +8,9 @@
 |---|---|
 | 会话列表 | `GET subscriptions.get` 和 `GET rooms.get` 的 `update` 数组按订阅 `rid` 和房间 `_id` 合并。使用订阅 `t`、`name`、`fname`、`unread`、`alert`，隐藏已关闭的订阅。不将订阅 `_id` 当作房间 ID |
 | 私聊 | `POST im.create` 传入 `username`。普通私聊和多人私聊使用 `im.history`。成员名由订阅优先提供。旧的三列表接口保留为兼容回退 |
+| 新建群聊 | 私有分组和公开频道分别调用 `POST groups.create`、`channels.create`，传 `name` 和登录名数组 `members`。多人私聊调用 `POST im.create`，传逗号分隔的 `usernames`。返回对象分别取 `group`、`channel`、`room` |
+| 群资料与成员 | 按类型调用 `GET groups.info` 或 `channels.info`，使用 `roomId` 核对房间，读取主题、公告、简介、创建者与人数。成员列表复用下方提及接口，按 50 条分页。多人私聊仅查询成员及会话基本信息 |
+| 成员变更 | 先用 `users.info` 将用户名解析为用户 ID。私有分组用 `POST groups.invite`、`groups.kick`，公开频道用 `channels.invite`、`channels.kick`，均传 `roomId` 和 `userId`。权限由服务器判定，成功后重新读取成员 |
 | 公开目录 | `GET channels.list` 根据 `offset`、`count` 和 `total` 分页。未加入的频道是否能预览由服务器决定 |
 | 历史记录 | 根据 `c/p/d` 分别调用 `channels.history`、`groups.history`、`im.history`。传 `inclusive=true`、`showThreadMessages=true`，时间边界为带毫秒的 UTC ISO 8601。以最早时间及同一毫秒已加载数量为上翻游标 |
 | 增量同步 | `GET chat.syncMessages` 传 `roomId`、`lastUpdate`。合并 `result.updated` 和 `result.deleted`。使用 HTTP Date 并保留重叠区间，按消息 ID 去重，按 `_updatedAt` 过滤旧版本。接口不可用时按 `oldest` 补拉历史 |

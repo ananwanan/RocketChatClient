@@ -419,6 +419,32 @@ private:
                                   {"message", "You must be logged in to do this."}}).dump());
             }
         }
+        else if (path == "/api/v1/groups.create" || path == "/api/v1/channels.create" || path == "/api/v1/im.create")
+        {
+            auto data = nlohmann::json::parse(body, nullptr, false);
+            const bool direct = path == "/api/v1/im.create";
+            const bool ok = IsValidAuth(headers) && method == "POST" && data.is_object() &&
+                (direct ? data["usernames"] == "wang,li" : (data["name"] == "project" &&
+                    data["members"] == nlohmann::json::array({"wang","li"})));
+            Respond(socket, ok ? 200 : 400, "application/json", !ok ? R"({"success":false})" :
+                direct ? R"({"success":true,"room":{"rid":"D"}})" : path == "/api/v1/groups.create" ?
+                R"({"success":true,"group":{"_id":"G","t":"p","name":"project"}})" :
+                R"({"success":true,"channel":{"_id":"C","t":"c","name":"project"}})");
+        }
+        else if (path == "/api/v1/groups.info")
+        {
+            const bool ok = IsValidAuth(headers) && method == "GET";
+            Respond(socket, ok ? 200 : 403, "application/json",
+                R"({"success":true,"group":{"_id":"room + 1","topic":"进展","u":{"username":"wang"},"usersCount":3}})");
+        }
+        else if (path == "/api/v1/groups.invite" || path == "/api/v1/channels.kick")
+        {
+            auto data = nlohmann::json::parse(body, nullptr, false);
+            const bool ok = IsValidAuth(headers) && method == "POST" && data.is_object() &&
+                            data["roomId"] == "room + 1" && data["userId"] == "U";
+            Respond(socket, ok ? 200 : 403, "application/json", ok ?
+                R"({"success":true})" : R"({"success":false,"error":"denied"})");
+        }
         else if (path == "/api/v1/groups.members")
         {
             const bool ok = IsValidAuth(headers) && method == "GET" && query["roomId"] == "room + 1" &&
@@ -1281,6 +1307,48 @@ void TestLoginFailureKeepsSession()
     TEST_ASSERT_EQ(env.api.GetSession().authToken, tokenBefore);
 }
 
+void TestGroupManagement()
+{
+    TestEnv env;
+    if (!env.Start()) return;
+    const auto login = DoLogin(env.api, "tester", "secret");
+    TEST_ASSERT(login.status == LoginStatus::Success);
+    using Api = RocketChatClientApi;
+    auto group = [](auto call) {
+        auto state = std::make_shared<WaitState<Api::GroupResult>>();
+        const auto ready = MakeWaitEvent();
+        call(MakeRecorder(state, ready));
+        return WaitOutcome(state, ready, "group");
+    };
+    auto action = [](auto call) {
+        auto state = std::make_shared<WaitState<Api::Action>>();
+        const auto ready = MakeWaitEvent();
+        call(MakeRecorder(state, ready));
+        return WaitOutcome(state, ready, "member");
+    };
+    for (char type : {'p', 'c', 'd'})
+    {
+        const auto result = group([&](auto done) {
+            env.api.CreateGroup(type, "project", {"@wang", "tester", "wang", "li"}, done);
+        });
+        TEST_ASSERT(result.success && result.room.type == type && !result.room.roomId.empty());
+    }
+    Channel room;
+    room.type = 'p';
+    room.roomId = "room + 1";
+    auto info = group([&](auto done) { env.api.GetGroupInfo(room, done); });
+    TEST_ASSERT(info.success && info.memberCount == 3 && info.creator == "wang" && info.topic == "进展");
+    TEST_ASSERT(action([&](auto done) { env.api.InviteMember(room, "U", done); }).success);
+    TEST_ASSERT(!action([&](auto done) { env.api.InviteMember(room, "forbidden", done); }).success);
+    room.type = 'c';
+    TEST_ASSERT(action([&](auto done) { env.api.RemoveMember(room, "U", done); }).success);
+    room.type = 'd';
+    TEST_ASSERT(!action([&](auto done) { env.api.RemoveMember(room, "U", done); }).success);
+    room.type = 'p';
+    room.roomId = "other";
+    TEST_ASSERT(!group([&](auto done) { env.api.GetGroupInfo(room, done); }).success);
+}
+
 /// \brief GetMe：未登录拒绝、正常取回、令牌失效透明重登、重登失败标记会话失效。
 void TestGetMe()
 {
@@ -2003,6 +2071,7 @@ int RunApiTests()
     TestLoginServerErrorAndBadBody();
     TestLoginFailureKeepsSession();
     TestGetMe();
+    TestGroupManagement();
     TestLogout();
     TestAuthedRequest();
     // C1：数据模型解析 + 频道列表/历史 API

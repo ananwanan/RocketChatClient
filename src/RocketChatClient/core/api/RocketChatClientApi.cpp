@@ -21,6 +21,7 @@
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
+#include <climits>
 #include <exception>
 #include <map>
 #include <set>
@@ -1466,6 +1467,151 @@ void RocketChatClientApi::Profile(const std::string& id, const std::string& name
             nullptr, done);
 }
 
+namespace
+{
+// 多人私聊只有创建与成员查询入口，不能当作普通频道修改。
+std::string GroupPath(char type)
+{
+    if (type == Channel::TYPE_PRIVATE) return "/groups.";
+    if (type == Channel::TYPE_PUBLIC) return "/channels.";
+    return {};
+}
+
+long long CountField(const Json& obj, const char* key)
+{
+    const auto it = obj.find(key);
+    if (it == obj.end() || !it->is_number_integer() || *it < 0 || *it > INT_MAX) return -1;
+    return it->get<long long>();
+}
+
+RocketChatClientApi::GroupResult DecodeGroup(const AuthedRequestOutcome& response,
+                                             char type, const std::string& expectedId)
+{
+    RocketChatClientApi::GroupResult out;
+    out.sessionInvalid = response.sessionInvalid;
+    const auto obj = ReadObject(response.response);
+    if (out.sessionInvalid || !Flag(obj, "success"))
+    {
+        out.error = RocketChatClientApi::DecodeAction(response.response).error;
+        return out;
+    }
+    const auto key = type == Channel::TYPE_PRIVATE ? "group" : type == Channel::TYPE_PUBLIC ? "channel" : "room";
+    const auto it = obj.find(key);
+    if (it == obj.end() || !it->is_object())
+    {
+        out.error = "服务器未返回群资料";
+        return out;
+    }
+    const auto& data = *it;
+    out.room = Channel::FromJson(data);
+    if (out.room.roomId.empty() && type == Channel::TYPE_DIRECT) out.room.roomId = Str(data, "rid");
+    if (out.room.roomId.empty() || (!expectedId.empty() && out.room.roomId != expectedId) ||
+        (data.contains("t") && Str(data, "t") != std::string(1, type)))
+    {
+        out.error = "服务器返回的会话标识或类型不符";
+        return out;
+    }
+    out.room.type = type;
+    out.topic = Str(data, "topic");
+    out.description = Str(data, "description");
+    out.announcement = Str(data, "announcement");
+    if (data.contains("u")) out.creator = Str(data["u"], "username");
+    out.memberCount = CountField(data, "usersCount");
+    out.readOnly = Flag(data, "ro");
+    out.archived = Flag(data, "archived");
+    out.success = true;
+    return out;
+}
+}
+
+void RocketChatClientApi::CreateGroup(char type, const std::string& name,
+                                       const std::vector<std::string>& members, GroupCallback done)
+{
+    if (!done) return;
+    const bool direct = type == Channel::TYPE_DIRECT;
+    const auto title = TrimWhitespace(name);
+    const auto self = ToLowerAscii(GetSession().username);
+    std::vector<std::string> users;
+    std::set<std::string> seen;
+    for (auto user : members)
+    {
+        user = TrimWhitespace(user);
+        if (!user.empty() && user.front() == '@') user.erase(0, 1);
+        if (user.empty() || user.find_first_of(", \t\r\n") != std::string::npos)
+        {
+            GroupResult error;
+            error.error = "请填写有效的成员用户名";
+            return done(error);
+        }
+        const auto key = ToLowerAscii(user);
+        if (key != self && seen.insert(key).second) users.emplace_back(std::move(user));
+    }
+    if (direct ? users.size() < 2 : (GroupPath(type).empty() || title.empty()))
+    {
+        GroupResult error;
+        error.error = direct ? "多人私聊至少需要两名其他成员" : "请填写群名称并选择群类型";
+        return done(error);
+    }
+    Json body;
+    if (direct)
+    {
+        std::string names;
+        for (const auto& user : users)
+        {
+            if (!names.empty()) names += ',';
+            names += user;
+        }
+        body = {{"usernames", names}};
+    }
+    else body = {{"name", title}, {"members", users}};
+    AuthedRequest("POST", direct ? "/im.create" : GroupPath(type) + "create", body.dump(),
+        [type, done, title, users](const AuthedRequestOutcome& response) {
+            auto result = DecodeGroup(response, type, {});
+            if (result.success && result.room.title.empty() && result.room.name.empty())
+            {
+                if (type == Channel::TYPE_DIRECT)
+                {
+                    for (const auto& user : users)
+                    {
+                        if (!result.room.title.empty()) result.room.title += ", ";
+                        result.room.title += user;
+                    }
+                }
+                else result.room.title = title;
+            }
+            done(result);
+        });
+}
+
+void RocketChatClientApi::GetGroupInfo(const Channel& room, GroupCallback done)
+{
+    if (!done) return;
+    const auto prefix = GroupPath(room.type);
+    if (prefix.empty() || room.roomId.empty()) return done({});
+    AuthedRequest("GET", prefix + "info?roomId=" + Escape(room.roomId), {},
+        [type = room.type, id = room.roomId, done](const AuthedRequestOutcome& response) {
+            done(DecodeGroup(response, type, id));
+        });
+}
+
+void RocketChatClientApi::InviteMember(const Channel& room, const std::string& userId, ActionCallback done)
+{
+    if (!done) return;
+    const auto prefix = GroupPath(room.type);
+    if (prefix.empty() || room.roomId.empty() || userId.empty() || userId == GetSession().userId)
+        return done({});
+    Command(prefix + "invite", {{"roomId", room.roomId}, {"userId", userId}}, done);
+}
+
+void RocketChatClientApi::RemoveMember(const Channel& room, const std::string& userId, ActionCallback done)
+{
+    if (!done) return;
+    const auto prefix = GroupPath(room.type);
+    if (prefix.empty() || room.roomId.empty() || userId.empty() || userId == GetSession().userId)
+        return done({});
+    Command(prefix + "kick", {{"roomId", room.roomId}, {"userId", userId}}, done);
+}
+
 Message RocketChatClientApi::FileEntry(const nlohmann::json& file, const std::string& room)
 {
     const auto id = Str(file, "_id"), name = Str(file, "name");
@@ -1522,6 +1668,7 @@ void RocketChatClientApi::Members(const Channel& room, const std::string& filter
                                   std::function<void(MemberPage)> done)
 {
     if (!done) return;
+    if (room.roomId.empty() || offset < 0 || offset > INT_MAX - 50) return done({});
     const std::string endpoint = room.type == Channel::TYPE_DIRECT ? "/im.members" :
         (room.type == Channel::TYPE_PRIVATE ? "/groups.members" : "/channels.members");
     std::string path = endpoint + "?roomId=" + Escape(room.roomId) +
@@ -1539,12 +1686,14 @@ void RocketChatClientApi::Members(const Channel& room, const std::string& filter
                 if (!user.username.empty()) page.users.push_back(std::move(user));
             }
             // 用原始条数推进分页，忽略个别缺少用户名的条目。
+            if (obj["members"].size() > static_cast<size_t>(INT_MAX - offset)) return done({});
             const int count = static_cast<int>(obj["members"].size());
             page.nextOffset = offset + count;
-            page.more = count && (obj.contains("total") && obj["total"].is_number_integer()
-                ? page.nextOffset < obj["total"].get<long long>() : count >= 50);
+            page.total = CountField(obj, "total");
+            page.more = count && (page.total >= 0 ? page.nextOffset < page.total : count >= 50);
             page.success = true;
         }
+        else page.error = DecodeAction(r.response).error;
         done(std::move(page));
     });
 }
