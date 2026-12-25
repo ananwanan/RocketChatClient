@@ -62,6 +62,8 @@ public:
     bool AtEnd() const { return MaxScroll() - m_scrollPos < 12; }
     void ToEnd();
     void RefreshDate();
+    /// 已选中的显示文本，跨气泡用 CRLF 分隔。
+    std::wstring SelectedText() const;
     void Update(const std::vector<Message>& messages, bool follow);
     void Avatar(const std::string& id, std::vector<unsigned char> pixels);
     enum class Part { None, Body, Avatar, Group, Attachment, Links };
@@ -72,6 +74,9 @@ public:
 
 protected:
     afx_msg void OnPaint();
+    afx_msg void OnLButtonDown(UINT flags, CPoint point);
+    afx_msg void OnMouseMove(UINT flags, CPoint point);
+    afx_msg void OnCaptureChanged(CWnd* window);
     afx_msg void OnLButtonUp(UINT flags, CPoint point);
     afx_msg BOOL OnSetCursor(CWnd* window, UINT hit, UINT message);
     afx_msg BOOL OnEraseBkgnd(CDC* pDC);
@@ -174,6 +179,12 @@ private:
     ///        非 const：GetDC/ReleaseDC 在 MFC 中声明为非 const。
     void MeasureText(const std::wstring& text, int wrapWidth, int* outWidth, int* outHeight);
 
+    using Cursor = std::pair<size_t, UINT32>;
+    Cursor m_anchor{}, m_caret{};
+    bool m_dragging = false;
+    bool TextCursor(CPoint pt, Cursor& cursor, bool start) const;
+    std::pair<UINT32, UINT32> Selection(size_t index) const;
+    void ClearSelection();
     CRect GroupRect(const RowLayout& row, int top, int width) const;
     void ToggleMessages(const std::string& id);
     void RevealNewTail(const std::string& previousTail);

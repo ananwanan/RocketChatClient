@@ -8,6 +8,7 @@ namespace Theme
     constexpr COLORREF Ink = RGB(30, 46, 71);
     constexpr COLORREF Secondary = RGB(90, 108, 132);
     constexpr COLORREF Selected = RGB(225, 237, 255);
+    inline COLORREF Highlight = RGB(144, 197, 255);
     void Initialize();
     void Shutdown();
     CFont* GetBodyFont();

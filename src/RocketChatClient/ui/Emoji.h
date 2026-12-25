@@ -23,8 +23,11 @@ namespace Emoji
     /// 将显示副本中的常用短码换成表情，保留消息原文及代码。
     void Expand(std::wstring& text);
     struct Layout;
-    /// 带表情的气泡以 DirectWrite 度量，普通消息沿用 GDI。
+    /// 用同一份 DirectWrite 排版数据测量、绘制与命中。
     std::shared_ptr<Layout> Measure(const std::wstring& text, int wrap, int& width, int& height);
     /// 启用系统彩色字形，目标不可用时返回 false 交回 GDI。
-    bool Draw(const Layout& layout, HDC dc, const RECT& area, COLORREF background);
+    bool Draw(const Layout& layout, HDC dc, const RECT& area, COLORREF background,
+              UINT32 first, UINT32 count);
+    /// 返回显示字符串中的 UTF-16 光标位置。
+    UINT32 Caret(const Layout& layout, int x, int y);
 }

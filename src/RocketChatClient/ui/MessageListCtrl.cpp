@@ -121,6 +121,9 @@ int ClampInt(int value, int lo, int hi)
 
 BEGIN_MESSAGE_MAP(CMessageListCtrl, CWnd)
     ON_WM_PAINT()
+    ON_WM_LBUTTONDOWN()
+    ON_WM_MOUSEMOVE()
+    ON_WM_CAPTURECHANGED()
     ON_WM_LBUTTONUP()
     ON_WM_SETCURSOR()
     ON_WM_ERASEBKGND()
@@ -182,6 +185,7 @@ void CMessageListCtrl::SetEmptyHint(const std::wstring& text)
 
 void CMessageListCtrl::SetMessages(const std::vector<Message>& oldestFirst)
 {
+    ClearSelection();
     m_folded.clear();
     m_rows.clear();
     m_rows.reserve(oldestFirst.size());
@@ -217,6 +221,7 @@ void CMessageListCtrl::PrependMessages(const std::vector<Message>& oldestFirstOl
 
     // 2) 前插到序列头部
     const size_t freshCount = fresh.size();
+    ClearSelection();
     m_rows.insert(m_rows.begin(), fresh.begin(), fresh.end());
 
     // 3) 整体重布局 + 前缀和（O(n) 一次性，非逐帧）
@@ -283,26 +288,16 @@ CMessageListCtrl::RowLayout CMessageListCtrl::BuildRowLayout(const Message& mess
     row.replyCount = message.replyCount;
     row.wasReply = !message.threadId.empty();
     row.senderLabel = message.sender.displayName.empty() ? message.sender.username : message.sender.displayName;
-    row.text = Utf8ToWide(message.isSystem ? message.text : MarkdownPreview(message.text));
-    if (message.text.find('\x60') == std::string::npos && message.text.find("://") == std::string::npos)
-        Emoji::Expand(row.text);
+    auto display = Utf8ToWide(message.text);
+    Emoji::Expand(display);
+    row.text = message.isSystem || display.find_first_of(L"*_~\x60[]#|>\n") == std::wstring::npos &&
+               display.rfind(L"- ", 0) != 0 ? display : Utf8ToWide(MarkdownPreview(WideToUtf8(display)));
     if (!message.quotedText.empty())
     {
         auto quoted = Utf8ToWide(message.quotedText);
         if (quoted.size() > 160) quoted = quoted.substr(0, 160) + L"…";
         row.text = L"▎ " + quoted + L"\r\n" + row.text;
     }
-    // DrawText 不会主动折断超长 URL 和连续标识符。只在绘制副本中加入可断行点。
-    std::wstring wrapped;
-    unsigned run = 0;
-    for (wchar_t c : row.text)
-    {
-        if (c > 32 && c < 127) ++run;
-        else run = 0;
-        if (run > 36) { wrapped += L'\u200b'; run = 1; }
-        wrapped += c;
-    }
-    row.text.swap(wrapped);
     if (!message.attachment.empty())
     {
         if (!row.text.empty()) row.text += L"\r\n";
@@ -463,6 +458,7 @@ void CMessageListCtrl::RevealNewTail(const std::string& previousTail)
 void CMessageListCtrl::ToggleMessages(const std::string& id)
 {
     if (id.empty()) return;
+    ClearSelection();
     if (!m_folded.erase(id)) m_folded.insert(id);
     RebuildPrefixSums();
     m_scrollPos = ClampInt(m_scrollPos, 0, MaxScroll());
@@ -950,6 +946,7 @@ void CMessageListCtrl::DrawRow(CDC* pDC, size_t index, int rowTop, int clientWid
     pDC->SetBkMode(TRANSPARENT);
     CRect textRect(bubbleRect.left + kBubblePadX, bubbleRect.top + kBubblePadY,
                    bubbleRect.right - kBubblePadX, bubbleRect.bottom - kBubblePadY - row.ActionHeight());
+    const auto [first, count] = Selection(index);
     if (row.text.empty())
     {
         // 空文本（纯附件消息，F2 渲染附件前）：灰色占位
@@ -958,7 +955,7 @@ void CMessageListCtrl::DrawRow(CDC* pDC, size_t index, int rowTop, int clientWid
                       DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
     }
     else if (!row.emoji || !Emoji::Draw(*row.emoji, pDC->GetSafeHdc(), textRect,
-                                         row.isSelf ? kSelfBubbleFill : kOtherBubbleFill))
+                                         row.isSelf ? kSelfBubbleFill : kOtherBubbleFill, first, count))
     {
         pDC->SetTextColor(kTextColor);
         pDC->DrawText(row.text.c_str(), -1, &textRect, DT_WORDBREAK | DT_NOPREFIX);
@@ -1101,9 +1098,98 @@ std::string CMessageListCtrl::Hit(CPoint screen, Part* part) const
     return row.id;
 }
 
+void CMessageListCtrl::ClearSelection()
+{
+    m_anchor = m_caret = {};
+    m_dragging = false;
+    if (GetSafeHwnd() && GetCapture() == this) ::ReleaseCapture();
+}
+
+std::pair<UINT32, UINT32> CMessageListCtrl::Selection(size_t index) const
+{
+    auto [a,b] = std::minmax(m_anchor, m_caret);
+    if (a == b || index < a.first || index > b.first || m_rows[index].hidden || m_rows[index].isSystem) return {};
+    UINT32 first = index == a.first ? a.second : 0;
+    UINT32 end = index == b.first ? b.second : static_cast<UINT32>(m_rows[index].text.size());
+    return {first, end-first};
+}
+
+std::wstring CMessageListCtrl::SelectedText() const
+{
+    std::wstring out;
+    if (m_anchor == m_caret) return out;
+    for (size_t i = 0; i < m_rows.size(); ++i)
+    {
+        auto [first,n] = Selection(i);
+        if (!n) continue;
+        if (!out.empty()) out += L"\r\n";
+        for (auto ch : std::wstring_view(m_rows[i].text).substr(first,n))
+        {
+            if (ch == L'\n' && !out.empty() && out.back() != L'\r') out += L'\r';
+            out += ch;
+        }
+    }
+    return out;
+}
+
+bool CMessageListCtrl::TextCursor(CPoint pt, Cursor& cursor, bool start) const
+{
+    if (!TotalHeight()) return false;
+    const int y = ClampInt(pt.y + m_scrollPos, 0, TotalHeight()-1);
+    const size_t i = std::upper_bound(m_prefix.begin(), m_prefix.end(), y) - m_prefix.begin() - 1;
+    const auto& r = m_rows[i];
+    int x = pt.x - r.bubbleX - kBubblePadX;
+    int dy = pt.y + m_scrollPos - m_prefix[i] - (r.grouped ? 0 : kHeaderHeight+kHeaderGap) - kBubblePadY;
+    const int h = r.bubbleH - 2*kBubblePadY - r.ActionHeight();
+    if (start && (r.text.empty() || !r.emoji || x < 0 || x >= r.bubbleW-2*kBubblePadX || dy < 0 || dy >= h))
+        return false;
+    const UINT32 end = static_cast<UINT32>(r.text.size());
+    cursor = {i, !r.emoji || dy < 0 ? 0u : dy >= h ? end : (std::min)(end, Emoji::Caret(*r.emoji, x, dy))};
+    return true;
+}
+
+void CMessageListCtrl::OnLButtonDown(UINT flags, CPoint pt)
+{
+    SetFocus();
+    ClearSelection();
+    if (TextCursor(pt, m_anchor, true))
+    {
+        m_caret = m_anchor;
+        m_dragging = true;
+        SetCapture();
+    }
+    Invalidate(FALSE);
+    CWnd::OnLButtonDown(flags, pt);
+}
+
+void CMessageListCtrl::OnMouseMove(UINT flags, CPoint pt)
+{
+    if (m_dragging)
+    {
+        CRect rc;
+        GetClientRect(rc);
+        if (pt.y < 0 || pt.y >= rc.bottom) ScrollByPixels(pt.y < 0 ? -24 : 24);
+        if (TextCursor(pt, m_caret, false)) Invalidate(FALSE);
+    }
+    CWnd::OnMouseMove(flags, pt);
+}
+
+void CMessageListCtrl::OnCaptureChanged(CWnd* window)
+{
+    m_dragging = false;
+    CWnd::OnCaptureChanged(window);
+}
+
 void CMessageListCtrl::OnLButtonUp(UINT flags, CPoint point)
 {
     CWnd::OnLButtonUp(flags, point);
+    if (m_dragging)
+    {
+        OnMouseMove(flags, point);
+        m_dragging = false;
+        if (GetCapture() == this) ::ReleaseCapture();
+        return;
+    }
     ClientToScreen(&point);
     Part part;
     const auto id = Hit(point, &part);
@@ -1120,6 +1206,13 @@ BOOL CMessageListCtrl::OnSetCursor(CWnd* window, UINT hit, UINT message)
         ::GetCursorPos(&point);
         Part part;
         Hit(point, &part);
+        ScreenToClient(&point);
+        Cursor cursor;
+        if (m_dragging || TextCursor(point, cursor, true))
+        {
+            ::SetCursor(::LoadCursor(nullptr, IDC_IBEAM));
+            return TRUE;
+        }
         if (part == Part::Group || part == Part::Links || part == Part::Attachment)
         {
             ::SetCursor(::LoadCursor(nullptr, IDC_HAND));
@@ -1189,6 +1282,12 @@ void CMessageListCtrl::Update(const std::vector<Message>& messages, bool follow)
     oldRows.reserve(m_rows.size());
     for (size_t i = 0; i < m_rows.size(); ++i) oldRows.emplace(m_rows[i].id, i);
     for (const auto& m : messages) index[m.messageId] = &m;
+    const bool selecting = m_dragging || m_anchor != m_caret;
+    auto snapshot = [&](Cursor c) {
+        return selecting ? std::make_pair(m_rows[c.first].id, m_rows[c.first].text)
+                         : std::pair<std::string, std::wstring>{};
+    };
+    const auto startText = snapshot(m_anchor), endText = snapshot(m_caret);
     std::vector<RowLayout> rows;
     rows.reserve(messages.size());
     for (const auto& m : messages)
@@ -1217,6 +1316,19 @@ void CMessageListCtrl::Update(const std::vector<Message>& messages, bool follow)
         if (!reuse || row.grouped != Grouped(row, prev))
             ComputeRowGeometry(row, prev, m_lastClientWidth > 0 ? m_lastClientWidth : kDefaultClientWidth);
         rows.emplace_back(std::move(row));
+    }
+    // 实时追加及前插不应破坏选区。内容或顺序变化时放弃失效的 UTF-16 偏移。
+    if (selecting)
+    {
+        auto remap = [&](Cursor& c, const auto& original) {
+            auto it = std::find_if(rows.begin(), rows.end(), [&](const auto& r) {
+                return r.id == original.first && original.second == r.text;
+            });
+            if (it == rows.end()) return false;
+            c.first = it - rows.begin();
+            return true;
+        };
+        if (!remap(m_anchor, startText) || !remap(m_caret, endText)) ClearSelection();
     }
     m_rows.swap(rows);
     RevealNewTail(previousTail);

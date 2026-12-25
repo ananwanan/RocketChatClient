@@ -592,6 +592,12 @@ BOOL CMainDlg::PreTranslateMessage(MSG* msg)
     {
         const int id = ::GetDlgCtrlID(msg->hwnd);
         const bool ctrl = (::GetKeyState(VK_CONTROL) & 0x8000) != 0;
+        if (ctrl && id == IDC_MESSAGE_LIST && msg->wParam == 'C')
+        {
+            const auto text = m_view.SelectedText();
+            if (!text.empty() && !CopyText(m_hWnd, text)) Status(L"无法复制到剪贴板", true);
+            return TRUE;
+        }
         if (id == IDC_COMPOSE && m_members.IsWindowVisible())
         {
             if (msg->wParam == VK_UP || msg->wParam == VK_DOWN || msg->wParam == VK_RETURN ||
@@ -830,7 +836,7 @@ void CMainDlg::OnContextMenu(CWnd* window, CPoint point)
     if (!found) return;
     const Message m = *found;
     const auto epoch = m_epoch;
-    enum { Copy = 1, Reply, Edit, Remove, Download, Quote, At, Quiet, Media, Link };
+    enum { Copy = 1, Reply, Edit, Remove, Download, Quote, At, Quiet, Media, Link, CopySelection };
     CMenu menu;
     menu.CreatePopupMenu();
     if (!m.isSystem && !m.sender.userId.empty() && m.sender.userId != m_self.userId)
@@ -847,6 +853,8 @@ void CMainDlg::OnContextMenu(CWnd* window, CPoint point)
                         Quiet, L"此联系人免打扰（含群聊）");
         menu.AppendMenu(MF_SEPARATOR);
     }
+    const auto selection = m_view.SelectedText();
+    if (!selection.empty()) menu.AppendMenu(MF_STRING, CopySelection, L"复制选中文字\tCtrl+C");
     menu.AppendMenu(MF_STRING, Copy, L"复制原文");
     if (!m.WebLinks().empty()) menu.AppendMenu(MF_STRING, Link, L"打开链接…");
     if (!readOnly && !m.isSystem) menu.AppendMenu(MF_STRING, Quote, L"引用消息");
@@ -865,7 +873,11 @@ void CMainDlg::OnContextMenu(CWnd* window, CPoint point)
     auto action = menu.TrackPopupMenu(TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_NONOTIFY,
                                       point.x, point.y, this);
     if (m_closing || epoch != m_epoch) return;
-    if (action == Copy)
+    if (action == CopySelection)
+    {
+        if (!CopyText(m_hWnd, selection)) Status(L"无法复制到剪贴板", true);
+    }
+    else if (action == Copy)
     {
         if (!CopyText(m_hWnd, Utf8ToWide(m.text.empty() ? m.attachment : m.text))) Status(L"无法复制到剪贴板", true);
     }
