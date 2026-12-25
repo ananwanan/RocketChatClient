@@ -89,6 +89,8 @@ cmake --build build --config Debug
    - 公开接口写中文 XML 文档注释（`///`），core 层关键流程需有注释说明协议细节。
    - 与 Rocket.Chat 服务端的接口约定变化时，同步更新 `docs/` 下对应文档。
 5. **提交规范**
+   - 每次提交前，必须使用仓库根目录的 `.clang-format` 对本次提交中所有新增或修改的 C/C++ 源文件和头文件执行整文件格式化，遵守 `.clang-format-ignore`，不要格式化无关文件。
+   - 在仓库根目录执行 `clang-format --style=file -i <文件列表>`，检查差异并重新暂存本次改动，再对同一批文件执行 `clang-format --style=file --dry-run --Werror <文件列表>`，检查通过后方可提交。部分暂存的文件须核对暂存内容，避免夹带其他修改。
    - 提交信息格式：`类型: 摘要`，类型 ∈ {feat, fix, docs, refactor, test, chore}。
    - 一个提交只做一件事；不要混入格式化改动。
 
