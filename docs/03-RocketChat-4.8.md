@@ -2,6 +2,8 @@
 
 2026-12-24 · 本次实现使用 4.8.0 标签核对协议。具体部署的补丁、权限和代理设置可能造成差异。下列 REST 路径均相对于服务器根地址下的 `/api/v1`。
 
+群聊接口按 Rocket.Chat 4.8.0 的 [私有分组](https://github.com/RocketChat/Rocket.Chat/blob/4.8.0/apps/meteor/app/api/server/v1/groups.js)、[公开频道](https://github.com/RocketChat/Rocket.Chat/blob/4.8.0/apps/meteor/app/api/server/v1/channels.js)、[频道移除成员](https://github.com/RocketChat/Rocket.Chat/blob/4.8.0/apps/meteor/app/api/server/v1/channels.ts) 和 [私聊](https://github.com/RocketChat/Rocket.Chat/blob/4.8.0/apps/meteor/app/api/server/v1/im.ts) 路由设计。部署环境的实际权限和响应尚未联调。
+
 ## 与 M2 的差异
 
 | 业务 | 4.8 实现 |
