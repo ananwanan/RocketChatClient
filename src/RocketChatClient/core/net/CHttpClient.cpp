@@ -5,6 +5,7 @@
 #include <future>
 #include <roapi.h>
 #include <stdexcept>
+#include <winrt/Windows.Foundation.h>
 #include <winrt/Windows.Foundation.Collections.h>
 #include <winrt/Windows.Security.Cryptography.Certificates.h>
 #include <winrt/Windows.Storage.Streams.h>
@@ -438,7 +439,9 @@ HttpResponse CHttpClient::ExecuteOnce(QueueItem& item)
             m_transport = std::make_unique<Transport>(proxy, ignore);
         http::HttpRequestMessage message{http::HttpMethod(winrt::to_hstring(req.method)), uri};
         auto headers = message.Headers();
-        headers.TryAppendWithoutValidation(L"User-Agent", agent);
+        if (agent.find_first_of(L"\r\n\0",0,3) != std::wstring::npos ||
+            !headers.TryAppendWithoutValidation(L"User-Agent", agent))
+            return MakeFailure(HttpResult::Internal, "User-Agent 无效");
         for (const auto& [key, value] : req.headers)
         {
             if (key.empty() || InvalidField(key) || InvalidField(value) ||
@@ -459,6 +462,7 @@ HttpResponse CHttpClient::ExecuteOnce(QueueItem& item)
             message.Content(content);
         }
         if (stop()) throw Cancelled{};
+        if (GetTickCount64() >= deadline) throw TimedOut{};
         auto response = Await(m_transport->client.SendRequestAsync(message,
                               http::HttpCompletionOption::ResponseHeadersRead), deadline, stop);
         HttpResponse result;
@@ -476,6 +480,7 @@ HttpResponse CHttpClient::ExecuteOnce(QueueItem& item)
         streams::Buffer block(65536);
         for (;;)
         {
+            block.Length(0);
             auto data = Await(stream.ReadAsync(block, block.Capacity(), streams::InputStreamOptions::Partial),
                               deadline, stop);
             if (!data.Length()) break;
