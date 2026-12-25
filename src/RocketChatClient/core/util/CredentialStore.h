@@ -50,8 +50,11 @@ public:
     /// \param password 密码（UTF-8，可为空；作为凭据 blob 存储）
     /// \param errorMessage 可选输出参数：失败时写入可读原因（UTF-8）。
     /// \return 成功返回 true。
-    static bool Write(const std::string& targetName, const std::string& userName,
-                      const std::string& password, std::string* errorMessage = nullptr);
+    static bool Write(
+        const std::string& targetName,
+        const std::string& userName,
+        const std::string& password,
+        std::string* errorMessage = nullptr);
 
     /// \brief 读取一条凭据。
     /// \param targetName 凭据目标名（非空）
@@ -60,9 +63,11 @@ public:
     /// \param errorMessage 可选输出：非 Success 时写入可读原因（UTF-8）。
     /// \return Success/NotFound/Error（NotFound 表示凭据不存在，属正常情况）。
     ///         非 Success 时 userName/password 不被修改。
-    static CredentialReadResult Read(const std::string& targetName, std::string* userName = nullptr,
-                                     std::string* password = nullptr,
-                                     std::string* errorMessage = nullptr);
+    static CredentialReadResult Read(
+        const std::string& targetName,
+        std::string* userName = nullptr,
+        std::string* password = nullptr,
+        std::string* errorMessage = nullptr);
 
     /// \brief 删除一条凭据（幂等：目标不存在也视为成功）。
     /// \param targetName 凭据目标名（非空）

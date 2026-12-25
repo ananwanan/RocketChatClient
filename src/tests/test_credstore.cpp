@@ -23,22 +23,24 @@ std::string UniqueTarget()
 {
     static int seq = 0;
     ++seq;
-    return "RocketChatClientTests\\CredStore_" + std::to_string(::GetCurrentProcessId()) +
-           "_" + std::to_string(static_cast<unsigned long long>(::GetTickCount64())) +
-           "_" + std::to_string(seq);
+    return "RocketChatClientTests\\CredStore_" + std::to_string(::GetCurrentProcessId()) + "_" +
+           std::to_string(static_cast<unsigned long long>(::GetTickCount64())) + "_" + std::to_string(seq);
 }
 
 /// \brief RAII 守卫：析构时删除测试目标（Delete 幂等），断言失败也不留残留。
 struct TargetGuard
 {
     std::string target;
+
     explicit TargetGuard(const std::string& targetName) : target(targetName) {}
+
     TargetGuard(const TargetGuard&) = delete;
     TargetGuard& operator=(const TargetGuard&) = delete;
+
     ~TargetGuard() { CredentialStore::Delete(target); }
 };
 
-} // namespace
+}  // namespace
 
 int RunCredentialStoreTests()
 {
@@ -51,8 +53,7 @@ int RunCredentialStoreTests()
         std::string user = "unchanged";
         std::string pass = "unchanged";
         std::string errorMessage;
-        TEST_ASSERT(CredentialStore::Read(guard.target, &user, &pass, &errorMessage) ==
-                    CredentialReadResult::NotFound);
+        TEST_ASSERT(CredentialStore::Read(guard.target, &user, &pass, &errorMessage) == CredentialReadResult::NotFound);
         TEST_ASSERT(!errorMessage.empty());
         TEST_ASSERT(user == "unchanged");
         TEST_ASSERT(pass == "unchanged");
@@ -70,8 +71,7 @@ int RunCredentialStoreTests()
 
         std::string user;
         std::string pass;
-        TEST_ASSERT(CredentialStore::Read(guard.target, &user, &pass) ==
-                    CredentialReadResult::Success);
+        TEST_ASSERT(CredentialStore::Read(guard.target, &user, &pass) == CredentialReadResult::Success);
         TEST_ASSERT_EQ(user, std::string("tester"));
         TEST_ASSERT_EQ(pass, std::string("secret123"));
     }
@@ -86,8 +86,7 @@ int RunCredentialStoreTests()
 
         std::string readUser;
         std::string readPass;
-        TEST_ASSERT(CredentialStore::Read(guard.target, &readUser, &readPass) ==
-                    CredentialReadResult::Success);
+        TEST_ASSERT(CredentialStore::Read(guard.target, &readUser, &readPass) == CredentialReadResult::Success);
         TEST_ASSERT_EQ(readUser, user);
         TEST_ASSERT_EQ(readPass, pass);
     }
@@ -101,8 +100,7 @@ int RunCredentialStoreTests()
 
         std::string user;
         std::string pass;
-        TEST_ASSERT(CredentialStore::Read(guard.target, &user, &pass) ==
-                    CredentialReadResult::Success);
+        TEST_ASSERT(CredentialStore::Read(guard.target, &user, &pass) == CredentialReadResult::Success);
         TEST_ASSERT_EQ(user, std::string("new"));
         TEST_ASSERT_EQ(pass, std::string("newpass"));
     }
@@ -125,8 +123,7 @@ int RunCredentialStoreTests()
         TEST_ASSERT(CredentialStore::Write(guard.target, "tester", longPass, &errorMessage));
 
         std::string pass;
-        TEST_ASSERT(CredentialStore::Read(guard.target, nullptr, &pass) ==
-                    CredentialReadResult::Success);
+        TEST_ASSERT(CredentialStore::Read(guard.target, nullptr, &pass) == CredentialReadResult::Success);
         TEST_ASSERT(pass.size() == longPass.size());
         TEST_ASSERT(pass == longPass);
     }
@@ -139,8 +136,7 @@ int RunCredentialStoreTests()
         const std::string atLimit(CredentialStore::MAX_BLOB_BYTES, 'y');
         TEST_ASSERT(CredentialStore::Write(guard.target, "tester", atLimit, &errorMessage));
         std::string pass;
-        TEST_ASSERT(CredentialStore::Read(guard.target, nullptr, &pass) ==
-                    CredentialReadResult::Success);
+        TEST_ASSERT(CredentialStore::Read(guard.target, nullptr, &pass) == CredentialReadResult::Success);
         TEST_ASSERT(pass == atLimit);
 
         const std::string overLimit(CredentialStore::MAX_BLOB_BYTES + 1, 'z');
@@ -155,14 +151,12 @@ int RunCredentialStoreTests()
         TEST_ASSERT(CredentialStore::Write(guard.target, "", "pass-only", &errorMessage));
         std::string user = "unset";
         std::string pass;
-        TEST_ASSERT(CredentialStore::Read(guard.target, &user, &pass) ==
-                    CredentialReadResult::Success);
+        TEST_ASSERT(CredentialStore::Read(guard.target, &user, &pass) == CredentialReadResult::Success);
         TEST_ASSERT(user.empty());
         TEST_ASSERT_EQ(pass, std::string("pass-only"));
 
         TEST_ASSERT(CredentialStore::Write(guard.target, "user-only", "", &errorMessage));
-        TEST_ASSERT(CredentialStore::Read(guard.target, &user, &pass) ==
-                    CredentialReadResult::Success);
+        TEST_ASSERT(CredentialStore::Read(guard.target, &user, &pass) == CredentialReadResult::Success);
         TEST_ASSERT_EQ(user, std::string("user-only"));
         TEST_ASSERT(pass.empty());
     }
@@ -174,8 +168,7 @@ int RunCredentialStoreTests()
         TEST_ASSERT(!errorMessage.empty());
         TEST_ASSERT(!CredentialStore::Delete("", &errorMessage));
         TEST_ASSERT(!errorMessage.empty());
-        TEST_ASSERT(CredentialStore::Read("", nullptr, nullptr, &errorMessage) ==
-                    CredentialReadResult::Error);
+        TEST_ASSERT(CredentialStore::Read("", nullptr, nullptr, &errorMessage) == CredentialReadResult::Error);
         TEST_ASSERT(!CredentialStore::Exists(""));
     }
 

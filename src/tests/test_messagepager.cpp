@@ -15,8 +15,11 @@ namespace
 {
 
 /// \brief 构造测试消息（messageId/timestampSec/timestampMs/sender 齐备）。
-Message MakeMessage(const std::string& id, long long timestampSec,
-                    const std::string& text = "msg", const std::string& userId = "user1")
+Message MakeMessage(
+    const std::string& id,
+    long long timestampSec,
+    const std::string& text = "msg",
+    const std::string& userId = "user1")
 {
     Message message;
     message.messageId = id;
@@ -105,7 +108,7 @@ void TestSetLatestPageHasMoreRules()
     MessagePager badTs;
     std::vector<Message> page;
     page.push_back(MakeMessage("b0", 2000));
-    page.push_back(MakeMessage("b1", 0));    // 时间戳无法解析
+    page.push_back(MakeMessage("b1", 0));  // 时间戳无法解析
     badTs.SetLatestPage(page, /*requestedCount=*/2);
     TEST_ASSERT(badTs.Size() == 2);
     TEST_ASSERT(!badTs.HasMore());
@@ -128,7 +131,7 @@ void TestSetLatestPageReplaces()
 
     // 旧页消息 ID 已随替换清出去重集合：前插含旧页 ID 的页按新消息处理
     std::vector<Message> olderPage;
-    olderPage.push_back(MakeMessage("old2", 8900));    // 首次加载页中的消息（旧 ID）
+    olderPage.push_back(MakeMessage("old2", 8900));  // 首次加载页中的消息（旧 ID）
     std::vector<Message> prepended;
     const int added = pager.PrependOlderPage(olderPage, 2, &prepended);
     TEST_ASSERT(added == 1);
@@ -169,7 +172,7 @@ void TestPrependBasic()
 void TestPrependDeduplicatesBoundary()
 {
     MessagePager pager;
-    pager.SetLatestPage(MakeNewestFirstPage("c", 1000, 3), 3);    // c0(1000) c1(1100) c2(1200)
+    pager.SetLatestPage(MakeNewestFirstPage("c", 1000, 3), 3);  // c0(1000) c1(1100) c2(1200)
 
     // 更早页包含边界重复消息 c0（inclusive=1 语义：latest=1000 会被重复返回）：
     // 服务器返回（最新在前）：c0(1000) b1(900) b0(800)
@@ -180,7 +183,7 @@ void TestPrependDeduplicatesBoundary()
 
     std::vector<Message> prepended;
     const int added = pager.PrependOlderPage(olderPage, 3, &prepended);
-    TEST_ASSERT(added == 2);    // c0 重复被去重
+    TEST_ASSERT(added == 2);  // c0 重复被去重
     TEST_ASSERT(prepended.size() == 2);
     TEST_ASSERT(prepended[0].messageId == "b0");
     TEST_ASSERT(prepended[1].messageId == "b1");
@@ -211,7 +214,7 @@ void TestPrependPartialPageStops()
 
     // HasMore=false 后再上拉：直接返回 0，状态不变
     std::vector<Message> again = MakeNewestFirstPage("x", 100, 2);
-    std::vector<Message> staleOut{MakeMessage("stale", 1)};    // 预置脏数据验证被清空
+    std::vector<Message> staleOut{MakeMessage("stale", 1)};  // 预置脏数据验证被清空
     const int added2 = pager.PrependOlderPage(again, 3, &staleOut);
     TEST_ASSERT(added2 == 0);
     TEST_ASSERT(staleOut.empty());
@@ -224,7 +227,7 @@ void TestPrependGuards()
     {
         MessagePager pager;
         pager.SetLatestPage(MakeNewestFirstPage("c", 1000, 3), 3);
-        std::vector<Message> duplicatePage;    // 与首页完全相同的三条
+        std::vector<Message> duplicatePage;  // 与首页完全相同的三条
         duplicatePage.push_back(MakeMessage("c2", 1200));
         duplicatePage.push_back(MakeMessage("c1", 1100));
         duplicatePage.push_back(MakeMessage("c0", 1000));
@@ -233,7 +236,7 @@ void TestPrependGuards()
         TEST_ASSERT(added == 0);
         TEST_ASSERT(prepended.empty());
         TEST_ASSERT(!pager.HasMore());
-        TEST_ASSERT(pager.Size() == 3);    // 序列不变
+        TEST_ASSERT(pager.Size() == 3);  // 序列不变
     }
 
     // 护栏 2：前插后最早消息时间戳无效（0）→ 无法构造下次 latest，停止翻页
@@ -241,7 +244,7 @@ void TestPrependGuards()
         MessagePager pager;
         pager.SetLatestPage(MakeNewestFirstPage("c", 1000, 3), 3);
         std::vector<Message> olderPage;
-        olderPage.push_back(MakeMessage("b1", 0));    // 时间戳无法解析
+        olderPage.push_back(MakeMessage("b1", 0));  // 时间戳无法解析
         std::vector<Message> prepended;
         const int added = pager.PrependOlderPage(olderPage, 2, &prepended);
         TEST_ASSERT(added == 1);
@@ -270,7 +273,7 @@ void TestPrependEmptyMessageIdKept()
     pager.SetLatestPage(MakeNewestFirstPage("c", 1000, 3), 3);
 
     std::vector<Message> olderPage;
-    olderPage.push_back(MakeMessage("", 900));    // 空 ID
+    olderPage.push_back(MakeMessage("", 900));  // 空 ID
     std::vector<Message> prepended;
     const int added = pager.PrependOlderPage(olderPage, 2, &prepended);
     TEST_ASSERT(added == 1);
@@ -312,7 +315,7 @@ void TestMultiplePrepends()
     TEST_ASSERT(pager.Messages()[7].messageId == "p12");
 }
 
-} // namespace
+}  // namespace
 
 /// \brief 运行 MessagePager 测试套件，返回该套件的失败断言数。
 int RunMessagePagerTests()

@@ -37,20 +37,23 @@ struct AutoLoginResultPayload
     LoginOutcome outcome;
 };
 
-} // namespace
+}  // namespace
 
-CAutoLoginDlg::CAutoLoginDlg(RocketChatClientApi* api, const std::string& username,
-                             const std::string& password, CWnd* pParent)
-    : CDialogEx(IDD_ROCKETCHATCLIENT_AUTOLOGIN, pParent)
-    , m_api(api)
-    , m_username(username)
-    , m_password(password)
+CAutoLoginDlg::CAutoLoginDlg(
+    RocketChatClientApi* api,
+    const std::string& username,
+    const std::string& password,
+    CWnd* pParent)
+    : CDialogEx(IDD_ROCKETCHATCLIENT_AUTOLOGIN, pParent),
+      m_api(api),
+      m_username(username),
+      m_password(password)
 {
 }
 
 CAutoLoginDlg::~CAutoLoginDlg()
 {
-    m_password.clear();    // 密码不多保留一刻（绝不落日志）
+    m_password.clear();  // 密码不多保留一刻（绝不落日志）
     m_username.clear();
 }
 
@@ -77,32 +80,28 @@ BOOL CAutoLoginDlg::OnInitDialog()
     {
         m_failureNotice = L"自动登录未发起：登录接口未就绪";
         const HWND hwnd = GetSafeHwnd();
-        ::PostMessage(hwnd, WM_CLOSE, 0, 0);    // 经消息循环安全关闭（OnInitDialog 内不直接 EndDialog）
+        ::PostMessage(hwnd, WM_CLOSE, 0, 0);  // 经消息循环安全关闭（OnInitDialog 内不直接 EndDialog）
         return TRUE;
     }
 
     // 显示正在自动登录的账号与服务器（帮助用户确认没有登错账号）
     if (CWnd* pTarget = GetDlgItem(IDC_AUTOLOGIN_TARGET))
     {
-        const std::wstring target = Utf8ToWide(m_username) + L" @ " +
-                                    Utf8ToWide(m_api->GetServerUrl());
+        const std::wstring target = Utf8ToWide(m_username) + L" @ " + Utf8ToWide(m_api->GetServerUrl());
         pTarget->SetWindowText(target.c_str());
     }
 
     // 发起异步登录（模式同 CLoginDlg::OnOK：回调只 PostMessage 回本线程）
     const HWND hwnd = GetSafeHwnd();
-    m_api->Login(m_username, m_password,
-        [hwnd](const LoginOutcome& outcome)
+    m_api->Login(m_username, m_password, [hwnd](const LoginOutcome& outcome) {
+        // 工作线程：只投递结果，不碰 UI（回调不捕获 this，对话框先销毁也安全）
+        auto* payload = new AutoLoginResultPayload();
+        payload->outcome = outcome;
+        if (::PostMessage(hwnd, WM_APP_AUTOLOGIN_RESULT, 0, reinterpret_cast<LPARAM>(payload)) == FALSE)
         {
-            // 工作线程：只投递结果，不碰 UI（回调不捕获 this，对话框先销毁也安全）
-            auto* payload = new AutoLoginResultPayload();
-            payload->outcome = outcome;
-            if (::PostMessage(hwnd, WM_APP_AUTOLOGIN_RESULT, 0,
-                              reinterpret_cast<LPARAM>(payload)) == FALSE)
-            {
-                delete payload;    // 对话框已销毁：丢弃结果，无泄漏
-            }
-        });
+            delete payload;  // 对话框已销毁：丢弃结果，无泄漏
+        }
+    });
     return TRUE;
 }
 
@@ -121,8 +120,9 @@ LRESULT CAutoLoginDlg::OnAutoLoginResult(WPARAM /*wParam*/, LPARAM lParam)
 
     // 失败：记录中文原因（与登录对话框同一文案函数），app 层在登录框状态栏展示
     m_failureNotice = L"自动登录失败：" + UiLoginText::BuildLoginErrorText(outcome);
-    CLogger::Instance().Warn("自动登录失败（status=" + std::to_string(static_cast<int>(outcome.status)) +
-                             "，http=" + std::to_string(outcome.httpStatusCode) + "）");
+    CLogger::Instance().Warn(
+        "自动登录失败（status=" + std::to_string(static_cast<int>(outcome.status)) +
+        "，http=" + std::to_string(outcome.httpStatusCode) + "）");
     EndDialog(IDCANCEL);
     return 0;
 }

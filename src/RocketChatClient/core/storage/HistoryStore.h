@@ -16,8 +16,9 @@ public:
         bool persistent = false;
         bool canPersist = false;
         bool more = false;
-        std::vector<Message> messages; // newest first
+        std::vector<Message> messages;  // newest first
     };
+
     using Done = std::function<void(Result)>;
 
     HistoryStore();
@@ -31,8 +32,12 @@ public:
     void Save(std::string room, std::vector<Message> items, std::vector<std::string> deleted = {});
     // The complete newest page can also invalidate cached rows absent from the
     // authoritative time window. Boundary ties are deliberately left untouched.
-    void SaveLatest(std::string room, std::vector<Message> items, std::vector<std::string> deleted,
-                    long long afterMs, long long throughMs);
+    void SaveLatest(
+        std::string room,
+        std::vector<Message> items,
+        std::vector<std::string> deleted,
+        long long afterMs,
+        long long throughMs);
     // A new read replaces a queued, not-yet-running read for the previous UI view.
     void Read(std::string room, std::string term, int offset, int count, Done done);
     void Forget(std::string room);

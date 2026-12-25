@@ -124,7 +124,7 @@ void TestUnknownFieldTolerance()
     TEST_ASSERT(j["futureField"]["a"][2] == 3);
 }
 
-} // namespace
+}  // namespace
 
 int RunJsonTests()
 {

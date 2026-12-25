@@ -4,7 +4,7 @@
 
 #include <string>
 
-class RocketChatClientApi;    // core 层登录 API（app 层持有，见 RocketChatClientApp）
+class RocketChatClientApi;  // core 层登录 API（app 层持有，见 RocketChatClientApp）
 
 /// \brief 自动登录过渡对话框（里程碑 B3，会话生命周期——启动自动登录）。
 ///
@@ -35,11 +35,17 @@ public:
     /// \param username 用户名（来自 Credential Manager）
     /// \param password 密码（来自 Credential Manager；仅用于本次登录，绝不落日志）
     /// \param pParent 父窗口（默认无）
-    CAutoLoginDlg(RocketChatClientApi* api, const std::string& username,
-                  const std::string& password, CWnd* pParent = nullptr);
-    ~CAutoLoginDlg();    // 基类 CWnd 析构为 virtual，本析构自动为虚函数（无需 override）
+    CAutoLoginDlg(
+        RocketChatClientApi* api,
+        const std::string& username,
+        const std::string& password,
+        CWnd* pParent = nullptr);
+    ~CAutoLoginDlg();  // 基类 CWnd 析构为 virtual，本析构自动为虚函数（无需 override）
 
-    enum { IDD = IDD_ROCKETCHATCLIENT_AUTOLOGIN };
+    enum
+    {
+        IDD = IDD_ROCKETCHATCLIENT_AUTOLOGIN
+    };
 
     /// \brief 本次自动登录是否成功（等价于 DoModal 返回 IDOK）。
     bool Succeeded() const { return m_succeeded; }
@@ -48,7 +54,7 @@ public:
     const std::wstring& GetFailureNotice() const { return m_failureNotice; }
 
 protected:
-    virtual BOOL OnInitDialog() override;    ///< 展示账号/服务器并发起异步自动登录
+    virtual BOOL OnInitDialog() override;  ///< 展示账号/服务器并发起异步自动登录
 
     /// \brief 登录结果处理（WM_APP_AUTOLOGIN_RESULT，UI 线程）。
     ///        成功 → EndDialog(IDOK)；失败 → 记录中文原因后 EndDialog(IDCANCEL)。
@@ -57,9 +63,9 @@ protected:
     DECLARE_MESSAGE_MAP()
 
 private:
-    RocketChatClientApi* m_api = nullptr;    ///< 登录 API（app 层持有，见类注释）
-    std::string m_username;                  ///< 本次登录用户名（构造参数副本）
-    std::string m_password;                  ///< 本次登录密码（构造参数副本；析构时清除，绝不落日志）
-    bool m_succeeded = false;                ///< 登录是否成功
-    std::wstring m_failureNotice;            ///< 失败原因（中文；成功/取消时为空）
+    RocketChatClientApi* m_api = nullptr;  ///< 登录 API（app 层持有，见类注释）
+    std::string m_username;                ///< 本次登录用户名（构造参数副本）
+    std::string m_password;                ///< 本次登录密码（构造参数副本；析构时清除，绝不落日志）
+    bool m_succeeded = false;              ///< 登录是否成功
+    std::wstring m_failureNotice;          ///< 失败原因（中文；成功/取消时为空）
 };

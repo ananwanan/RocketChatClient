@@ -28,12 +28,12 @@
 /// 其余取值表示未取得响应（传输层/控制层失败），statusCode 为 0。
 enum class HttpResult
 {
-    Ok,           ///< 请求完成并取得 HTTP 响应（含 4xx/5xx，由调用方判断）
-    Timeout,      ///< 超过请求超时（HttpResponse::transportErrorCode 为 系统错误码）
-    Cancelled,    ///< 被取消（Cancel / CancelAll / Shutdown 触发）
-    Transport,    ///< 传输层失败：DNS 解析失败、连接被拒/重置、TLS 握手失败、响应超限等
-    InvalidUrl,   ///< URL 非法（仅支持 http/https，且必须含主机名）
-    Internal,     ///< 内部错误（WinRT 会话创建失败等系统资源问题）
+    Ok,          ///< 请求完成并取得 HTTP 响应（含 4xx/5xx，由调用方判断）
+    Timeout,     ///< 超过请求超时（HttpResponse::transportErrorCode 为 系统错误码）
+    Cancelled,   ///< 被取消（Cancel / CancelAll / Shutdown 触发）
+    Transport,   ///< 传输层失败：DNS 解析失败、连接被拒/重置、TLS 握手失败、响应超限等
+    InvalidUrl,  ///< URL 非法（仅支持 http/https，且必须含主机名）
+    Internal,    ///< 内部错误（WinRT 会话创建失败等系统资源问题）
 };
 
 /// \brief 附加请求头列表（名称: 值）。名称/值中的 CR/LF 会被拒绝，防止头注入。
@@ -42,24 +42,24 @@ using HttpHeaders = std::vector<std::pair<std::string, std::string>>;
 /// \brief 一次 HTTP 请求的描述。
 struct HttpRequest
 {
-    std::string method = "GET";              ///< HTTP 方法（GET/POST/PUT/DELETE/PATCH/HEAD/OPTIONS）
-    std::string url;                         ///< 完整 URL（UTF-8，需已做百分号编码），如 https://chat.example.com/api/v1/login
-    std::string body;                        ///< 请求体（UTF-8 原始字节；GET 通常为空）
-    std::string contentType = "application/json"; ///< 请求体非空时写入的 Content-Type
-    HttpHeaders headers;                     ///< 附加请求头（如 X-Auth-Token / X-User-Id，B1 使用）
-    int timeoutMs = 0;                       ///< 本次请求总超时（毫秒）；<=0 表示用客户端默认值
+    std::string method = "GET";  ///< HTTP 方法（GET/POST/PUT/DELETE/PATCH/HEAD/OPTIONS）
+    std::string url;             ///< 完整 URL（UTF-8，需已做百分号编码），如 https://chat.example.com/api/v1/login
+    std::string body;            ///< 请求体（UTF-8 原始字节；GET 通常为空）
+    std::string contentType = "application/json";  ///< 请求体非空时写入的 Content-Type
+    HttpHeaders headers;                           ///< 附加请求头（如 X-Auth-Token / X-User-Id，B1 使用）
+    int timeoutMs = 0;                             ///< 本次请求总超时（毫秒）；<=0 表示用客户端默认值
 };
 
 /// \brief 一次 HTTP 请求的结果。
 struct HttpResponse
 {
-    HttpResult result = HttpResult::Ok;      ///< 结果分类
-    int statusCode = 0;                      ///< HTTP 状态码（200/401/500...）；result != Ok 时为 0
-    std::string body;                        ///< 响应体（UTF-8 原始字节，未做任何解析）
-    long long serverTimeMs = 0;  ///< HTTP Date，避免本地时钟偏差导致丢消息
-    std::string contentType;                 ///< 响应 Content-Type（服务器未提供时为空）
-    int transportErrorCode = 0;              ///< result 为 Timeout/Transport 时的 HRESULT/Win32 错误码
-    std::string transportErrorText;          ///< 错误可读描述（UTF-8，供 UI 提示与日志）
+    HttpResult result = HttpResult::Ok;  ///< 结果分类
+    int statusCode = 0;                  ///< HTTP 状态码（200/401/500...）；result != Ok 时为 0
+    std::string body;                    ///< 响应体（UTF-8 原始字节，未做任何解析）
+    long long serverTimeMs = 0;          ///< HTTP Date，避免本地时钟偏差导致丢消息
+    std::string contentType;             ///< 响应 Content-Type（服务器未提供时为空）
+    int transportErrorCode = 0;          ///< result 为 Timeout/Transport 时的 HRESULT/Win32 错误码
+    std::string transportErrorText;      ///< 错误可读描述（UTF-8，供 UI 提示与日志）
 };
 
 /// \brief 请求完成回调。
@@ -120,8 +120,11 @@ public:
 
     /// \brief 入队一个 POST 请求（便捷封装），请求体按 UTF-8 发送，
     ///        Content-Type 默认 application/json。语义同 Request。
-    uint64_t Post(const std::string& url, const std::string& body, HttpCallback callback,
-                  const HttpHeaders& headers = HttpHeaders());
+    uint64_t Post(
+        const std::string& url,
+        const std::string& body,
+        HttpCallback callback,
+        const HttpHeaders& headers = HttpHeaders());
 
     /// \brief 取消指定请求（排队中或在途均可）。
     /// \return true 表示请求存在并已标记取消（在途请求会被立即中断）；
@@ -160,10 +163,10 @@ private:
     /// \brief 队列项（仅工作线程与入队/取消路径在互斥量下访问）。
     struct QueueItem
     {
-        uint64_t id = 0;             ///< 请求 ID
-        HttpRequest request;         ///< 请求描述
-        HttpCallback callback;       ///< 完成回调
-        bool cancelled = false;      ///< 排队期间被 Cancel/CancelAll 标记
+        uint64_t id = 0;         ///< 请求 ID
+        HttpRequest request;     ///< 请求描述
+        HttpCallback callback;   ///< 完成回调
+        bool cancelled = false;  ///< 排队期间被 Cancel/CancelAll 标记
     };
 
     /// \brief 工作线程主体：串行消费队列直至 Shutdown。
@@ -188,14 +191,14 @@ private:
 
     // ---- 运行时状态（m_mutex 保护）----
     struct Transport;
-    std::unique_ptr<Transport> m_transport; // 仅工作线程访问，先于 WinRT apartment 释放
+    std::unique_ptr<Transport> m_transport;  // 仅工作线程访问，先于 WinRT apartment 释放
     std::condition_variable m_wake;
     std::thread m_worker;
     bool m_running = false, m_shutdown = false, m_activeCancelled = false;
     std::deque<QueueItem> m_queue;
     uint64_t m_nextId = 1, m_activeId = 0;
 
-    mutable std::mutex m_mutex;           ///< 保护以上全部成员
-    std::mutex m_lifecycleMutex;          ///< 生命周期锁：串行化 Initialize/Shutdown（含工作线程 join），
-                                          ///< 加锁顺序固定为 m_lifecycleMutex → m_mutex，无死锁风险
+    mutable std::mutex m_mutex;   ///< 保护以上全部成员
+    std::mutex m_lifecycleMutex;  ///< 生命周期锁：串行化 Initialize/Shutdown（含工作线程 join），
+                                  ///< 加锁顺序固定为 m_lifecycleMutex → m_mutex，无死锁风险
 };

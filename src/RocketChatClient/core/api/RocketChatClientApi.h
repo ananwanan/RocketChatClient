@@ -23,11 +23,11 @@
 /// - InvalidParameter ← 用户名为空、密码为空或未设置服务器地址（未发起网络请求）。
 enum class LoginStatus
 {
-    Success,          ///< 登录成功，userId/authToken 已保存（覆盖原有会话）
-    BadCredentials,   ///< HTTP 401：用户名或密码错误
-    ServerError,      ///< 服务器返回其他状态码，或响应内容非法
-    NetworkError,     ///< 传输层失败：地址错误/不可达/超时
-    InvalidParameter, ///< 参数或前置条件不满足（未发起请求）
+    Success,           ///< 登录成功，userId/authToken 已保存（覆盖原有会话）
+    BadCredentials,    ///< HTTP 401：用户名或密码错误
+    ServerError,       ///< 服务器返回其他状态码，或响应内容非法
+    NetworkError,      ///< 传输层失败：地址错误/不可达/超时
+    InvalidParameter,  ///< 参数或前置条件不满足（未发起请求）
 };
 
 /// \brief 用户信息（B1 登录/me 返回值）。C1 引入完整 User 模型
@@ -37,12 +37,13 @@ using UserInfo = User;
 /// \brief Login() 的回调结果。
 struct LoginOutcome
 {
-    LoginStatus status = LoginStatus::NetworkError; ///< 结果分类
-    std::string userId;       ///< 成功时：用户 ID
-    std::string authToken;    ///< 成功时：认证令牌（**严禁写入日志**；仅内存——B2 凭据库只持久化密码，令牌不落盘，见 core/util/CredentialStore）
-    UserInfo user;            ///< 成功时：来自 data.me 的用户信息（服务器未返回时字段为空）
-    int httpStatusCode = 0;   ///< 取得 HTTP 响应时的状态码；未取得响应为 0
-    std::string message;      ///< 可读原因（UTF-8，供 UI 提示；不含密码等敏感内容）
+    LoginStatus status = LoginStatus::NetworkError;  ///< 结果分类
+    std::string userId;                              ///< 成功时：用户 ID
+    std::string
+        authToken;  ///< 成功时：认证令牌（**严禁写入日志**；仅内存——B2 凭据库只持久化密码，令牌不落盘，见 core/util/CredentialStore）
+    UserInfo user;           ///< 成功时：来自 data.me 的用户信息（服务器未返回时字段为空）
+    int httpStatusCode = 0;  ///< 取得 HTTP 响应时的状态码；未取得响应为 0
+    std::string message;     ///< 可读原因（UTF-8，供 UI 提示；不含密码等敏感内容）
 };
 
 /// \brief 登录完成回调。线程约定见 RocketChatClientApi 类注释。
@@ -59,9 +60,9 @@ enum class LogoutStatus
 /// \brief Logout() 的回调结果。
 struct LogoutOutcome
 {
-    LogoutStatus status = LogoutStatus::Failed; ///< 结果分类
-    int httpStatusCode = 0;   ///< 取得 HTTP 响应时的状态码；未取得响应为 0
-    std::string message;      ///< 可读原因（UTF-8）
+    LogoutStatus status = LogoutStatus::Failed;  ///< 结果分类
+    int httpStatusCode = 0;                      ///< 取得 HTTP 响应时的状态码；未取得响应为 0
+    std::string message;                         ///< 可读原因（UTF-8）
 };
 
 /// \brief 注销完成回调。线程约定见 RocketChatClientApi 类注释。
@@ -70,21 +71,21 @@ using LogoutCallback = std::function<void(const LogoutOutcome&)>;
 /// \brief GetMe() 的结果分类。
 enum class MeStatus
 {
-    Success,      ///< 取得当前用户信息（凭据有效）
-    Unauthorized, ///< HTTP 401 且自动重登亦失败：会话已失效（sessionInvalid=true）
-    ServerError,  ///< 服务器返回其他状态码，或响应内容非法
-    NetworkError, ///< 传输层失败
-    NotLoggedIn,  ///< 未登录即调用（未发起网络请求）
+    Success,       ///< 取得当前用户信息（凭据有效）
+    Unauthorized,  ///< HTTP 401 且自动重登亦失败：会话已失效（sessionInvalid=true）
+    ServerError,   ///< 服务器返回其他状态码，或响应内容非法
+    NetworkError,  ///< 传输层失败
+    NotLoggedIn,   ///< 未登录即调用（未发起网络请求）
 };
 
 /// \brief GetMe() 的回调结果。
 struct MeOutcome
 {
-    MeStatus status = MeStatus::NetworkError; ///< 结果分类
-    bool sessionInvalid = false;  ///< true 表示会话已失效/被拒绝，B3 应据此回登录框
-    UserInfo user;                 ///< Success 时：当前用户信息
-    int httpStatusCode = 0;        ///< 取得 HTTP 响应时的状态码；未取得响应为 0
-    std::string message;           ///< 可读原因（UTF-8）
+    MeStatus status = MeStatus::NetworkError;  ///< 结果分类
+    bool sessionInvalid = false;               ///< true 表示会话已失效/被拒绝，B3 应据此回登录框
+    UserInfo user;                             ///< Success 时：当前用户信息
+    int httpStatusCode = 0;                    ///< 取得 HTTP 响应时的状态码；未取得响应为 0
+    std::string message;                       ///< 可读原因（UTF-8）
 };
 
 /// \brief GetMe() 完成回调。线程约定见 RocketChatClientApi 类注释。
@@ -93,12 +94,12 @@ using MeCallback = std::function<void(const MeOutcome&)>;
 /// \brief GetChannelList() 的结果（C1：channels.list/im.list/groups.list 合并）。
 struct ChannelListOutcome
 {
-    bool success = false;         ///< 至少一个列表端点成功且会话有效（部分失败见 message）
-    bool sessionInvalid = false;  ///< true 表示会话不可用（未登录，或 401 且自动重登失败）
-    std::vector<Channel> channels; ///< 合并后的频道列表，按 DisplayName 排序（升序）
-    int httpStatusCode = 0;       ///< 最后一个完成请求的 HTTP 状态码；未取得响应为 0
-    std::string message;          ///< 可读原因（UTF-8；部分失败时列出失败的端点）
-    bool completeSubscriptions = false; // 仅由 subscriptions.get 完整快照置位
+    bool success = false;                ///< 至少一个列表端点成功且会话有效（部分失败见 message）
+    bool sessionInvalid = false;         ///< true 表示会话不可用（未登录，或 401 且自动重登失败）
+    std::vector<Channel> channels;       ///< 合并后的频道列表，按 DisplayName 排序（升序）
+    int httpStatusCode = 0;              ///< 最后一个完成请求的 HTTP 状态码；未取得响应为 0
+    std::string message;                 ///< 可读原因（UTF-8；部分失败时列出失败的端点）
+    bool completeSubscriptions = false;  // 仅由 subscriptions.get 完整快照置位
 };
 
 /// \brief GetChannelList() 完成回调。线程约定见 RocketChatClientApi 类注释。
@@ -109,11 +110,11 @@ struct ChannelHistoryOutcome
 {
     long long serverTimeMs = 0;
     std::vector<std::string> deleted;
-    bool success = false;         ///< 最终响应为 2xx 且响应体含消息数组（已经过 401 自动重登）
-    bool sessionInvalid = false;  ///< true 表示会话不可用（未登录，或 401 且自动重登失败）
-    std::vector<Message> messages; ///< 消息列表（服务器返回顺序：最新在前）
-    int httpStatusCode = 0;       ///< 取得 HTTP 响应时的状态码；未取得响应为 0
-    std::string message;          ///< 可读原因（UTF-8）
+    bool success = false;           ///< 最终响应为 2xx 且响应体含消息数组（已经过 401 自动重登）
+    bool sessionInvalid = false;    ///< true 表示会话不可用（未登录，或 401 且自动重登失败）
+    std::vector<Message> messages;  ///< 消息列表（服务器返回顺序：最新在前）
+    int httpStatusCode = 0;         ///< 取得 HTTP 响应时的状态码；未取得响应为 0
+    std::string message;            ///< 可读原因（UTF-8）
 };
 
 /// \brief GetChannelHistory() 完成回调。线程约定见 RocketChatClientApi 类注释。
@@ -180,11 +181,11 @@ public:
     /// \brief 当前会话快照（GetSession 返回）。
     struct SessionInfo
     {
-        bool loggedIn = false;        ///< 是否处于已登录状态
-        std::string serverUrl;        ///< 规范化后的服务器地址（未设置为空）
-        std::string userId;           ///< 当前用户 ID（未登录为空）
-        std::string authToken;        ///< 当前认证令牌（**严禁写入日志**；仅内存——B2 凭据库只持久化密码，令牌不落盘）
-        std::string username;         ///< 登录用户名（未登录为空）
+        bool loggedIn = false;  ///< 是否处于已登录状态
+        std::string serverUrl;  ///< 规范化后的服务器地址（未设置为空）
+        std::string userId;     ///< 当前用户 ID（未登录为空）
+        std::string authToken;  ///< 当前认证令牌（**严禁写入日志**；仅内存——B2 凭据库只持久化密码，令牌不落盘）
+        std::string username;   ///< 登录用户名（未登录为空）
     };
 
     /// \brief 构造。
@@ -249,8 +250,11 @@ public:
     ///        拼接在 "/api/v1" 之后
     /// \param body 请求体（UTF-8，POST/PUT 等使用；GET 传空串）
     /// \param callback 完成回调（不可为空；线程约定见类注释）
-    void AuthedRequest(const std::string& method, const std::string& apiPath,
-                       const std::string& body, AuthedRequestCallback callback);
+    void AuthedRequest(
+        const std::string& method,
+        const std::string& apiPath,
+        const std::string& body,
+        AuthedRequestCallback callback);
 
     /// 兼容 M2 调用入口。默认返回 4.8 当前用户的会话，公开目录用 GetPublicChannels。
     void GetChannelList(ChannelListCallback callback);
@@ -266,14 +270,22 @@ public:
     /// \param latestEpochSec 最新时间界（epoch 秒；<=0 表示取最新消息）
     /// \param count 期望条数（<=0 → 50；>1000 → 1000）
     /// \param callback 完成回调（不可为空；线程约定见类注释）
-    void GetChannelHistory(const Channel& channel, long long latestEpochSec, int count,
-                           ChannelHistoryCallback callback);
+    void GetChannelHistory(
+        const Channel& channel,
+        long long latestEpochSec,
+        int count,
+        ChannelHistoryCallback callback);
 
     /// Rocket.Chat 4.8 的成员列表取自订阅，按 rid 合并 rooms.get。
     void GetInbox(ChannelListCallback callback);
     void GetPublicChannels(ChannelListCallback callback);
-    void History(const Channel& room, long long latestMs, long long oldestMs, int offset,
-                 int count, ChannelHistoryCallback callback);
+    void History(
+        const Channel& room,
+        long long latestMs,
+        long long oldestMs,
+        int offset,
+        int count,
+        ChannelHistoryCallback callback);
     void Sync(const std::string& room, long long sinceMs, ChannelHistoryCallback callback);
     void Search(const std::string& room, const std::string& term, int offset, ChannelHistoryCallback callback);
 
@@ -286,14 +298,15 @@ public:
         Channel room;
         User user;
     };
+
     using ActionCallback = std::function<void(const Action&)>;
-    void SendText(const std::string& room, const std::string& text, const std::string& parent,
-                  ActionCallback done);
+    void SendText(const std::string& room, const std::string& text, const std::string& parent, ActionCallback done);
     void Edit(const std::string& room, const std::string& id, const std::string& text, ActionCallback done);
     void Remove(const std::string& room, const std::string& id, ActionCallback done);
     void Read(const std::string& room, ActionCallback done);
     void Direct(const std::string& username, ActionCallback done);
     void Profile(const std::string& id, const std::string& name, ActionCallback done);
+
     /// 群资料不进入会话缓存。-1 表示服务器没有提供人数。
     struct GroupResult
     {
@@ -303,26 +316,29 @@ public:
         long long memberCount = -1;
         bool readOnly = false, archived = false;
     };
+
     using GroupCallback = std::function<void(const GroupResult&)>;
     /// 创建私有分组、公开频道或多人私聊。成员使用登录名。
-    void CreateGroup(char type, const std::string& name, const std::vector<std::string>& members,
-                     GroupCallback done);
+    void CreateGroup(char type, const std::string& name, const std::vector<std::string>& members, GroupCallback done);
     /// 查询指定私有分组或公开频道的信息，拒绝与请求房间不符的响应。
     void GetGroupInfo(const Channel& room, GroupCallback done);
     /// 使用服务器用户 ID 邀请成员进入指定分组或频道。
     void InviteMember(const Channel& room, const std::string& userId, ActionCallback done);
     /// 从指定分组或频道移除成员，不允许移除当前账号。
     void RemoveMember(const Channel& room, const std::string& userId, ActionCallback done);
+
     struct FilePage
     {
         bool success = false, sessionInvalid = false, more = false;
         int nextOffset = 0;
         std::vector<Message> files;
     };
+
     /// 读取当前会话上传列表。条目使用独立 ID，不能用于消息操作。
     void Files(const Channel& room, int offset, std::function<void(FilePage)> done);
     /// 将 4.8 上传记录转换为仅供显示与下载的条目。
     static Message FileEntry(const nlohmann::json& file, const std::string& room);
+
     struct MemberPage
     {
         bool success = false, sessionInvalid = false;
@@ -332,9 +348,9 @@ public:
         long long total = -1;
         std::string error;
     };
+
     /// 按房间类型查询成员，支持按显示名或登录名过滤及分页。
-    void Members(const Channel& room, const std::string& filter, int offset,
-                 std::function<void(MemberPage)> done);
+    void Members(const Channel& room, const std::string& filter, int offset, std::function<void(MemberPage)> done);
     /// 更新当前用户的在线状态及签名，空签名表示删除。
     void SetStatus(const std::string& status, const std::string& signature, ActionCallback done);
     static std::string Escape(const std::string& value);
@@ -352,36 +368,49 @@ private:
     /// \param serverUrl 目标服务器地址（Login 用调用时刻快照；重登用当前值）
     /// \param isRelogin 是否为 401 自动重登（仅影响日志）
     /// \param done 完成回调（不可为空）
-    void PerformLogin(const std::string& serverUrl, const std::string& username,
-                      const std::string& password, bool isRelogin,
-                      const std::function<void(const LoginOutcome&)>& done);
+    void PerformLogin(
+        const std::string& serverUrl,
+        const std::string& username,
+        const std::string& password,
+        bool isRelogin,
+        const std::function<void(const LoginOutcome&)>& done);
 
     /// \brief 解析登录响应；成功时保存会话。不持有锁时调用。
-    LoginOutcome ProcessLoginResponse(const HttpResponse& response, const std::string& username,
-                                      const std::string& password, bool isRelogin);
+    LoginOutcome ProcessLoginResponse(
+        const HttpResponse& response,
+        const std::string& username,
+        const std::string& password,
+        bool isRelogin);
 
     /// \brief 带认证请求的统一入口：快照会话后发起一次 SendAuthedOnce。
     ///        未登录/未设置地址时以合成 401 响应 + sessionInvalid=true 回调。
     /// \param onResult 最终结果回调：(响应, 会话是否失效, 可读原因)。不持有锁时调用。
-    void SendAuthed(const std::string& method, const std::string& apiPath, const std::string& body,
-                    const std::function<void(const HttpResponse&, bool, const std::string&)>& onResult);
+    void SendAuthed(
+        const std::string& method,
+        const std::string& apiPath,
+        const std::string& body,
+        const std::function<void(const HttpResponse&, bool, const std::string&)>& onResult);
 
     /// \brief 发起一次带认证请求；allowRelogin 为 true 且收到 401 时自动重登一次
     ///        并重试（重试时 allowRelogin=false）。不持有锁时调用。
-    void SendAuthedOnce(const std::string& method, const std::string& serverUrl,
-                        const std::string& apiPath, const std::string& body,
-                        const std::string& userId, const std::string& authToken,
-                        const std::function<void(const HttpResponse&, bool, const std::string&)>& onResult,
-                        bool allowRelogin);
+    void SendAuthedOnce(
+        const std::string& method,
+        const std::string& serverUrl,
+        const std::string& apiPath,
+        const std::string& body,
+        const std::string& userId,
+        const std::string& authToken,
+        const std::function<void(const HttpResponse&, bool, const std::string&)>& onResult,
+        bool allowRelogin);
 
     /// \brief 单个房间列表端点的拉取结果（GetChannelList 内部聚合用）。
     struct RoomListFetchResult
     {
-        bool success = false;         ///< 取得 2xx 且响应体含频道数组
-        bool sessionInvalid = false;  ///< 会话不可用（未登录，或 401 且自动重登失败）
-        std::vector<Channel> channels; ///< 解析出的频道（roomId 为空的条目已跳过）
-        int httpStatusCode = 0;       ///< 取得 HTTP 响应时的状态码；未取得响应为 0
-        std::string message;          ///< 可读原因（UTF-8）
+        bool success = false;           ///< 取得 2xx 且响应体含频道数组
+        bool sessionInvalid = false;    ///< 会话不可用（未登录，或 401 且自动重登失败）
+        std::vector<Channel> channels;  ///< 解析出的频道（roomId 为空的条目已跳过）
+        int httpStatusCode = 0;         ///< 取得 HTTP 响应时的状态码；未取得响应为 0
+        std::string message;            ///< 可读原因（UTF-8）
     };
 
     /// \brief 拉取单个房间列表端点（GET /api/v1{apiPath}，携带认证头；401 自动
@@ -390,20 +419,19 @@ private:
     ///        键名依次探测（亦接受顶层数组），逐条经 Channel::FromJson 解析。
     /// \param apiPath 以 '/' 开头的 API 路径（如 "/channels.list"）
     /// \param onResult 完成回调（不可为空；不持有锁时调用）
-    void FetchRoomList(const std::string& apiPath,
-                       const std::function<void(const RoomListFetchResult&)>& onResult);
+    void FetchRoomList(const std::string& apiPath, const std::function<void(const RoomListFetchResult&)>& onResult);
 
     void GetLegacyLists(ChannelListCallback callback);
     void FetchPublicPage(int offset, std::shared_ptr<ChannelListOutcome> state, ChannelListCallback done);
 
-    CHttpClient* m_httpClient;   ///< HTTP 客户端（不持有所有权，见类注释【生命周期】）
+    CHttpClient* m_httpClient;  ///< HTTP 客户端（不持有所有权，见类注释【生命周期】）
 
     // ---- 会话状态（m_mutex 保护；凭据仅存内存，绝不落日志）----
     mutable std::mutex m_mutex;
-    std::string m_serverUrl;     ///< 规范化后的服务器地址
-    std::string m_userId;        ///< 当前用户 ID
-    std::string m_authToken;     ///< 当前认证令牌
-    std::string m_username;      ///< 登录用户名（401 自动重登用）
-    std::string m_password;      ///< 登录密码（401 自动重登用；仅内存，绝不落日志）
-    bool m_loggedIn = false;     ///< 是否已登录
+    std::string m_serverUrl;  ///< 规范化后的服务器地址
+    std::string m_userId;     ///< 当前用户 ID
+    std::string m_authToken;  ///< 当前认证令牌
+    std::string m_username;   ///< 登录用户名（401 自动重登用）
+    std::string m_password;   ///< 登录密码（401 自动重登用；仅内存，绝不落日志）
+    bool m_loggedIn = false;  ///< 是否已登录
 };

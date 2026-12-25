@@ -23,7 +23,8 @@ struct Box
 
     void Add(Box part, float x, float y)
     {
-        if (part.pieces.empty()) return;
+        if (part.pieces.empty())
+            return;
         above = (std::max)(above, part.above - y);
         below = (std::max)(below, part.below + y);
         width = (std::max)(width, x + part.width);
@@ -52,10 +53,13 @@ class Builder
 
     Box Text(const std::wstring& value, float size)
     {
-        if (value.empty() || !m_ok) return {};
+        if (value.empty() || !m_ok)
+            return {};
         auto& format = m_formats[size];
-        if (!format && FAILED(m_factory->CreateTextFormat(L"Cambria Math", nullptr, DWRITE_FONT_WEIGHT_NORMAL,
-            DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, size, L"zh-CN", &format)))
+        if (!format &&
+            FAILED(m_factory->CreateTextFormat(
+                L"Cambria Math", nullptr, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STYLE_NORMAL,
+                DWRITE_FONT_STRETCH_NORMAL, size, L"zh-CN", &format)))
         {
             m_ok = false;
             return {};
@@ -64,9 +68,9 @@ class Builder
         DWRITE_TEXT_METRICS metrics{};
         DWRITE_LINE_METRICS line{};
         UINT32 count{};
-        if (FAILED(m_factory->CreateTextLayout(value.data(), static_cast<UINT32>(value.size()),
-            format.Get(), 65536.f, 65536.f, &run)) || FAILED(run->GetMetrics(&metrics)) ||
-            FAILED(run->GetLineMetrics(&line, 1, &count)) || count != 1)
+        if (FAILED(m_factory->CreateTextLayout(
+                value.data(), static_cast<UINT32>(value.size()), format.Get(), 65536.f, 65536.f, &run)) ||
+            FAILED(run->GetMetrics(&metrics)) || FAILED(run->GetLineMetrics(&line, 1, &count)) || count != 1)
         {
             m_ok = false;
             return {};
@@ -81,16 +85,19 @@ class Builder
 
 public:
     explicit Builder(IDWriteFactory* factory) : m_factory(factory) {}
+
     bool Ready() const { return m_ok; }
 
     Box Build(const Latex::Node& node, float em)
     {
-        if (node.kind == Kind::Text) return Text(node.text, em);
+        if (node.kind == Kind::Text)
+            return Text(node.text, em);
         Box result;
         const auto& children = node.children;
         if (node.kind == Kind::Row)
         {
-            for (const auto& child : children) result.Add(Build(child, em), result.width, 0);
+            for (const auto& child : children)
+                result.Add(Build(child, em), result.width, 0);
         }
         else if (node.kind == Kind::Scripts)
         {
@@ -139,17 +146,20 @@ public:
     }
 };
 
-class Formula final : public Microsoft::WRL::RuntimeClass<
-    Microsoft::WRL::RuntimeClassFlags<Microsoft::WRL::ClassicCom>, IDWriteInlineObject>
+class Formula final
+    : public Microsoft::WRL::
+          RuntimeClass<Microsoft::WRL::RuntimeClassFlags<Microsoft::WRL::ClassicCom>, IDWriteInlineObject>
 {
 public:
     Box box;
 
-    HRESULT STDMETHODCALLTYPE Draw(void* context, IDWriteTextRenderer* renderer, FLOAT x, FLOAT y,
-        BOOL, BOOL rtl, IUnknown* effect) override
+    HRESULT STDMETHODCALLTYPE
+    Draw(void* context, IDWriteTextRenderer* renderer, FLOAT x, FLOAT y, BOOL, BOOL rtl, IUnknown* effect) override
     {
-        if (!renderer) return E_POINTER;
-        if (rtl) x -= box.width + 4.f;
+        if (!renderer)
+            return E_POINTER;
+        if (rtl)
+            x -= box.width + 4.f;
         x += 2.f;
         y += box.above + 2.f;
         for (const auto& piece : box.pieces)
@@ -159,11 +169,19 @@ public:
                 hr = piece.text->Draw(context, renderer, x + piece.x, y + piece.y);
             else
             {
-                DWRITE_UNDERLINE rule{piece.ruleWidth, 1.f, 0.f, 1.f, DWRITE_READING_DIRECTION_LEFT_TO_RIGHT,
-                                     DWRITE_FLOW_DIRECTION_TOP_TO_BOTTOM, L"zh-CN", DWRITE_MEASURING_MODE_NATURAL};
+                DWRITE_UNDERLINE rule{
+                    piece.ruleWidth,
+                    1.f,
+                    0.f,
+                    1.f,
+                    DWRITE_READING_DIRECTION_LEFT_TO_RIGHT,
+                    DWRITE_FLOW_DIRECTION_TOP_TO_BOTTOM,
+                    L"zh-CN",
+                    DWRITE_MEASURING_MODE_NATURAL};
                 hr = renderer->DrawUnderline(context, x + piece.x, y + piece.y, &rule, effect);
             }
-            if (FAILED(hr)) return hr;
+            if (FAILED(hr))
+                return hr;
         }
         return S_OK;
     }
@@ -173,11 +191,13 @@ public:
         *metrics = {box.width + 4.f, box.above + box.below + 4.f, box.above + 2.f, FALSE};
         return S_OK;
     }
+
     HRESULT STDMETHODCALLTYPE GetOverhangMetrics(DWRITE_OVERHANG_METRICS* metrics) override
     {
         *metrics = {};
         return S_OK;
     }
+
     HRESULT STDMETHODCALLTYPE GetBreakConditions(DWRITE_BREAK_CONDITION* before, DWRITE_BREAK_CONDITION* after) override
     {
         *before = *after = DWRITE_BREAK_CONDITION_CAN_BREAK;
@@ -186,13 +206,19 @@ public:
 };
 }
 
-void MathLayout::Attach(IDWriteFactory* factory, IDWriteTextLayout* layout, const Latex::Span& span,
-                        float fontSize, float available)
+void MathLayout::Attach(
+    IDWriteFactory* factory,
+    IDWriteTextLayout* layout,
+    const Latex::Span& span,
+    float fontSize,
+    float available)
 {
     auto object = Microsoft::WRL::Make<Formula>();
-    if (!object) return;
+    if (!object)
+        return;
     Builder builder(factory);
     object->box = builder.Build(span.root, fontSize * (span.block ? 1.3f : 1.08f));
-    if (!builder.Ready() || object->box.width <= 0 || object->box.width + 4.f > available) return;
+    if (!builder.Ready() || object->box.width <= 0 || object->box.width + 4.f > available)
+        return;
     layout->SetInlineObject(object.Get(), {static_cast<UINT32>(span.start), static_cast<UINT32>(span.length)});
 }

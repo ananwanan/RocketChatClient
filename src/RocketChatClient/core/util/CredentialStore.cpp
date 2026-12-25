@@ -38,15 +38,13 @@ std::wstring Utf8ToWide(const std::string& text)
     {
         return std::wstring();
     }
-    const int len = ::MultiByteToWideChar(CP_UTF8, 0, text.c_str(),
-                                          static_cast<int>(text.size()), nullptr, 0);
+    const int len = ::MultiByteToWideChar(CP_UTF8, 0, text.c_str(), static_cast<int>(text.size()), nullptr, 0);
     if (len <= 0)
     {
         return std::wstring();
     }
     std::wstring wide(static_cast<size_t>(len), L'\0');
-    ::MultiByteToWideChar(CP_UTF8, 0, text.c_str(),
-                          static_cast<int>(text.size()), &wide[0], len);
+    ::MultiByteToWideChar(CP_UTF8, 0, text.c_str(), static_cast<int>(text.size()), &wide[0], len);
     return wide;
 }
 
@@ -57,15 +55,14 @@ std::string WideToUtf8(const std::wstring& text)
     {
         return std::string();
     }
-    const int len = ::WideCharToMultiByte(CP_UTF8, 0, text.c_str(),
-                                          static_cast<int>(text.size()), nullptr, 0, nullptr, nullptr);
+    const int len =
+        ::WideCharToMultiByte(CP_UTF8, 0, text.c_str(), static_cast<int>(text.size()), nullptr, 0, nullptr, nullptr);
     if (len <= 0)
     {
         return std::string();
     }
     std::string utf8(static_cast<size_t>(len), '\0');
-    ::WideCharToMultiByte(CP_UTF8, 0, text.c_str(),
-                          static_cast<int>(text.size()), &utf8[0], len, nullptr, nullptr);
+    ::WideCharToMultiByte(CP_UTF8, 0, text.c_str(), static_cast<int>(text.size()), &utf8[0], len, nullptr, nullptr);
     return utf8;
 }
 
@@ -84,10 +81,13 @@ void TrimTrailingWhitespace(std::string& text)
     }
 }
 
-} // namespace
+}  // namespace
 
-bool CredentialStore::Write(const std::string& targetName, const std::string& userName,
-                            const std::string& password, std::string* errorMessage)
+bool CredentialStore::Write(
+    const std::string& targetName,
+    const std::string& userName,
+    const std::string& password,
+    std::string* errorMessage)
 {
     if (targetName.empty())
     {
@@ -104,14 +104,15 @@ bool CredentialStore::Write(const std::string& targetName, const std::string& us
     // 2561 字节起 CredWriteW 报 ERROR_BAD_DATA/1783），入口拦截给出明确提示
     if (password.size() > MAX_BLOB_BYTES)
     {
-        const std::string message = "密码过长（" + std::to_string(password.size()) + " 字节，上限 " +
-                                    std::to_string(MAX_BLOB_BYTES) + " 字节），无法存入 Credential Manager";
+        const std::string message =
+            "密码过长（" + std::to_string(password.size()) + " 字节，上限 " + std::to_string(MAX_BLOB_BYTES) +
+            " 字节），无法存入 Credential Manager";
         if (errorMessage != nullptr)
         {
             *errorMessage = message;
         }
-        CLogger::Instance().Warn("CredentialStore::Write 被拒绝：密码超长（" +
-                                 std::to_string(password.size()) + " 字节）");
+        CLogger::Instance().Warn(
+            "CredentialStore::Write 被拒绝：密码超长（" + std::to_string(password.size()) + " 字节）");
         return false;
     }
 
@@ -148,8 +149,9 @@ bool CredentialStore::Write(const std::string& targetName, const std::string& us
         {
             errorMessage->clear();
         }
-        CLogger::Instance().Info("凭据已写入 Credential Manager（target=" + targetName +
-                                 (userName.empty() ? std::string("）") : "，user=" + userName + "）"));
+        CLogger::Instance().Info(
+            "凭据已写入 Credential Manager（target=" + targetName +
+            (userName.empty() ? std::string("）") : "，user=" + userName + "）"));
         return true;
     }
 
@@ -163,8 +165,11 @@ bool CredentialStore::Write(const std::string& targetName, const std::string& us
     return false;
 }
 
-CredentialReadResult CredentialStore::Read(const std::string& targetName, std::string* userName,
-                                           std::string* password, std::string* errorMessage)
+CredentialReadResult CredentialStore::Read(
+    const std::string& targetName,
+    std::string* userName,
+    std::string* password,
+    std::string* errorMessage)
 {
     if (targetName.empty())
     {
@@ -198,8 +203,8 @@ CredentialReadResult CredentialStore::Read(const std::string& targetName, std::s
             if (credential->CredentialBlob != nullptr && credential->CredentialBlobSize > 0)
             {
                 // blob 为写入时的 UTF-8 原始字节（LPBYTE → const char* 需 reinterpret_cast）
-                password->assign(reinterpret_cast<const char*>(credential->CredentialBlob),
-                                 credential->CredentialBlobSize);
+                password->assign(
+                    reinterpret_cast<const char*>(credential->CredentialBlob), credential->CredentialBlobSize);
             }
             else
             {
@@ -215,7 +220,7 @@ CredentialReadResult CredentialStore::Read(const std::string& targetName, std::s
     }
 
     const int error = static_cast<int>(::GetLastError());
-    ::CredFree(credential);    // 失败时为 nullptr，调用安全（防御性保留）
+    ::CredFree(credential);  // 失败时为 nullptr，调用安全（防御性保留）
 
     if (error == ERROR_NOT_FOUND)
     {
@@ -307,15 +312,14 @@ std::string CredentialStore::DescribeError(int errorCode)
     }
 
     wchar_t buffer[512] = {};
-    const DWORD length = ::FormatMessageW(FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS,
-                                          nullptr, static_cast<DWORD>(errorCode),
-                                          MAKELANGID(LANG_NEUTRAL, SUBLANG_DEFAULT),
-                                          buffer, static_cast<DWORD>(_countof(buffer) - 1), nullptr);
+    const DWORD length = ::FormatMessageW(
+        FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS, nullptr, static_cast<DWORD>(errorCode),
+        MAKELANGID(LANG_NEUTRAL, SUBLANG_DEFAULT), buffer, static_cast<DWORD>(_countof(buffer) - 1), nullptr);
     std::string description;
     if (length > 0)
     {
         description = WideToUtf8(std::wstring(buffer, length));
-        TrimTrailingWhitespace(description);    // 系统文案尾部常带 CRLF
+        TrimTrailingWhitespace(description);  // 系统文案尾部常带 CRLF
     }
     if (description.empty())
     {

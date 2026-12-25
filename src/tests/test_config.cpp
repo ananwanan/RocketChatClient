@@ -26,15 +26,14 @@ std::string WideToUtf8(const std::wstring& text)
     {
         return std::string();
     }
-    const int len = ::WideCharToMultiByte(CP_UTF8, 0, text.c_str(),
-                                          static_cast<int>(text.size()), nullptr, 0, nullptr, nullptr);
+    const int len =
+        ::WideCharToMultiByte(CP_UTF8, 0, text.c_str(), static_cast<int>(text.size()), nullptr, 0, nullptr, nullptr);
     if (len <= 0)
     {
         return std::string();
     }
     std::string utf8(static_cast<size_t>(len), '\0');
-    ::WideCharToMultiByte(CP_UTF8, 0, text.c_str(),
-                          static_cast<int>(text.size()), &utf8[0], len, nullptr, nullptr);
+    ::WideCharToMultiByte(CP_UTF8, 0, text.c_str(), static_cast<int>(text.size()), &utf8[0], len, nullptr, nullptr);
     return utf8;
 }
 
@@ -78,7 +77,7 @@ void RemoveTree(const std::wstring& path)
 /// \brief 以 UTF-8 读回文件内容
 std::string ReadFileUtf8(const std::wstring& path)
 {
-    std::ifstream file(path.c_str());    // MSVC 支持宽字符路径
+    std::ifstream file(path.c_str());  // MSVC 支持宽字符路径
     std::ostringstream ss;
     ss << file.rdbuf();
     return ss.str();
@@ -322,8 +321,8 @@ void TestUtf8BomTolerated()
 
     CConfig& config = CConfig::Instance();
     TEST_ASSERT(config.Initialize(WideToUtf8(dir)) == ConfigLoadResult::Missing);
-    WriteFileUtf8(config.GetConfigFilePath(),
-                  std::string("\xEF\xBB\xBF") + R"({"serverUrl": "https://bom.example.com"})");
+    WriteFileUtf8(
+        config.GetConfigFilePath(), std::string("\xEF\xBB\xBF") + R"({"serverUrl": "https://bom.example.com"})");
 
     TEST_ASSERT(config.Initialize(WideToUtf8(dir)) == ConfigLoadResult::Loaded);
     TEST_ASSERT(config.GetSettings().serverUrl == "https://bom.example.com");
@@ -342,16 +341,16 @@ void TestServerHistoryRules()
 
     config.AddServerToHistory("https://a.example.com");
     config.AddServerToHistory("https://b.example.com");
-    config.AddServerToHistory("https://a.example.com");    // 重复 → 移到最前且不重复
+    config.AddServerToHistory("https://a.example.com");  // 重复 → 移到最前且不重复
     CConfig::Settings s = config.GetSettings();
     TEST_ASSERT_EQ(static_cast<int>(s.serverHistory.size()), 2);
     TEST_ASSERT(s.serverHistory[0] == "https://a.example.com");
     TEST_ASSERT(s.serverHistory[1] == "https://b.example.com");
 
-    config.AddServerToHistory("   ");                       // 纯空白 → 忽略
+    config.AddServerToHistory("   ");  // 纯空白 → 忽略
     TEST_ASSERT_EQ(static_cast<int>(config.GetSettings().serverHistory.size()), 2);
 
-    config.AddServerToHistory("  https://c.example.com  "); // 去空白后入列
+    config.AddServerToHistory("  https://c.example.com  ");  // 去空白后入列
     TEST_ASSERT(config.GetSettings().serverHistory[0] == "https://c.example.com");
 
     for (int i = 0; i < CConfig::MAX_SERVER_HISTORY + 2; ++i)
@@ -360,8 +359,7 @@ void TestServerHistoryRules()
     }
     s = config.GetSettings();
     TEST_ASSERT_EQ(static_cast<int>(s.serverHistory.size()), CConfig::MAX_SERVER_HISTORY);
-    TEST_ASSERT(s.serverHistory[0] ==
-                "https://s" + std::to_string(CConfig::MAX_SERVER_HISTORY + 1) + ".example.com");
+    TEST_ASSERT(s.serverHistory[0] == "https://s" + std::to_string(CConfig::MAX_SERVER_HISTORY + 1) + ".example.com");
 
     RemoveTree(dir);
 }
@@ -377,10 +375,10 @@ void TestSetSettingsClampsAndTrims()
 
     CConfig::Settings s;
     s.serverUrl = "  https://trim.example.com  ";
-    s.messagePollIntervalSec = 0;                      // 低于下限 → 夹取
-    s.unreadPollIntervalSec = 999999;                  // 高于上限 → 夹取
-    s.language = "   ";                                // 去空白后为空 → zh-CN
-    s.serverHistory.assign(20, "https://x.example.com"); // 超限 → 截断
+    s.messagePollIntervalSec = 0;                         // 低于下限 → 夹取
+    s.unreadPollIntervalSec = 999999;                     // 高于上限 → 夹取
+    s.language = "   ";                                   // 去空白后为空 → zh-CN
+    s.serverHistory.assign(20, "https://x.example.com");  // 超限 → 截断
     config.SetSettings(s);
 
     const CConfig::Settings back = config.GetSettings();
@@ -390,7 +388,7 @@ void TestSetSettingsClampsAndTrims()
     TEST_ASSERT(back.language == "zh-CN");
     TEST_ASSERT_EQ(static_cast<int>(back.serverHistory.size()), CConfig::MAX_SERVER_HISTORY);
 
-    s.messagePollIntervalSec = -5;                     // 负值同样夹取
+    s.messagePollIntervalSec = -5;  // 负值同样夹取
     config.SetSettings(s);
     TEST_ASSERT_EQ(config.GetSettings().messagePollIntervalSec, CConfig::MIN_POLL_INTERVAL_SEC);
 
@@ -418,7 +416,7 @@ void TestSaveTwiceOverwrites()
     chat.dark = chat.directOnly = true;
     chat.background = "D:/聊天背景.jpg";
     config.SetSettings(s);
-    TEST_ASSERT(config.Save());    // 覆盖已存在文件
+    TEST_ASSERT(config.Save());  // 覆盖已存在文件
 
     TEST_ASSERT(config.Load() == ConfigLoadResult::Loaded);
     TEST_ASSERT(config.GetSettings().serverUrl == "https://second.example.com");
@@ -427,10 +425,10 @@ void TestSaveTwiceOverwrites()
     TEST_ASSERT(saved.background == chat.background && saved.mutedRooms.count("quiet"));
 
     RemoveTree(dir);
-    RemoveTree(GetTestBaseDir());    // 清理全部测试目录
+    RemoveTree(GetTestBaseDir());  // 清理全部测试目录
 }
 
-} // namespace
+}  // namespace
 
 int RunConfigTests()
 {

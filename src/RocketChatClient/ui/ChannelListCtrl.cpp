@@ -32,11 +32,10 @@ const wchar_t* HeaderTitleFor(char type)
 const COLORREF kBadgeBack = RGB(216, 57, 80);
 const COLORREF kBadgeText = RGB(255, 255, 255);
 
-
 /// \brief 未读角标区域预留宽度（名称区右边界让位；角标实际宽度 <= 此值）。
 const int kBadgeReserveWidth = 56;
 
-} // namespace
+}  // namespace
 
 CChannelListCtrl::CChannelListCtrl() = default;
 
@@ -60,8 +59,13 @@ void CChannelListCtrl::PreSubclassWindow()
     InsertColumn(0, L"会话", LVCFMT_LEFT, 220);
 }
 
-int CChannelListCtrl::SetChannels(std::vector<Channel> channels, const std::string& collapsed,
-                                  const std::string& selected, bool reveal, bool resetTop, bool selectFirst)
+int CChannelListCtrl::SetChannels(
+    std::vector<Channel> channels,
+    const std::string& collapsed,
+    const std::string& selected,
+    bool reveal,
+    bool resetTop,
+    bool selectFirst)
 {
     // 未读、在线状态会频繁刷新。不能 DeleteAllItems 或反复设置焦点，否则原生控件会滚回顶部。
     const int top = GetTopIndex();
@@ -78,23 +82,29 @@ int CChannelListCtrl::SetChannels(std::vector<Channel> channels, const std::stri
         for (int i = 0; i < static_cast<int>(channels.size()); ++i)
         {
             const auto& c = channels[i];
-            if (c.type != type) continue;
+            if (c.type != type)
+                continue;
             if (!count++)
             {
                 if (header == type || (folded && !anchor.roomId.empty() && anchor.type == type))
                     restore = static_cast<int>(start);
                 rows.push_back({true, type, folded, HeaderTitleFor(type), -1});
             }
-            if (c.unreadCount > 0) ++unread;
-            if (folded) continue;
-            if (c.roomId == selected) active = static_cast<int>(rows.size());
-            if (c.roomId == anchor.roomId) restore = static_cast<int>(rows.size());
+            if (c.unreadCount > 0)
+                ++unread;
+            if (folded)
+                continue;
+            if (c.roomId == selected)
+                active = static_cast<int>(rows.size());
+            if (c.roomId == anchor.roomId)
+                restore = static_cast<int>(rows.size());
             rows.push_back({false, type, false, FormatName(c), i});
         }
         if (count)
         {
             rows[start].title += L"   " + std::to_wstring(count);
-            if (folded && unread) rows[start].title += L"  ·  " + std::to_wstring(unread) + L" 个会话未读";
+            if (folded && unread)
+                rows[start].title += L"  ·  " + std::to_wstring(unread) + L" 个会话未读";
         }
     }
 
@@ -103,26 +113,33 @@ int CChannelListCtrl::SetChannels(std::vector<Channel> channels, const std::stri
     m_rows = std::move(rows);
     m_channels = std::move(channels);
     const int n = static_cast<int>(m_rows.size());
-    for (int i = GetItemCount() - 1; i >= n; --i) DeleteItem(i);
+    for (int i = GetItemCount() - 1; i >= n; --i)
+        DeleteItem(i);
     for (int i = 0; i < n; ++i)
     {
         const auto& text = m_rows[i].title;
-        if (i >= GetItemCount()) InsertItem(i, text.c_str());
+        if (i >= GetItemCount())
+            InsertItem(i, text.c_str());
         else if (i >= static_cast<int>(old.size()) || old[i].title != text)
             SetItemText(i, 0, text.c_str());
     }
     const int previous = GetNextItem(-1, LVNI_SELECTED);
-    if (selectFirst && active < 0 && selected.empty()) active = FirstChannelRow();
+    if (selectFirst && active < 0 && selected.empty())
+        active = FirstChannelRow();
     if (previous != active || reveal)
     {
-        if (previous >= 0) SetItemState(previous, 0, LVIS_SELECTED | LVIS_FOCUSED);
-        if (active >= 0) SetItemState(active, LVIS_SELECTED | LVIS_FOCUSED, LVIS_SELECTED | LVIS_FOCUSED);
+        if (previous >= 0)
+            SetItemState(previous, 0, LVIS_SELECTED | LVIS_FOCUSED);
+        if (active >= 0)
+            SetItemState(active, LVIS_SELECTED | LVIS_FOCUSED, LVIS_SELECTED | LVIS_FOCUSED);
     }
     SetRedraw(TRUE);
     CRect client;
     GetClientRect(client);
-    if (GetColumnWidth(0) != client.Width() - 1) SetColumnWidth(0, (std::max)(1, client.Width() - 1));
-    if (reveal && active >= 0) EnsureVisible(active, FALSE);
+    if (GetColumnWidth(0) != client.Width() - 1)
+        SetColumnWidth(0, (std::max)(1, client.Width() - 1));
+    if (reveal && active >= 0)
+        EnsureVisible(active, FALSE);
     else if (n)
     {
         const int target = resetTop ? 0 : (restore >= 0 ? restore : std::clamp(top, 0, n - 1));
@@ -143,9 +160,11 @@ void CChannelListCtrl::SetPresence(const std::string& id, const std::string& val
 {
     for (int i = 0; i < static_cast<int>(m_rows.size()); ++i)
     {
-        if (m_rows[i].isHeader) continue;
+        if (m_rows[i].isHeader)
+            continue;
         auto& c = m_channels[m_rows[i].channelIndex];
-        if (c.roomId != id) continue;
+        if (c.roomId != id)
+            continue;
         if (c.presence != value)
         {
             c.presence = value;
@@ -183,8 +202,7 @@ bool CChannelListCtrl::GetChannelAtRow(int row, Channel* outChannel) const
         return false;
     }
     const RowInfo& info = m_rows[static_cast<size_t>(row)];
-    if (info.isHeader || info.channelIndex < 0 ||
-        info.channelIndex >= static_cast<int>(m_channels.size()))
+    if (info.isHeader || info.channelIndex < 0 || info.channelIndex >= static_cast<int>(m_channels.size()))
     {
         return false;
     }
@@ -218,13 +236,13 @@ LRESULT CChannelListCtrl::CustomDrawRow(LPNMLVCUSTOMDRAW pCustomDraw)
         return CDRF_NOTIFYITEMDRAW;
 
     case CDDS_ITEMPREPAINT:
-        {
-            const int row = static_cast<int>(pCustomDraw->nmcd.dwItemSpec);
-            const bool selected = (GetItemState(row, LVIS_SELECTED) != 0);
-            EnsureDrawResources();
-            DrawRow(pCustomDraw->nmcd.hdc, row, pCustomDraw->nmcd.rc, selected);
-            return CDRF_SKIPDEFAULT;    // 背景/文本/角标全部自绘，跳过默认绘制
-        }
+    {
+        const int row = static_cast<int>(pCustomDraw->nmcd.dwItemSpec);
+        const bool selected = (GetItemState(row, LVIS_SELECTED) != 0);
+        EnsureDrawResources();
+        DrawRow(pCustomDraw->nmcd.hdc, row, pCustomDraw->nmcd.rc, selected);
+        return CDRF_SKIPDEFAULT;  // 背景/文本/角标全部自绘，跳过默认绘制
+    }
 
     default:
         return CDRF_DODEFAULT;
@@ -271,11 +289,13 @@ void CChannelListCtrl::DrawRow(HDC hdc, int row, const RECT& rowRect, bool selec
         ::SetTextColor(hdc, Theme::Secondary);
         HGDIOBJ oldFont = ::SelectObject(hdc, m_headerFont.GetSafeHandle());
         CRect textRect(rowRect);
-        Theme::Icon(hdc, CRect(bg.left + 5, bg.top, bg.left + 25, bg.bottom),
-                    info.collapsed ? L'\uf054' : L'\uf078', Theme::Secondary);
+        Theme::Icon(
+            hdc, CRect(bg.left + 5, bg.top, bg.left + 25, bg.bottom), info.collapsed ? L'\uf054' : L'\uf078',
+            Theme::Secondary);
         textRect.left += 30;
-        DrawText(hdc, info.title.c_str(), -1, &textRect,
-                 DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
+        DrawText(
+            hdc, info.title.c_str(), -1, &textRect,
+            DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
         ::SelectObject(hdc, oldFont);
 
         if (m_headerPen.GetSafeHandle() != nullptr)
@@ -311,9 +331,12 @@ void CChannelListCtrl::DrawRow(HDC hdc, int row, const RECT& rowRect, bool selec
     nameRect.left += padLeft;
     if (channel.type == Channel::TYPE_DIRECT)
     {
-        const COLORREF color = channel.presence == "online" ? RGB(16, 164, 113)
+        const COLORREF color =
+            channel.presence == "online" ? RGB(16, 164, 113)
             : channel.presence == "busy" ? RGB(222, 68, 66)
-            : channel.presence == "away" ? RGB(233, 164, 50) : RGB(158, 169, 182);
+            : channel.presence == "away"
+                ? RGB(233, 164, 50)
+                : RGB(158, 169, 182);
         CBrush dot(color);
         auto brush = ::SelectObject(hdc, dot.GetSafeHandle());
         auto pen = ::SelectObject(hdc, ::GetStockObject(NULL_PEN));
@@ -326,14 +349,13 @@ void CChannelListCtrl::DrawRow(HDC hdc, int row, const RECT& rowRect, bool selec
     nameRect.right -= padRight + (channel.unreadCount > 0 ? kBadgeReserveWidth : 0);
     if (channel.muted)
     {
-        Theme::Icon(hdc, CRect(nameRect.right - 20, bg.top, nameRect.right, bg.bottom),
-                    L'\uf1f6', Theme::Secondary);
+        Theme::Icon(hdc, CRect(nameRect.right - 20, bg.top, nameRect.right, bg.bottom), L'\uf1f6', Theme::Secondary);
         nameRect.right -= 23;
     }
     if (!name.empty())
     {
-        DrawText(hdc, name.c_str(), -1, &nameRect,
-                 DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
+        DrawText(
+            hdc, name.c_str(), -1, &nameRect, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
     }
     if (oldFont != nullptr)
     {
@@ -341,8 +363,8 @@ void CChannelListCtrl::DrawRow(HDC hdc, int row, const RECT& rowRect, bool selec
     }
 
     // ---- 未读角标（红底白字胶囊，锚定行右侧）----
-    if (channel.unreadCount <= 0 || m_badgeFont.GetSafeHandle() == nullptr ||
-        m_badgeBrush.GetSafeHandle() == nullptr || m_badgePen.GetSafeHandle() == nullptr)
+    if (channel.unreadCount <= 0 || m_badgeFont.GetSafeHandle() == nullptr || m_badgeBrush.GetSafeHandle() == nullptr ||
+        m_badgePen.GetSafeHandle() == nullptr)
     {
         return;
     }
@@ -363,7 +385,7 @@ void CChannelListCtrl::DrawRow(HDC hdc, int row, const RECT& rowRect, bool selec
 
     // 数字宽度 → 角标宽度（胶囊形：宽 >= 高）
     oldFont = ::SelectObject(hdc, m_badgeFont.GetSafeHandle());
-    SIZE textSize = { 0, 0 };
+    SIZE textSize = {0, 0};
     ::GetTextExtentPoint32(hdc, countText, static_cast<int>(wcslen(countText)), &textSize);
     ::SelectObject(hdc, oldFont);
     const int badgeWidth = (std::max<int>)(badgeHeight + 6, static_cast<int>(textSize.cx) + 12);
@@ -383,8 +405,7 @@ void CChannelListCtrl::DrawRow(HDC hdc, int row, const RECT& rowRect, bool selec
     ::SetTextColor(hdc, kBadgeText);
     oldFont = ::SelectObject(hdc, m_badgeFont.GetSafeHandle());
     CRect badgeRect(x1, y1, x2, y1 + badgeHeight);
-    DrawText(hdc, countText, -1, &badgeRect,
-             DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+    DrawText(hdc, countText, -1, &badgeRect, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
     ::SelectObject(hdc, oldFont);
 }
 
@@ -404,18 +425,18 @@ void CChannelListCtrl::EnsureDrawResources()
         }
         if (m_headerFont.GetSafeHandle() == nullptr)
         {
-            m_headerFont.CreateFont(-12, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE,
-                                    DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
-                                    DEFAULT_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"");
+            m_headerFont.CreateFont(
+                -12, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
+                DEFAULT_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"");
         }
     }
 
     // 角标数字字体：粗体，约 11px（ em 高度）
     if (m_badgeFont.GetSafeHandle() == nullptr)
     {
-        m_badgeFont.CreateFont(-11, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE,
-                               DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
-                               DEFAULT_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"MiSans");
+        m_badgeFont.CreateFont(
+            -11, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
+            DEFAULT_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"MiSans");
     }
 
     // 角标画刷/描边（同色）与标题行分隔线笔
@@ -432,6 +453,7 @@ void CChannelListCtrl::EnsureDrawResources()
         m_headerPen.CreatePen(PS_SOLID, 1, Theme::Border);
     }
 }
+
 void CChannelListCtrl::RefreshTheme()
 {
     m_headerPen.DeleteObject();

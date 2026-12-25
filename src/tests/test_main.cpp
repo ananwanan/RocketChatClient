@@ -63,10 +63,10 @@ std::string TempLogDir()
     }
     std::string utf8(static_cast<size_t>(len), '\0');
     ::WideCharToMultiByte(CP_UTF8, 0, widePath, -1, &utf8[0], len, nullptr, nullptr);
-    utf8.pop_back();    // 去掉 '\0' 结束符
+    utf8.pop_back();  // 去掉 '\0' 结束符
     while (!utf8.empty() && (utf8.back() == '\\' || utf8.back() == '/'))
     {
-        utf8.pop_back();    // 去掉 GetTempPath 的尾部 '\'
+        utf8.pop_back();  // 去掉 GetTempPath 的尾部 '\'
     }
     return utf8 + "\\RocketChatClientTestLogs";
 }
@@ -84,7 +84,7 @@ void InitTestLogger(const std::string& logDir)
     }
 }
 
-} // namespace
+}  // namespace
 
 int main()
 {
@@ -130,9 +130,10 @@ int main()
 
     const int total = testutil::AssertionCount();
     const int failed = testutil::FailureCount();
-    std::printf("\n汇总：%d 条断言，%d 条失败（json:%d logger:%d config:%d credstore:%d httpclient:%d api:%d pager:%d latex:%d）\n",
-                total, failed, jsonFailures, loggerFailures, configFailures, credstoreFailures,
-                httpFailures, apiFailures, pagerFailures, latexFailures);
+    std::printf(
+        "\n汇总：%d 条断言，%d 条失败（json:%d logger:%d config:%d credstore:%d httpclient:%d api:%d pager:%d latex:%d）\n",
+        total, failed, jsonFailures, loggerFailures, configFailures, credstoreFailures, httpFailures, apiFailures,
+        pagerFailures, latexFailures);
 
     return failed == 0 ? 0 : 1;
 }

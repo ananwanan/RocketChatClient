@@ -41,18 +41,18 @@ inline void Report(bool ok, const char* file, int line, const std::string& expr)
     }
 }
 
-} // namespace testutil
+}  // namespace testutil
 
 /// \brief 基本断言：cond 为真则通过
-#define TEST_ASSERT(cond) \
-    testutil::Report(static_cast<bool>(cond), __FILE__, __LINE__, #cond)
+#define TEST_ASSERT(cond) testutil::Report(static_cast<bool>(cond), __FILE__, __LINE__, #cond)
 
 /// \brief 相等断言：失败时打印双方实际值（要求可流入 std::ostream）
-#define TEST_ASSERT_EQ(a, b) \
-    do { \
-        auto&& _va = (a); \
-        auto&& _vb = (b); \
-        std::ostringstream _oss; \
+#define TEST_ASSERT_EQ(a, b)                                                      \
+    do                                                                            \
+    {                                                                             \
+        auto&& _va = (a);                                                         \
+        auto&& _vb = (b);                                                         \
+        std::ostringstream _oss;                                                  \
         _oss << #a << " == " << #b << "（实际：" << _va << " vs " << _vb << "）"; \
-        testutil::Report(_va == _vb, __FILE__, __LINE__, _oss.str()); \
+        testutil::Report(_va == _vb, __FILE__, __LINE__, _oss.str());             \
     } while (false)

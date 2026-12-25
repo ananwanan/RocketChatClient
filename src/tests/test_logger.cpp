@@ -21,15 +21,14 @@ std::string WideToUtf8(const std::wstring& text)
     {
         return std::string();
     }
-    const int len = ::WideCharToMultiByte(CP_UTF8, 0, text.c_str(),
-                                          static_cast<int>(text.size()), nullptr, 0, nullptr, nullptr);
+    const int len =
+        ::WideCharToMultiByte(CP_UTF8, 0, text.c_str(), static_cast<int>(text.size()), nullptr, 0, nullptr, nullptr);
     if (len <= 0)
     {
         return std::string();
     }
     std::string utf8(static_cast<size_t>(len), '\0');
-    ::WideCharToMultiByte(CP_UTF8, 0, text.c_str(),
-                          static_cast<int>(text.size()), &utf8[0], len, nullptr, nullptr);
+    ::WideCharToMultiByte(CP_UTF8, 0, text.c_str(), static_cast<int>(text.size()), &utf8[0], len, nullptr, nullptr);
     return utf8;
 }
 
@@ -76,15 +75,14 @@ std::wstring TodayLogFile(const std::wstring& dir)
     SYSTEMTIME st;
     ::GetLocalTime(&st);
     wchar_t name[64] = {0};
-    ::swprintf_s(name, L"RocketChatClient_%04d%02d%02d.log",
-                 st.wYear, st.wMonth, st.wDay);
+    ::swprintf_s(name, L"RocketChatClient_%04d%02d%02d.log", st.wYear, st.wMonth, st.wDay);
     return dir + L"\\" + name;
 }
 
 /// \brief 以 UTF-8 读回文件内容
 std::string ReadFileUtf8(const std::wstring& path)
 {
-    std::ifstream file(path.c_str());    // MSVC 支持宽字符路径
+    std::ifstream file(path.c_str());  // MSVC 支持宽字符路径
     std::ostringstream ss;
     ss << file.rdbuf();
     return ss.str();
@@ -132,7 +130,7 @@ void TestLevelFiltering()
     TEST_ASSERT(content.find("WARN_SHOULD_APPEAR") != std::string::npos);
     TEST_ASSERT(content.find("ERROR_SHOULD_APPEAR") != std::string::npos);
 
-    logger.SetLevel(LogLevel::Debug);    // 恢复默认级别，避免影响后续用例
+    logger.SetLevel(LogLevel::Debug);  // 恢复默认级别，避免影响后续用例
     logger.Shutdown();
 }
 
@@ -157,10 +155,10 @@ void TestReInitializeSwitchesDirectory()
     TEST_ASSERT(first.find("second-dir-log-line") == std::string::npos);
 
     logger.Shutdown();
-    RemoveTree(GetTestBaseDir());    // 清理全部测试目录
+    RemoveTree(GetTestBaseDir());  // 清理全部测试目录
 }
 
-} // namespace
+}  // namespace
 
 int RunLoggerTests()
 {

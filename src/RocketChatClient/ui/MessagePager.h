@@ -46,8 +46,10 @@ public:
     /// \param requestedCount 本次请求的条数（原始返回条数 < 该值 → 无更多历史）
     /// \param prependedOut 可选输出：实际前插的消息（旧→新；全为重复时为空）
     /// \return 实际前插的消息条数（0 = 无新消息，HasMore 已被置为 false）
-    int PrependOlderPage(const std::vector<Message>& newestFirst, int requestedCount,
-                         std::vector<Message>* prependedOut = nullptr);
+    int PrependOlderPage(
+        const std::vector<Message>& newestFirst,
+        int requestedCount,
+        std::vector<Message>* prependedOut = nullptr);
 
     /// \brief 当前消息序列（旧→新，即控件显示顺序）。
     const std::vector<Message>& Messages() const { return m_messages; }
@@ -70,8 +72,10 @@ public:
         bool changed = false;
         std::vector<Message> added;
     };
+
     Changes Merge(const std::vector<Message>& incoming, const std::vector<std::string>& deleted = {});
     int BoundaryCount() const;
+
     bool Contains(const std::string& id) const { return m_loadedIds.count(id) != 0; }
 
 private:
@@ -80,8 +84,8 @@ private:
     /// \brief 重算最早时间戳（序列头部消息的 timestampSec；空序列为 0）。
     void RecomputeOldest();
 
-    std::vector<Message> m_messages;             ///< 消息序列（旧→新，显示顺序）
-    std::unordered_set<std::string> m_loadedIds; ///< 已加载消息 ID 集合（messageId 非空者；去重用）
-    bool m_hasMore = false;                      ///< 是否可能还有更早历史
-    long long m_oldestTsSec = 0;                 ///< 最早消息 epoch 秒（0 = 未知）
+    std::vector<Message> m_messages;              ///< 消息序列（旧→新，显示顺序）
+    std::unordered_set<std::string> m_loadedIds;  ///< 已加载消息 ID 集合（messageId 非空者；去重用）
+    bool m_hasMore = false;                       ///< 是否可能还有更早历史
+    long long m_oldestTsSec = 0;                  ///< 最早消息 epoch 秒（0 = 未知）
 };

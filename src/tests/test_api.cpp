@@ -64,9 +64,12 @@ namespace
 std::string UrlDecodeComponent(const std::string& text)
 {
     auto hexValue = [](char c) -> int {
-        if (c >= '0' && c <= '9') return c - '0';
-        if (c >= 'a' && c <= 'f') return c - 'a' + 10;
-        if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+        if (c >= '0' && c <= '9')
+            return c - '0';
+        if (c >= 'a' && c <= 'f')
+            return c - 'a' + 10;
+        if (c >= 'A' && c <= 'F')
+            return c - 'A' + 10;
         return -1;
     };
     std::string result;
@@ -98,7 +101,9 @@ std::string UrlDecodeComponent(const std::string& text)
 struct SocketGuard
 {
     SOCKET& socket;
+
     explicit SocketGuard(SOCKET& s) : socket(s) {}
+
     ~SocketGuard()
     {
         if (socket != INVALID_SOCKET)
@@ -113,6 +118,7 @@ class MockRocketServer
 {
 public:
     MockRocketServer() = default;
+
     ~MockRocketServer() { Stop(); }
 
     MockRocketServer(const MockRocketServer&) = delete;
@@ -124,26 +130,28 @@ public:
         WSADATA wsaData = {};
         if (::WSAStartup(MAKEWORD(2, 2), &wsaData) != 0)
         {
-            if (errorMessage != nullptr) *errorMessage = "WSAStartup 失败";
+            if (errorMessage != nullptr)
+                *errorMessage = "WSAStartup 失败";
             return false;
         }
 
         m_listener = ::socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
         if (m_listener == INVALID_SOCKET)
         {
-            if (errorMessage != nullptr) *errorMessage = "创建监听套接字失败";
+            if (errorMessage != nullptr)
+                *errorMessage = "创建监听套接字失败";
             ::WSACleanup();
             return false;
         }
 
         sockaddr_in addr = {};
         addr.sin_family = AF_INET;
-        addr.sin_addr.s_addr = ::htonl(INADDR_LOOPBACK);    // 127.0.0.1（宏常量，勿加 :: 前缀）
-        addr.sin_port = 0;                                     // 由系统分配临时端口
-        if (::bind(m_listener, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) != 0 ||
-            ::listen(m_listener, 16) != 0)
+        addr.sin_addr.s_addr = ::htonl(INADDR_LOOPBACK);  // 127.0.0.1（宏常量，勿加 :: 前缀）
+        addr.sin_port = 0;                                // 由系统分配临时端口
+        if (::bind(m_listener, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) != 0 || ::listen(m_listener, 16) != 0)
         {
-            if (errorMessage != nullptr) *errorMessage = "bind/listen 失败";
+            if (errorMessage != nullptr)
+                *errorMessage = "bind/listen 失败";
             ::closesocket(m_listener);
             m_listener = INVALID_SOCKET;
             ::WSACleanup();
@@ -165,7 +173,7 @@ public:
         const bool wasRunning = m_running.exchange(false);
         if (m_listener != INVALID_SOCKET)
         {
-            ::closesocket(m_listener);    // 使阻塞中的 accept 失败返回
+            ::closesocket(m_listener);  // 使阻塞中的 accept 失败返回
             m_listener = INVALID_SOCKET;
         }
         if (m_acceptThread.joinable())
@@ -179,7 +187,8 @@ public:
         }
         for (std::thread& t : clientThreads)
         {
-            if (t.joinable()) t.join();
+            if (t.joinable())
+                t.join();
         }
         if (wasRunning)
         {
@@ -235,8 +244,11 @@ public:
     }
 
     int LoginHits() const { return m_loginHits.load(); }
+
     int MeHits() const { return m_meHits.load(); }
+
     int LogoutHits() const { return m_logoutHits.load(); }
+
     int HistoryHits() const { return m_historyHits.load(); }
 
 private:
@@ -247,9 +259,11 @@ private:
             SOCKET socket = ::accept(m_listener, nullptr, nullptr);
             if (socket == INVALID_SOCKET)
             {
-                if (!m_running.load()) break;
+                if (!m_running.load())
+                    break;
                 const int err = ::WSAGetLastError();
-                if (err == WSAEINTR || err == WSAECONNABORTED) continue;
+                if (err == WSAEINTR || err == WSAECONNABORTED)
+                    continue;
                 break;
             }
             std::lock_guard<std::mutex> lock(m_threadsMutex);
@@ -268,8 +282,8 @@ private:
     {
         // 接收超时 300ms：Stop() 置位 m_running 后，阻塞在 recv 的线程可及时退出
         DWORD receiveTimeout = 300;
-        ::setsockopt(socket, SOL_SOCKET, SO_RCVTIMEO,
-                     reinterpret_cast<const char*>(&receiveTimeout), sizeof(receiveTimeout));
+        ::setsockopt(
+            socket, SOL_SOCKET, SO_RCVTIMEO, reinterpret_cast<const char*>(&receiveTimeout), sizeof(receiveTimeout));
 
         SocketGuard guard(socket);
 
@@ -280,22 +294,27 @@ private:
         for (;;)
         {
             const int n = ::recv(socket, chunk, static_cast<int>(sizeof(chunk)), 0);
-            if (n <= 0) return;    // 超时或对端关闭 → 放弃本连接
+            if (n <= 0)
+                return;  // 超时或对端关闭 → 放弃本连接
             buffer.append(chunk, static_cast<size_t>(n));
             headerEnd = buffer.find("\r\n\r\n");
-            if (headerEnd != std::string::npos) break;
-            if (buffer.size() > 64 * 1024) return;    // 头部异常大，放弃
+            if (headerEnd != std::string::npos)
+                break;
+            if (buffer.size() > 64 * 1024)
+                return;  // 头部异常大，放弃
         }
 
         // 解析请求行："METHOD TARGET HTTP/1.1"
         const std::string requestLine = buffer.substr(0, buffer.find("\r\n"));
         const size_t firstSpace = requestLine.find(' ');
-        const size_t secondSpace = (firstSpace == std::string::npos)
-                                       ? std::string::npos : requestLine.find(' ', firstSpace + 1);
-        if (firstSpace == std::string::npos || secondSpace == std::string::npos) return;
+        const size_t secondSpace =
+            (firstSpace == std::string::npos) ? std::string::npos : requestLine.find(' ', firstSpace + 1);
+        if (firstSpace == std::string::npos || secondSpace == std::string::npos)
+            return;
         const std::string method = requestLine.substr(0, firstSpace);
         const std::string target = requestLine.substr(firstSpace + 1, secondSpace - firstSpace - 1);
-        if (method.empty() || target.empty()) return;
+        if (method.empty() || target.empty())
+            return;
 
         // 解析请求头（名称转小写便于查找）
         std::map<std::string, std::string> headers;
@@ -303,7 +322,8 @@ private:
         while (pos < headerEnd)
         {
             const size_t lineEnd = buffer.find("\r\n", pos);
-            if (lineEnd == std::string::npos || lineEnd > headerEnd) break;
+            if (lineEnd == std::string::npos || lineEnd > headerEnd)
+                break;
             const std::string line = buffer.substr(pos, lineEnd - pos);
             const size_t colon = line.find(':');
             if (colon != std::string::npos)
@@ -312,8 +332,10 @@ private:
                 std::string value = line.substr(colon + 1);
                 Trim(name);
                 Trim(value);
-                for (char& c : name) c = static_cast<char>(::tolower(static_cast<unsigned char>(c)));
-                if (!name.empty()) headers[name] = value;
+                for (char& c : name)
+                    c = static_cast<char>(::tolower(static_cast<unsigned char>(c)));
+                if (!name.empty())
+                    headers[name] = value;
             }
             pos = lineEnd + 2;
         }
@@ -329,17 +351,23 @@ private:
         while (body.size() < contentLength)
         {
             const int n = ::recv(socket, chunk, static_cast<int>(sizeof(chunk)), 0);
-            if (n <= 0) return;
+            if (n <= 0)
+                return;
             body.append(chunk, static_cast<size_t>(n));
         }
-        if (body.size() > contentLength) body.resize(contentLength);
+        if (body.size() > contentLength)
+            body.resize(contentLength);
 
         Route(socket, method, target, headers, body);
     }
 
     /// \brief 路由分发；所有分支都负责关闭套接字（置 INVALID_SOCKET，守卫不重复关闭）。
-    void Route(SOCKET& socket, const std::string& method, const std::string& target,
-               const std::map<std::string, std::string>& headers, const std::string& body)
+    void Route(
+        SOCKET& socket,
+        const std::string& method,
+        const std::string& target,
+        const std::map<std::string, std::string>& headers,
+        const std::string& body)
     {
         std::string path = target;
         const size_t questionMark = target.find('?');
@@ -357,14 +385,12 @@ private:
             for (;;)
             {
                 const size_t amp = queryStr.find('&', qpos);
-                const std::string pair = (amp == std::string::npos)
-                                             ? queryStr.substr(qpos)
-                                             : queryStr.substr(qpos, amp - qpos);
+                const std::string pair =
+                    (amp == std::string::npos) ? queryStr.substr(qpos) : queryStr.substr(qpos, amp - qpos);
                 const size_t eq = pair.find('=');
                 if (eq != std::string::npos)
                 {
-                    query[UrlDecodeComponent(pair.substr(0, eq))] =
-                        UrlDecodeComponent(pair.substr(eq + 1));
+                    query[UrlDecodeComponent(pair.substr(0, eq))] = UrlDecodeComponent(pair.substr(eq + 1));
                 }
                 else if (!pair.empty())
                 {
@@ -391,9 +417,9 @@ private:
             }
             else
             {
-                Respond(socket, 401, "application/json",
-                        MakeJson({{"status", "error"},
-                                  {"message", "You must be logged in to do this."}}).dump());
+                Respond(
+                    socket, 401, "application/json",
+                    MakeJson({{"status", "error"}, {"message", "You must be logged in to do this."}}).dump());
             }
         }
         else if (path == "/api/v1/logout")
@@ -403,38 +429,44 @@ private:
             {
                 std::lock_guard<std::mutex> lock(m_stateMutex);
                 valid = IsValidAuthLocked(headers);
-                if (valid) m_currentToken.clear();    // 注销使令牌失效（与真实服务器一致）
+                if (valid)
+                    m_currentToken.clear();  // 注销使令牌失效（与真实服务器一致）
             }
             if (valid)
             {
-                Respond(socket, 200, "application/json",
-                        MakeJson({{"status", "success"},
-                                  {"data", MakeJson({{"message", "You've been logged out!"}})}})
-                            .dump());
+                Respond(
+                    socket, 200, "application/json",
+                    MakeJson({{"status", "success"}, {"data", MakeJson({{"message", "You've been logged out!"}})}})
+                        .dump());
             }
             else
             {
-                Respond(socket, 401, "application/json",
-                        MakeJson({{"status", "error"},
-                                  {"message", "You must be logged in to do this."}}).dump());
+                Respond(
+                    socket, 401, "application/json",
+                    MakeJson({{"status", "error"}, {"message", "You must be logged in to do this."}}).dump());
             }
         }
         else if (path == "/api/v1/groups.create" || path == "/api/v1/channels.create" || path == "/api/v1/im.create")
         {
             auto data = nlohmann::json::parse(body, nullptr, false);
             const bool direct = path == "/api/v1/im.create";
-            const bool ok = IsValidAuth(headers) && method == "POST" && data.is_object() &&
-                (direct ? data["usernames"] == "wang,li" : (data["name"] == "project" &&
-                    data["members"] == nlohmann::json::array({"wang","li"})));
-            Respond(socket, ok ? 200 : 400, "application/json", !ok ? R"({"success":false})" :
-                direct ? R"({"success":true,"room":{"rid":"D"}})" : path == "/api/v1/groups.create" ?
-                R"({"success":true,"group":{"_id":"G","t":"p","name":"project"}})" :
-                R"({"success":true,"channel":{"_id":"C","t":"c","name":"project"}})");
+            const bool ok =
+                IsValidAuth(headers) && method == "POST" && data.is_object() &&
+                (direct ? data["usernames"] == "wang,li"
+                        : (data["name"] == "project" && data["members"] == nlohmann::json::array({"wang", "li"})));
+            Respond(
+                socket, ok ? 200 : 400, "application/json",
+                !ok      ? R"({"success":false})"
+                : direct ? R"({"success":true,"room":{"rid":"D"}})"
+                : path == "/api/v1/groups.create"
+                    ? R"({"success":true,"group":{"_id":"G","t":"p","name":"project"}})"
+                    : R"({"success":true,"channel":{"_id":"C","t":"c","name":"project"}})");
         }
         else if (path == "/api/v1/groups.info")
         {
             const bool ok = IsValidAuth(headers) && method == "GET";
-            Respond(socket, ok ? 200 : 403, "application/json",
+            Respond(
+                socket, ok ? 200 : 403, "application/json",
                 R"({"success":true,"group":{"_id":"room + 1","topic":"进展","u":{"username":"wang"},"usersCount":3}})");
         }
         else if (path == "/api/v1/groups.invite" || path == "/api/v1/channels.kick")
@@ -442,22 +474,24 @@ private:
             auto data = nlohmann::json::parse(body, nullptr, false);
             const bool ok = IsValidAuth(headers) && method == "POST" && data.is_object() &&
                             data["roomId"] == "room + 1" && data["userId"] == "U";
-            Respond(socket, ok ? 200 : 403, "application/json", ok ?
-                R"({"success":true})" : R"({"success":false,"error":"denied"})");
+            Respond(
+                socket, ok ? 200 : 403, "application/json",
+                ok ? R"({"success":true})" : R"({"success":false,"error":"denied"})");
         }
         else if (path == "/api/v1/groups.members")
         {
             const bool ok = IsValidAuth(headers) && method == "GET" && query["roomId"] == "room + 1" &&
                             query["filter"] == "小王&" && query["offset"] == "50" && query["count"] == "50";
-            Respond(socket, ok ? 200 : 400, "application/json", ok ?
-                R"({"success":true,"members":[{"username":"wang","name":"小王","_id":"U"},{}],"total":63})" :
-                R"({"success":false})");
+            Respond(
+                socket, ok ? 200 : 400, "application/json",
+                ok ? R"({"success":true,"members":[{"username":"wang","name":"小王","_id":"U"},{}],"total":63})"
+                   : R"({"success":false})");
         }
         else if (path == "/api/v1/users.setStatus")
         {
             auto data = nlohmann::json::parse(body, nullptr, false);
-            const bool ok = IsValidAuth(headers) && method == "POST" && data.is_object() &&
-                            data["status"] == "busy" && data["message"] == "会议中";
+            const bool ok = IsValidAuth(headers) && method == "POST" && data.is_object() && data["status"] == "busy" &&
+                            data["message"] == "会议中";
             Respond(socket, 200, "application/json", ok ? R"({"success":true})" : R"({"success":false})");
         }
         else if (path == "/api/v1/ping")
@@ -468,8 +502,7 @@ private:
             }
             else
             {
-                Respond(socket, 401, "application/json",
-                        MakeJson({{"status", "error"}}).dump());
+                Respond(socket, 401, "application/json", MakeJson({{"status", "error"}}).dump());
             }
         }
         else if (path == "/api/v1/echoauth")
@@ -499,9 +532,7 @@ private:
         {
             RouteRoomList(socket, headers, "groups.list", "groups", MakeGroupsJson());
         }
-        else if (path == "/api/v1/channels.history" ||
-                 path == "/api/v1/groups.history" ||
-                 path == "/api/v1/im.history")
+        else if (path == "/api/v1/channels.history" || path == "/api/v1/groups.history" || path == "/api/v1/im.history")
         {
             RouteHistory(socket, headers, query);
         }
@@ -514,9 +545,12 @@ private:
     /// \brief GET 房间列表端点（C1）：失败注入 → 认证校验 → 返回 mock 数据。
     /// \param apiPath 端点名（失败注入键："channels.list" 等）
     /// \param wrapperKey 响应体中数组的键名（channels/ims/groups，与真实服务器一致）
-    void RouteRoomList(SOCKET& socket, const std::map<std::string, std::string>& headers,
-                       const std::string& apiPath, const std::string& wrapperKey,
-                       nlohmann::json data)
+    void RouteRoomList(
+        SOCKET& socket,
+        const std::map<std::string, std::string>& headers,
+        const std::string& apiPath,
+        const std::string& wrapperKey,
+        nlohmann::json data)
     {
         bool shouldFail = false;
         {
@@ -525,16 +559,16 @@ private:
         }
         if (shouldFail)
         {
-            Respond(socket, 500, "application/json",
-                    MakeJson({{"status", "error"},
-                              {"message", "simulated endpoint failure"}}).dump());
+            Respond(
+                socket, 500, "application/json",
+                MakeJson({{"status", "error"}, {"message", "simulated endpoint failure"}}).dump());
             return;
         }
         if (!IsValidAuth(headers))
         {
-            Respond(socket, 401, "application/json",
-                    MakeJson({{"status", "error"},
-                              {"message", "You must be logged in to do this."}}).dump());
+            Respond(
+                socket, 401, "application/json",
+                MakeJson({{"status", "error"}, {"message", "You must be logged in to do this."}}).dump());
             return;
         }
         nlohmann::json resp = nlohmann::json::object();
@@ -545,8 +579,10 @@ private:
 
     /// \brief GET 历史消息端点（C1）：记录查询参数 → 认证校验 → 异常 roomId 模拟 →
     ///        按 count 参数生成消息（时间倒序，最新在前，与真实服务器一致）。
-    void RouteHistory(SOCKET& socket, const std::map<std::string, std::string>& headers,
-                      const std::map<std::string, std::string>& query)
+    void RouteHistory(
+        SOCKET& socket,
+        const std::map<std::string, std::string>& headers,
+        const std::map<std::string, std::string>& query)
     {
         m_historyHits.fetch_add(1);
         {
@@ -556,9 +592,9 @@ private:
 
         if (!IsValidAuth(headers))
         {
-            Respond(socket, 401, "application/json",
-                    MakeJson({{"status", "error"},
-                              {"message", "You must be logged in to do this."}}).dump());
+            Respond(
+                socket, 401, "application/json",
+                MakeJson({{"status", "error"}, {"message", "You must be logged in to do this."}}).dump());
             return;
         }
 
@@ -568,8 +604,9 @@ private:
         // 特殊 roomId：模拟服务器异常响应（C1 异常路径测试）
         if (roomId == "ROOM500")
         {
-            Respond(socket, 500, "application/json",
-                    MakeJson({{"status", "error"}, {"message", "simulated server error"}}).dump());
+            Respond(
+                socket, 500, "application/json",
+                MakeJson({{"status", "error"}, {"message", "simulated server error"}}).dump());
             return;
         }
         if (roomId == "ROOMBAD")
@@ -580,11 +617,13 @@ private:
         if (roomId == "ROOMERR")
         {
             // 200 但业务失败（与真实服务器 room-not-found 形态一致）
-            Respond(socket, 200, "application/json",
-                    MakeJson({{"status", "error"},
-                              {"error", "error-type(room-not-found)"},
-                              {"message", "error-type(room-not-found)"},
-                              {"room-not-found", roomId}}).dump());
+            Respond(
+                socket, 200, "application/json",
+                MakeJson({{"status", "error"},
+                          {"error", "error-type(room-not-found)"},
+                          {"message", "error-type(room-not-found)"},
+                          {"room-not-found", roomId}})
+                    .dump());
             return;
         }
 
@@ -595,8 +634,10 @@ private:
         {
             count = static_cast<int>(::strtol(countIt->second.c_str(), nullptr, 10));
         }
-        if (count < 1) count = 1;
-        if (count > 100) count = 100;
+        if (count < 1)
+            count = 1;
+        if (count > 100)
+            count = 100;
 
         nlohmann::json messages = nlohmann::json::array();
         for (int i = 0; i < count; ++i)
@@ -605,15 +646,14 @@ private:
                 {"_id", "M-" + roomId + "-" + std::to_string(i)},
                 {"rid", roomId},
                 {"msg", "消息 #" + std::to_string(i)},
-                {"ts", 1700000000 - i * 60},    // 数字 ts（epoch 秒），时间倒序
+                {"ts", 1700000000 - i * 60},  // 数字 ts（epoch 秒），时间倒序
                 {"u", MakeUserJson()},
-                {"replies", i == 0 ? nlohmann::json::array({1, 2})
-                                   : nlohmann::json::array()},
+                {"replies", i == 0 ? nlohmann::json::array({1, 2}) : nlohmann::json::array()},
             });
             messages.push_back(std::move(message));
         }
-        Respond(socket, 200, "application/json",
-                MakeJson({{"success", true}, {"messages", std::move(messages)}}).dump());
+        Respond(
+            socket, 200, "application/json", MakeJson({{"success", true}, {"messages", std::move(messages)}}).dump());
     }
 
     /// \brief POST /api/v1/login：凭据校验 + 特殊异常响应模拟。
@@ -631,9 +671,11 @@ private:
             {
                 bodyParsed = true;
                 const auto userIt = j.find("user");
-                if (userIt != j.end() && userIt->is_string()) user = userIt->get<std::string>();
+                if (userIt != j.end() && userIt->is_string())
+                    user = userIt->get<std::string>();
                 const auto passIt = j.find("password");
-                if (passIt != j.end() && passIt->is_string()) password = passIt->get<std::string>();
+                if (passIt != j.end() && passIt->is_string())
+                    password = passIt->get<std::string>();
             }
         }
         catch (const std::exception&)
@@ -641,16 +683,18 @@ private:
         }
         if (!bodyParsed)
         {
-            Respond(socket, 400, "application/json",
-                    MakeJson({{"status", "error"}, {"message", "Invalid request body"}}).dump());
+            Respond(
+                socket, 400, "application/json",
+                MakeJson({{"status", "error"}, {"message", "Invalid request body"}}).dump());
             return;
         }
 
         // 特殊测试用户：模拟服务器端各种异常响应
         if (user == "err500")
         {
-            Respond(socket, 500, "application/json",
-                    MakeJson({{"status", "error"}, {"message", "simulated server error"}}).dump());
+            Respond(
+                socket, 500, "application/json",
+                MakeJson({{"status", "error"}, {"message", "simulated server error"}}).dump());
             return;
         }
         if (user == "badjson")
@@ -661,17 +705,17 @@ private:
         if (user == "notoken")
         {
             // 200 success 但 data 缺少 authToken
-            Respond(socket, 200, "application/json",
-                    MakeJson({{"status", "success"},
-                              {"data", MakeJson({{"userId", "U-notoken"}})}})
-                        .dump());
+            Respond(
+                socket, 200, "application/json",
+                MakeJson({{"status", "success"}, {"data", MakeJson({{"userId", "U-notoken"}})}}).dump());
             return;
         }
         if (user == "apierr")
         {
             // 200 但 status=error（业务失败）
-            Respond(socket, 200, "application/json",
-                    MakeJson({{"status", "error"}, {"message", "Login disabled by admin"}}).dump());
+            Respond(
+                socket, 200, "application/json",
+                MakeJson({{"status", "error"}, {"message", "Login disabled by admin"}}).dump());
             return;
         }
 
@@ -688,33 +732,30 @@ private:
         if (token.empty())
         {
             // 与真实服务器实测一致：{"status":"error","error":"Unauthorized","message":"Unauthorized"}
-            Respond(socket, 401, "application/json",
-                    MakeJson({{"status", "error"},
-                              {"error", "Unauthorized"},
-                              {"message", "Unauthorized"}})
-                        .dump());
+            Respond(
+                socket, 401, "application/json",
+                MakeJson({{"status", "error"}, {"error", "Unauthorized"}, {"message", "Unauthorized"}}).dump());
             return;
         }
 
-        Respond(socket, 200, "application/json",
-                MakeJson({{"status", "success"},
-                          {"data",
-                           MakeJson({{"userId", "U-tester"},
-                                     {"authToken", token},
-                                     {"me", MakeUserJson()}})}})
-                    .dump());
+        Respond(
+            socket, 200, "application/json",
+            MakeJson({{"status", "success"},
+                      {"data", MakeJson({{"userId", "U-tester"}, {"authToken", token}, {"me", MakeUserJson()}})}})
+                .dump());
     }
 
     /// \brief mock 的"当前用户"对象（含 UTF-8 显示名，验证端到端 UTF-8 解析）。
     ///        调用方无需持锁。
     static nlohmann::json MakeUserJson()
     {
-        return MakeJson({{"_id", "U-tester"},
-                         {"username", "tester"},
-                         {"name", "测试用户"},
-                         {"avatarUrl", "/avatar/tester"},
-                         {"roles", nlohmann::json::array({"user"})},
-                         {"active", true}});
+        return MakeJson(
+            {{"_id", "U-tester"},
+             {"username", "tester"},
+             {"name", "测试用户"},
+             {"avatarUrl", "/avatar/tester"},
+             {"roles", nlohmann::json::array({"user"})},
+             {"active", true}});
     }
 
     /// \brief mock 公开频道列表数据（C1）：2 个公开频道——alert 分别为数字与布尔、
@@ -740,7 +781,7 @@ private:
             {"name", "dev"},
             {"fname", "Dev Team"},
             {"usernames", nlohmann::json::array({"tester"})},
-            {"alert", true},    // 布尔形态 → 未读数 1
+            {"alert", true},  // 布尔形态 → 未读数 1
             {"l", 1700000200},
         }));
         return list;
@@ -805,21 +846,27 @@ private:
 
     bool IsValidAuthLocked(const std::map<std::string, std::string>& headers) const
     {
-        if (m_currentToken.empty()) return false;
+        if (m_currentToken.empty())
+            return false;
         const auto userIt = headers.find("x-user-id");
         const auto tokenIt = headers.find("x-auth-token");
-        return userIt != headers.end() && userIt->second == "U-tester" &&
-               tokenIt != headers.end() && tokenIt->second == m_currentToken;
+        return userIt != headers.end() && userIt->second == "U-tester" && tokenIt != headers.end() &&
+               tokenIt->second == m_currentToken;
     }
 
     /// \brief 发送完整响应并关闭连接。
     void Respond(SOCKET& socket, int status, const std::string& contentType, const std::string& body)
     {
-        const std::string head = "HTTP/1.1 " + std::to_string(status) + " " + ReasonPhrase(status) +
-                                 "\r\n"
-                                 "Content-Type: " + contentType + "\r\n"
-                                 "Content-Length: " + std::to_string(body.size()) + "\r\n"
-                                 "Connection: close\r\n\r\n";
+        const std::string head =
+            "HTTP/1.1 " + std::to_string(status) + " " + ReasonPhrase(status) +
+            "\r\n"
+            "Content-Type: " +
+            contentType +
+            "\r\n"
+            "Content-Length: " +
+            std::to_string(body.size()) +
+            "\r\n"
+            "Connection: close\r\n\r\n";
         const bool ok = SendAll(socket, head) && SendAll(socket, body);
         Close(socket);
         (void)ok;
@@ -831,7 +878,8 @@ private:
         while (sent < data.size())
         {
             const int n = ::send(socket, data.data() + sent, static_cast<int>(data.size() - sent), 0);
-            if (n <= 0) return false;
+            if (n <= 0)
+                return false;
             sent += static_cast<size_t>(n);
         }
         return true;
@@ -850,12 +898,18 @@ private:
     {
         switch (status)
         {
-        case 200: return "OK";
-        case 400: return "Bad Request";
-        case 401: return "Unauthorized";
-        case 404: return "Not Found";
-        case 500: return "Internal Server Error";
-        default:  return "Status";
+        case 200:
+            return "OK";
+        case 400:
+            return "Bad Request";
+        case 401:
+            return "Unauthorized";
+        case 404:
+            return "Not Found";
+        case 500:
+            return "Internal Server Error";
+        default:
+            return "Status";
         }
     }
 
@@ -885,10 +939,10 @@ private:
 
     // ---- 业务状态（m_stateMutex 保护）----
     mutable std::mutex m_stateMutex;
-    std::string m_currentToken;              ///< 当前有效令牌（空 = 无有效会话）
-    std::string m_loginPassword = "secret";  ///< 登录端点接受的密码（可被 ControlSetPassword 更改）
-    int m_tokenSerial = 0;                   ///< 令牌发放序号
-    std::set<std::string> m_roomListFailEndpoints;       ///< 被模拟失败的房间列表端点（C1）
+    std::string m_currentToken;                             ///< 当前有效令牌（空 = 无有效会话）
+    std::string m_loginPassword = "secret";                 ///< 登录端点接受的密码（可被 ControlSetPassword 更改）
+    int m_tokenSerial = 0;                                  ///< 令牌发放序号
+    std::set<std::string> m_roomListFailEndpoints;          ///< 被模拟失败的房间列表端点（C1）
     std::map<std::string, std::string> m_lastHistoryQuery;  ///< 最近一次历史请求的查询参数（C1）
 };
 
@@ -912,8 +966,8 @@ struct TestEnv
             std::printf("  [夹具] mock 服务器启动失败：%s\n", error.c_str());
             return false;
         }
-        client.SetUseSystemProxy(false);    // 直连 127.0.0.1，避免开发机代理干扰
-        client.SetDefaultTimeoutMs(8000);   // 短超时，防测试挂死
+        client.SetUseSystemProxy(false);   // 直连 127.0.0.1，避免开发机代理干扰
+        client.SetDefaultTimeoutMs(8000);  // 短超时，防测试挂死
         if (!client.Initialize(&error))
         {
             std::printf("  [夹具] HTTP 客户端初始化失败：%s\n", error.c_str());
@@ -929,7 +983,7 @@ struct TestEnv
 
     ~TestEnv()
     {
-        client.Shutdown();    // 显式先关：api 尚存活时投递完全部回调（生命周期契约）
+        client.Shutdown();  // 显式先关：api 尚存活时投递完全部回调（生命周期契约）
         server.Stop();
     }
 };
@@ -962,8 +1016,11 @@ std::function<void(const T&)> MakeRecorder(const std::shared_ptr<WaitState<T>>& 
 
 /// \brief 等待回调完成并拷贝结果；超时记为断言失败（不允许挂死）。
 template <typename T>
-T WaitOutcome(const std::shared_ptr<WaitState<T>>& state, HANDLE doneEvent, const std::string& what,
-              DWORD timeoutMs = 15000)
+T WaitOutcome(
+    const std::shared_ptr<WaitState<T>>& state,
+    HANDLE doneEvent,
+    const std::string& what,
+    DWORD timeoutMs = 15000)
 {
     const DWORD waitResult = ::WaitForSingleObject(doneEvent, timeoutMs);
     ::CloseHandle(doneEvent);
@@ -1017,8 +1074,11 @@ MeOutcome DoGetMe(RocketChatClientApi& api)
 }
 
 /// \brief 发起带认证请求并等待回调。
-AuthedRequestOutcome DoAuthed(RocketChatClientApi& api, const std::string& method,
-                              const std::string& apiPath, const std::string& body)
+AuthedRequestOutcome DoAuthed(
+    RocketChatClientApi& api,
+    const std::string& method,
+    const std::string& apiPath,
+    const std::string& body)
 {
     auto state = std::make_shared<WaitState<AuthedRequestOutcome>>();
     const HANDLE ev = MakeWaitEvent();
@@ -1036,8 +1096,11 @@ ChannelListOutcome DoGetChannelList(RocketChatClientApi& api)
 }
 
 /// \brief 发起频道历史拉取（C1）并等待回调。
-ChannelHistoryOutcome DoGetChannelHistory(RocketChatClientApi& api, const Channel& channel,
-                                          long long latestEpochSec, int count)
+ChannelHistoryOutcome DoGetChannelHistory(
+    RocketChatClientApi& api,
+    const Channel& channel,
+    long long latestEpochSec,
+    int count)
 {
     auto state = std::make_shared<WaitState<ChannelHistoryOutcome>>();
     const HANDLE ev = MakeWaitEvent();
@@ -1057,7 +1120,7 @@ std::string GetEnvVar(const char* name)
     {
         return std::string();
     }
-    std::string value(static_cast<size_t>(required), '\0');    // required 含终止符位置
+    std::string value(static_cast<size_t>(required), '\0');  // required 含终止符位置
     const DWORD copied = ::GetEnvironmentVariableA(name, value.data(), required);
     if (copied == 0 || copied >= required)
     {
@@ -1074,16 +1137,19 @@ std::string GetEnvVar(const char* name)
 /// \brief 服务器地址规范化（纯函数）。
 void TestNormalizeServerUrl()
 {
-    TEST_ASSERT_EQ(RocketChatClientApi::NormalizeServerUrl("  http://192.0.2.10:3000/  "),
-                   std::string("http://192.0.2.10:3000"));
-    TEST_ASSERT_EQ(RocketChatClientApi::NormalizeServerUrl("https://chat.example.com"),
-                   std::string("https://chat.example.com"));
-    TEST_ASSERT_EQ(RocketChatClientApi::NormalizeServerUrl("192.0.2.10:3000/"),
-                   std::string("http://192.0.2.10:3000"));    // 无协议 → 补 http://
-    TEST_ASSERT_EQ(RocketChatClientApi::NormalizeServerUrl("HTTP://Example.COM:3009///"),
-                   std::string("HTTP://Example.COM:3009"));     // 协议大小写保留，尾斜杠去除
-    TEST_ASSERT_EQ(RocketChatClientApi::NormalizeServerUrl("http://192.0.2.10:3000/rocket/"),
-                   std::string("http://192.0.2.10:3000/rocket"));    // 路径前缀保留
+    TEST_ASSERT_EQ(
+        RocketChatClientApi::NormalizeServerUrl("  http://192.0.2.10:3000/  "), std::string("http://192.0.2.10:3000"));
+    TEST_ASSERT_EQ(
+        RocketChatClientApi::NormalizeServerUrl("https://chat.example.com"), std::string("https://chat.example.com"));
+    TEST_ASSERT_EQ(
+        RocketChatClientApi::NormalizeServerUrl("192.0.2.10:3000/"),
+        std::string("http://192.0.2.10:3000"));  // 无协议 → 补 http://
+    TEST_ASSERT_EQ(
+        RocketChatClientApi::NormalizeServerUrl("HTTP://Example.COM:3009///"),
+        std::string("HTTP://Example.COM:3009"));  // 协议大小写保留，尾斜杠去除
+    TEST_ASSERT_EQ(
+        RocketChatClientApi::NormalizeServerUrl("http://192.0.2.10:3000/rocket/"),
+        std::string("http://192.0.2.10:3000/rocket"));  // 路径前缀保留
     TEST_ASSERT_EQ(RocketChatClientApi::NormalizeServerUrl(""), std::string(""));
     TEST_ASSERT_EQ(RocketChatClientApi::NormalizeServerUrl("   "), std::string(""));
 }
@@ -1092,20 +1158,21 @@ void TestNormalizeServerUrl()
 void TestSetServerUrlValidation()
 {
     TestEnv env;
-    if (!env.Start()) return;
+    if (!env.Start())
+        return;
 
     std::string err;
     TEST_ASSERT(!env.api.SetServerUrl("", &err));
     TEST_ASSERT(!err.empty());
     TEST_ASSERT(!env.api.SetServerUrl("   ", &err));
     TEST_ASSERT(!err.empty());
-    TEST_ASSERT(!env.api.SetServerUrl("http://", &err));    // 无主机名
+    TEST_ASSERT(!env.api.SetServerUrl("http://", &err));  // 无主机名
     TEST_ASSERT(!err.empty());
-    TEST_ASSERT(!env.api.SetServerUrl("ftp://files.example.com", &err));    // 规范化后仍非法
+    TEST_ASSERT(!env.api.SetServerUrl("ftp://files.example.com", &err));  // 规范化后仍非法
     TEST_ASSERT(!err.empty());
-    TEST_ASSERT(!env.api.SetServerUrl("http://user:pass@host/", &err));     // 内嵌凭据
+    TEST_ASSERT(!env.api.SetServerUrl("http://user:pass@host/", &err));  // 内嵌凭据
     TEST_ASSERT(!err.empty());
-    TEST_ASSERT(!env.api.SetServerUrl("http://exa mple.com", &err));        // 含空白
+    TEST_ASSERT(!env.api.SetServerUrl("http://exa mple.com", &err));  // 含空白
 
     TEST_ASSERT(env.api.SetServerUrl("http://192.0.2.10:3000", &err));
     TEST_ASSERT(err.empty());
@@ -1118,7 +1185,8 @@ void TestSetServerUrlValidation()
 void TestServerUrlChangeClearsSession()
 {
     TestEnv env;
-    if (!env.Start()) return;
+    if (!env.Start())
+        return;
 
     const LoginOutcome login = DoLogin(env.api, "tester", "secret");
     TEST_ASSERT_EQ(int(login.status), int(LoginStatus::Success));
@@ -1141,7 +1209,8 @@ void TestServerUrlChangeClearsSession()
 void TestLoginSuccess()
 {
     TestEnv env;
-    if (!env.Start()) return;
+    if (!env.Start())
+        return;
 
     auto state = std::make_shared<WaitState<LoginOutcome>>();
     const HANDLE ev = MakeWaitEvent();
@@ -1180,7 +1249,8 @@ void TestLoginSuccess()
 void TestLoginBadCredentials()
 {
     TestEnv env;
-    if (!env.Start()) return;
+    if (!env.Start())
+        return;
 
     // 错误密码
     const LoginOutcome wrongPwd = DoLogin(env.api, "tester", "wrong-password");
@@ -1202,7 +1272,8 @@ void TestLoginBadCredentials()
 void TestLoginNetworkError()
 {
     TestEnv env;
-    if (!env.Start()) return;
+    if (!env.Start())
+        return;
 
     std::string err;
     TEST_ASSERT(env.api.SetServerUrl("http://127.0.0.1:1", &err));
@@ -1217,7 +1288,8 @@ void TestLoginNetworkError()
 void TestLoginInvalidParameter()
 {
     TestEnv env;
-    if (!env.Start()) return;
+    if (!env.Start())
+        return;
 
     // 空回调：调用被忽略（不发请求、不回调、不崩溃）
     env.api.Login("tester", "secret", LoginCallback());
@@ -1259,7 +1331,8 @@ void TestLoginInvalidParameter()
 void TestLoginServerErrorAndBadBody()
 {
     TestEnv env;
-    if (!env.Start()) return;
+    if (!env.Start())
+        return;
 
     // HTTP 500
     const LoginOutcome err500 = DoLogin(env.api, "err500", "x");
@@ -1286,7 +1359,8 @@ void TestLoginServerErrorAndBadBody()
 void TestLoginFailureKeepsSession()
 {
     TestEnv env;
-    if (!env.Start()) return;
+    if (!env.Start())
+        return;
 
     const LoginOutcome first = DoLogin(env.api, "tester", "secret");
     TEST_ASSERT_EQ(int(first.status), int(LoginStatus::Success));
@@ -1310,7 +1384,8 @@ void TestLoginFailureKeepsSession()
 void TestGroupManagement()
 {
     TestEnv env;
-    if (!env.Start()) return;
+    if (!env.Start())
+        return;
     const auto login = DoLogin(env.api, "tester", "secret");
     TEST_ASSERT(login.status == LoginStatus::Success);
     using Api = RocketChatClientApi;
@@ -1328,9 +1403,8 @@ void TestGroupManagement()
     };
     for (char type : {'p', 'c', 'd'})
     {
-        const auto result = group([&](auto done) {
-            env.api.CreateGroup(type, "project", {"@wang", "tester", "wang", "li"}, done);
-        });
+        const auto result =
+            group([&](auto done) { env.api.CreateGroup(type, "project", {"@wang", "tester", "wang", "li"}, done); });
         TEST_ASSERT(result.success && result.room.type == type && !result.room.roomId.empty());
     }
     Channel room;
@@ -1353,7 +1427,8 @@ void TestGroupManagement()
 void TestGetMe()
 {
     TestEnv env;
-    if (!env.Start()) return;
+    if (!env.Start())
+        return;
 
     // 未登录：同步 NotLoggedIn（不发请求）
     {
@@ -1406,8 +1481,8 @@ void TestGetMe()
     TEST_ASSERT_EQ(int(meAfterExpire.status), int(MeStatus::Success));
     TEST_ASSERT(!meAfterExpire.sessionInvalid);
     TEST_ASSERT(env.api.IsLoggedIn());
-    TEST_ASSERT_EQ(env.server.LoginHits(), loginHitsBefore + 1);    // 发生过一次自动重登
-    TEST_ASSERT(env.api.GetSession().authToken != login.authToken); // 令牌已更新
+    TEST_ASSERT_EQ(env.server.LoginHits(), loginHitsBefore + 1);     // 发生过一次自动重登
+    TEST_ASSERT(env.api.GetSession().authToken != login.authToken);  // 令牌已更新
 
     // 重登失败（服务端改密 + 令牌失效）→ Unauthorized + sessionInvalid + 会话清除
     env.server.ControlSetPassword("changed-password");
@@ -1417,14 +1492,15 @@ void TestGetMe()
     TEST_ASSERT(meAfterPwdChange.sessionInvalid);
     TEST_ASSERT(!env.api.IsLoggedIn());
     TEST_ASSERT(env.api.GetSession().authToken.empty());
-    TEST_ASSERT(env.api.GetSession().username.empty());    // 凭据一并清除
+    TEST_ASSERT(env.api.GetSession().username.empty());  // 凭据一并清除
 }
 
 /// \brief Logout：未登录、正常注销（服务器侧令牌失效）、重复注销、令牌先行失效。
 void TestLogout()
 {
     TestEnv env;
-    if (!env.Start()) return;
+    if (!env.Start())
+        return;
 
     // 未登录：同步 NotLoggedIn
     {
@@ -1449,7 +1525,7 @@ void TestLogout()
     TEST_ASSERT(session.userId.empty());
     TEST_ASSERT(session.authToken.empty());
     TEST_ASSERT(session.username.empty());
-    TEST_ASSERT(!env.server.IsTokenValid());    // 服务器侧令牌已失效
+    TEST_ASSERT(!env.server.IsTokenValid());  // 服务器侧令牌已失效
     TEST_ASSERT_EQ(env.server.LogoutHits(), 1);
 
     // 重复注销：NotLoggedIn
@@ -1468,7 +1544,8 @@ void TestLogout()
 void TestAuthedRequest()
 {
     TestEnv env;
-    if (!env.Start()) return;
+    if (!env.Start())
+        return;
 
     // 未登录：拒绝（sessionInvalid，同步回调）
     {
@@ -1509,8 +1586,8 @@ void TestAuthedRequest()
     TEST_ASSERT(afterExpire.success);
     TEST_ASSERT_EQ(afterExpire.response.statusCode, 200);
     TEST_ASSERT(!afterExpire.sessionInvalid);
-    TEST_ASSERT_EQ(env.server.LoginHits(), loginHitsBefore + 1);    // 发生过一次自动重登
-    TEST_ASSERT(env.api.GetSession().authToken != login.authToken); // 令牌已更新
+    TEST_ASSERT_EQ(env.server.LoginHits(), loginHitsBefore + 1);     // 发生过一次自动重登
+    TEST_ASSERT(env.api.GetSession().authToken != login.authToken);  // 令牌已更新
 
     // 401 → 重登失败（服务端改密）→ sessionInvalid + 会话清除
     env.server.ControlSetPassword("changed-password");
@@ -1570,8 +1647,8 @@ void TestChannelModelParsing()
 
     // 私聊分组：fname 缺失 → title 空；DisplayName 回退 name
     {
-        const nlohmann::json j = nlohmann::json::parse(
-            R"({"_id": "GR1", "t": "p", "name": "secret-team", "alert": 2, "l": 1700000500})");
+        const nlohmann::json j =
+            nlohmann::json::parse(R"({"_id": "GR1", "t": "p", "name": "secret-team", "alert": 2, "l": 1700000500})");
         const Channel ch = Channel::FromJson(j);
         TEST_ASSERT_EQ(int(ch.type), int(Channel::TYPE_PRIVATE));
         TEST_ASSERT(ch.title.empty());
@@ -1589,7 +1666,7 @@ void TestChannelModelParsing()
         TEST_ASSERT_EQ(int(ch.type), int(Channel::TYPE_DIRECT));
         TEST_ASSERT_EQ(ch.peerUsername, std::string("alice"));
         TEST_ASSERT_EQ(ch.unreadCount, 1);
-        TEST_ASSERT_EQ(ch.lastMessageTsSec, 1703332800LL);    // 2023-12-23T12:00:00Z
+        TEST_ASSERT_EQ(ch.lastMessageTsSec, 1703332800LL);  // 2023-12-23T12:00:00Z
         TEST_ASSERT_EQ(ch.DisplayName(), std::string("#alice"));
     }
 
@@ -1601,11 +1678,11 @@ void TestChannelModelParsing()
         const Channel ch = Channel::FromJson(j);
         TEST_ASSERT_EQ(int(ch.type), int(Channel::TYPE_PUBLIC));
         TEST_ASSERT_EQ(ch.unreadCount, 0);
-        TEST_ASSERT_EQ(ch.lastMessageTsSec, 1699999999LL);    // 回落 ts
+        TEST_ASSERT_EQ(ch.lastMessageTsSec, 1699999999LL);  // 回落 ts
     }
     {
-        const nlohmann::json j = nlohmann::json::parse(
-            R"({"_id": "CH3", "t": "c", "name": "neg", "alert": -5, "l": 1700000000})");
+        const nlohmann::json j =
+            nlohmann::json::parse(R"({"_id": "CH3", "t": "c", "name": "neg", "alert": -5, "l": 1700000000})");
         TEST_ASSERT_EQ(Channel::FromJson(j).unreadCount, 0);
     }
 
@@ -1619,15 +1696,15 @@ void TestChannelModelParsing()
     // DisplayName 兜底链：title → name → "#peer" → roomId
     {
         Channel ch;
-        TEST_ASSERT(ch.DisplayName().empty());    // 全空 → 空串
+        TEST_ASSERT(ch.DisplayName().empty());  // 全空 → 空串
         ch.roomId = "X1";
         TEST_ASSERT_EQ(ch.DisplayName(), std::string("X1"));
         ch.peerUsername = "bob";
-        TEST_ASSERT_EQ(ch.DisplayName(), std::string("#bob"));    // peer 优先于 roomId
+        TEST_ASSERT_EQ(ch.DisplayName(), std::string("#bob"));  // peer 优先于 roomId
         ch.name = "chan";
-        TEST_ASSERT_EQ(ch.DisplayName(), std::string("chan"));    // name 优先于 peer
+        TEST_ASSERT_EQ(ch.DisplayName(), std::string("chan"));  // name 优先于 peer
         ch.title = "Chan";
-        TEST_ASSERT_EQ(ch.DisplayName(), std::string("Chan"));    // title 最优先
+        TEST_ASSERT_EQ(ch.DisplayName(), std::string("Chan"));  // title 最优先
     }
 }
 
@@ -1635,13 +1712,13 @@ void TestChannelModelParsing()
 void TestMessageModelParsing()
 {
     {
-        nlohmann::json file = {{"_id","F1"},{"rid","R1"},{"name","a b.mp4"},{"type","video/mp4"}};
-        auto entry = RocketChatClientApi::FileEntry(file,"R1");
+        nlohmann::json file = {{"_id", "F1"}, {"rid", "R1"}, {"name", "a b.mp4"}, {"type", "video/mp4"}};
+        auto entry = RocketChatClientApi::FileEntry(file, "R1");
         TEST_ASSERT(entry.filePath == "/file-upload/F1/a%20b.mp4");
         TEST_ASSERT(entry.MediaType() == Message::Media::Video);
-        TEST_ASSERT(RocketChatClientApi::FileEntry(file,"other").messageId.empty());
+        TEST_ASSERT(RocketChatClientApi::FileEntry(file, "other").messageId.empty());
         file["_id"] = "../bad";
-        TEST_ASSERT(RocketChatClientApi::FileEntry(file,"R1").messageId.empty());
+        TEST_ASSERT(RocketChatClientApi::FileEntry(file, "R1").messageId.empty());
     }
     {
         const auto source = nlohmann::json::parse(R"json({
@@ -1667,8 +1744,9 @@ void TestMessageModelParsing()
         TEST_ASSERT(message.MediaType() == Message::Media::Image);
         message.filePath = "https://chat/rc/file-upload/id/photo.png";
         TEST_ASSERT(message.UploadPath("https://chat/rc") == "/file-upload/id/photo.png");
-        for (auto path : {"https://chat.evil/file-upload/id/x", "//evil/x", "/file-upload/../../x",
-                          "/file-upload/id/%2e%2E/x", "/file-upload/id/%5c..", "/file-upload/%00"})
+        for (auto path :
+             {"https://chat.evil/file-upload/id/x", "//evil/x", "/file-upload/../../x", "/file-upload/id/%2e%2E/x",
+              "/file-upload/id/%5c..", "/file-upload/%00"})
         {
             message.filePath = path;
             TEST_ASSERT(message.UploadPath("https://chat").empty());
@@ -1709,13 +1787,12 @@ void TestMessageModelParsing()
         TEST_ASSERT(!msg.isEdited);
         TEST_ASSERT_EQ(msg.replyCount, 0);
         TEST_ASSERT_EQ(msg.timestampSec, 1704067200LL);
-        TEST_ASSERT_EQ(msg.rawTimestamp, std::string("1704067200"));    // 数字 ts 的字符串形式
+        TEST_ASSERT_EQ(msg.rawTimestamp, std::string("1704067200"));  // 数字 ts 的字符串形式
     }
 
     // editedAt 为空串 → 未编辑
     {
-        const nlohmann::json j = nlohmann::json::parse(
-            R"({"_id": "M3", "msg": "x", "ts": 1, "editedAt": ""})");
+        const nlohmann::json j = nlohmann::json::parse(R"({"_id": "M3", "msg": "x", "ts": 1, "editedAt": ""})");
         TEST_ASSERT(!Message::FromJson(j).isEdited);
     }
 
@@ -1730,29 +1807,27 @@ void TestMessageModelParsing()
 void TestRocketTimestampParsing()
 {
     // 已知常量：2024-01-01T00:00:00Z = 1704067200 秒
-    TEST_ASSERT_EQ(ParseRocketTimestampToEpochMs(nlohmann::json("2024-01-01T00:00:00.000Z")),
-                   1704067200000LL);
+    TEST_ASSERT_EQ(ParseRocketTimestampToEpochMs(nlohmann::json("2024-01-01T00:00:00.000Z")), 1704067200000LL);
     TEST_ASSERT_EQ(ParseRocketTimestampToEpochMs(nlohmann::json("2024-01-01T00:00:00Z")),
-                   1704067200000LL);    // 无小数秒
-    TEST_ASSERT_EQ(ParseRocketTimestampToEpochMs(nlohmann::json("1970-01-01T00:00:00.500Z")),
-                   500LL);
-    TEST_ASSERT_EQ(ParseRocketTimestampToEpochMs(nlohmann::json("1970-01-01T08:00:00+08:00")),
-                   0LL);    // 东八区零点 = Unix 纪元
-    TEST_ASSERT_EQ(ParseRocketTimestampToEpochMs(nlohmann::json("1970-01-01T00:00:00-05:00")),
-                   18000000LL);    // 西五区 → +5h
-    TEST_ASSERT_EQ(ParseRocketTimestampToEpochMs(nlohmann::json("2024-01-01T00:00:00")),
-                   1704067200000LL);    // 无时区后缀 → 视为 UTC
+                   1704067200000LL);  // 无小数秒
+    TEST_ASSERT_EQ(ParseRocketTimestampToEpochMs(nlohmann::json("1970-01-01T00:00:00.500Z")), 500LL);
+    TEST_ASSERT_EQ(
+        ParseRocketTimestampToEpochMs(nlohmann::json("1970-01-01T08:00:00+08:00")),
+        0LL);  // 东八区零点 = Unix 纪元
+    TEST_ASSERT_EQ(
+        ParseRocketTimestampToEpochMs(nlohmann::json("1970-01-01T00:00:00-05:00")),
+        18000000LL);  // 西五区 → +5h
+    TEST_ASSERT_EQ(
+        ParseRocketTimestampToEpochMs(nlohmann::json("2024-01-01T00:00:00")),
+        1704067200000LL);  // 无时区后缀 → 视为 UTC
 
     // 数字形态：epoch 秒（×1000）/ 已是毫秒（原样）
     TEST_ASSERT_EQ(ParseRocketTimestampToEpochMs(nlohmann::json(1704067200)), 1704067200000LL);
-    TEST_ASSERT_EQ(ParseRocketTimestampToEpochMs(nlohmann::json(1704067200.123)),
-                   1704067200123LL);
-    TEST_ASSERT_EQ(ParseRocketTimestampToEpochMs(nlohmann::json(1704067200000LL)),
-                   1704067200000LL);
+    TEST_ASSERT_EQ(ParseRocketTimestampToEpochMs(nlohmann::json(1704067200.123)), 1704067200123LL);
+    TEST_ASSERT_EQ(ParseRocketTimestampToEpochMs(nlohmann::json(1704067200000LL)), 1704067200000LL);
 
     // 纯数字字符串 → 数字形态
-    TEST_ASSERT_EQ(ParseRocketTimestampToEpochMs(nlohmann::json("1704067200")),
-                   1704067200000LL);
+    TEST_ASSERT_EQ(ParseRocketTimestampToEpochMs(nlohmann::json("1704067200")), 1704067200000LL);
 
     // 非法值 → 0
     TEST_ASSERT_EQ(ParseRocketTimestampToEpochMs(nlohmann::json(nullptr)), 0LL);
@@ -1769,7 +1844,8 @@ void TestRocketTimestampParsing()
 void TestGetChannelList()
 {
     TestEnv env;
-    if (!env.Start()) return;
+    if (!env.Start())
+        return;
 
     // 未登录：sessionInvalid（SendAuthed 合成 401，同步回调）
     {
@@ -1807,7 +1883,8 @@ void TestGetChannelList()
     auto findByRoom = [&outcome](const std::string& roomId) -> const Channel* {
         for (const Channel& ch : outcome.channels)
         {
-            if (ch.roomId == roomId) return &ch;
+            if (ch.roomId == roomId)
+                return &ch;
         }
         return nullptr;
     };
@@ -1820,12 +1897,12 @@ void TestGetChannelList()
     }
     else
     {
-        TEST_ASSERT(false);    // CH-GEN 缺失
+        TEST_ASSERT(false);  // CH-GEN 缺失
     }
     if (const Channel* dev = findByRoom("CH-DEV"))
     {
         TEST_ASSERT_EQ(int(dev->type), int(Channel::TYPE_PUBLIC));
-        TEST_ASSERT_EQ(dev->unreadCount, 1);    // alert 布尔 true → 1
+        TEST_ASSERT_EQ(dev->unreadCount, 1);  // alert 布尔 true → 1
     }
     else
     {
@@ -1869,7 +1946,8 @@ void TestGetChannelList()
 void TestGetChannelListFailure()
 {
     TestEnv env;
-    if (!env.Start()) return;
+    if (!env.Start())
+        return;
     DoLogin(env.api, "tester", "secret");
 
     // groups.list 失败 → 部分成功：4 个频道 + message 注明失败端点
@@ -1903,7 +1981,8 @@ void TestGetChannelListFailure()
 void TestGetChannelHistory()
 {
     TestEnv env;
-    if (!env.Start()) return;
+    if (!env.Start())
+        return;
 
     // 未登录：sessionInvalid（同步回调）
     {
@@ -1930,7 +2009,7 @@ void TestGetChannelHistory()
         TEST_ASSERT(!outcome.sessionInvalid);
         TEST_ASSERT(outcome.message.find("roomId") != std::string::npos);
         TEST_ASSERT_EQ(CallbackThreadOf(state), ::GetCurrentThreadId());
-        TEST_ASSERT_EQ(env.server.HistoryHits(), 0);    // 未发起任何请求
+        TEST_ASSERT_EQ(env.server.HistoryHits(), 0);  // 未发起任何请求
     }
 
     DoLogin(env.api, "tester", "secret");
@@ -2052,7 +2131,7 @@ void TestGetChannelHistory()
     }
 }
 
-} // namespace
+}  // namespace
 
 /// 真实服务器验收套件（环境变量门控；定义于本文件后部，凭据绝不入库）
 int RunLiveServerTests();
@@ -2134,8 +2213,7 @@ int RunLiveServerTests()
     TEST_ASSERT(!login.authToken.empty());
     TEST_ASSERT_EQ(login.user.username, username);
     TEST_ASSERT(api.IsLoggedIn());
-    std::printf("  [live] 登录成功：userId=%s，name=%s\n",
-                login.userId.c_str(), login.user.displayName.c_str());
+    std::printf("  [live] 登录成功：userId=%s，name=%s\n", login.userId.c_str(), login.user.displayName.c_str());
 
     // L3：GetMe 校验凭据
     const MeOutcome me = DoGetMe(api);
@@ -2155,19 +2233,20 @@ int RunLiveServerTests()
     std::printf("  [live] 频道列表：%zu 个频道\n", channelList.channels.size());
     for (const Channel& ch : channelList.channels)
     {
-        std::printf("    [%c] %s（roomId=%s，未读=%d）\n", ch.type,
-                    ch.DisplayName().c_str(), ch.roomId.c_str(), ch.unreadCount);
+        std::printf(
+            "    [%c] %s（roomId=%s，未读=%d）\n", ch.type, ch.DisplayName().c_str(), ch.roomId.c_str(),
+            ch.unreadCount);
     }
 
     // L6：C1 频道历史（验收标准："最近 50 条消息"；取首个频道）
     if (!channelList.channels.empty())
     {
-        const ChannelHistoryOutcome history =
-            DoGetChannelHistory(api, channelList.channels[0], 0, 50);
+        const ChannelHistoryOutcome history = DoGetChannelHistory(api, channelList.channels[0], 0, 50);
         TEST_ASSERT(history.success);
         TEST_ASSERT(history.messages.size() <= 50);
-        std::printf("  [live] 频道 %s 历史：%zu 条消息\n",
-                    channelList.channels[0].DisplayName().c_str(), history.messages.size());
+        std::printf(
+            "  [live] 频道 %s 历史：%zu 条消息\n", channelList.channels[0].DisplayName().c_str(),
+            history.messages.size());
         if (!history.messages.empty())
         {
             // 消息解析合理性：首条（最新）有 id 且时间戳有效；列表为时间倒序
@@ -2175,8 +2254,7 @@ int RunLiveServerTests()
             TEST_ASSERT(history.messages[0].timestampMs > 0);
             for (size_t i = 1; i < history.messages.size(); ++i)
             {
-                TEST_ASSERT(history.messages[i - 1].timestampMs >=
-                            history.messages[i].timestampMs);
+                TEST_ASSERT(history.messages[i - 1].timestampMs >= history.messages[i].timestampMs);
             }
         }
     }

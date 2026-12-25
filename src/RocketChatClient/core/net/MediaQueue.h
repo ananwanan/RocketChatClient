@@ -17,11 +17,12 @@ public:
 
     struct PreviewData
     {
-        Pixels pixels;        ///< WIC 输出的 32 位 BGR 图像，按行从上到下
+        Pixels pixels;  ///< WIC 输出的 32 位 BGR 图像，按行从上到下
         unsigned width = 0, height = 0;
-        std::string bytes;    ///< 视频或准备上传的头像原文，仅保留在内存中
+        std::string bytes;  ///< 视频或准备上传的头像原文，仅保留在内存中
         std::string mime, error;
     };
+
     using PreviewPtr = std::shared_ptr<PreviewData>;
     using PreviewDone = std::function<void(PreviewPtr)>;
 
@@ -43,6 +44,7 @@ public:
     void SetAvatar(Session session, PreviewPtr image, Completion done);
     /// 仅从同站上传目录读取，视频不落临时文件。
     void Preview(Session session, Message message, PreviewDone done);
+
 private:
     void Run();
     bool Add(std::function<void()> job);

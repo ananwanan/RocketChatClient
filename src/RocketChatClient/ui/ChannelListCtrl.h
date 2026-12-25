@@ -14,8 +14,13 @@ public:
     virtual ~CChannelListCtrl();
 
     /// 就地更新显示行。仅用户主动定位会话时滚动到选中项。
-    int SetChannels(std::vector<Channel> channels, const std::string& collapsed,
-                    const std::string& selected, bool reveal, bool resetTop, bool selectFirst);
+    int SetChannels(
+        std::vector<Channel> channels,
+        const std::string& collapsed,
+        const std::string& selected,
+        bool reveal,
+        bool resetTop,
+        bool selectFirst);
     /// 更新一个可见联系人的在线标记，不重置选择、焦点或滚动位置。
     void SetPresence(const std::string& id, const std::string& value);
     /// 返回分组标题的类型，非标题返回空字符。
@@ -45,7 +50,7 @@ public:
     LRESULT CustomDrawRow(LPNMLVCUSTOMDRAW pCustomDraw);
 
 protected:
-    virtual void PreSubclassWindow() override;    ///< 句柄就绪时设扩展样式与列
+    virtual void PreSubclassWindow() override;  ///< 句柄就绪时设扩展样式与列
 
 private:
     /// \brief 列表行模型：分组标题行（isHeader=true，title 为组名）或
@@ -55,8 +60,8 @@ private:
         bool isHeader = false;
         char type = 0;
         bool collapsed = false;
-        std::wstring title;        ///< 标题行：分组标题
-        int channelIndex = -1;     ///< 频道行：m_channels 下标（标题行为 -1）
+        std::wstring title;     ///< 标题行：分组标题
+        int channelIndex = -1;  ///< 频道行：m_channels 下标（标题行为 -1）
     };
 
     /// \brief 自绘一行：背景（标题行浅灰/频道行按选中态）+ 频道名 + 未读角标。
@@ -65,12 +70,12 @@ private:
     /// \brief 确保自绘资源已创建（标题粗体字体/角标字体/角标画刷/标题行分隔线笔）。
     void EnsureDrawResources();
 
-    std::vector<Channel> m_channels;     ///< 频道数据（输入顺序；API 已按显示名排序）
-    std::vector<RowInfo> m_rows;         ///< 行模型（标题行 + 频道行）
+    std::vector<Channel> m_channels;  ///< 频道数据（输入顺序；API 已按显示名排序）
+    std::vector<RowInfo> m_rows;      ///< 行模型（标题行 + 频道行）
 
-    CFont m_headerFont;                  ///< 分组标题粗体字体（惰性创建）
-    CFont m_badgeFont;                   ///< 未读角标数字字体（惰性创建，粗体）
-    CBrush m_badgeBrush;                 ///< 未读角标背景（红色，惰性创建）
-    CPen m_badgePen;                     ///< 未读角标描边（与角标同色，惰性创建）
-    CPen m_headerPen;                    ///< 标题行底部分隔线（惰性创建）
+    CFont m_headerFont;   ///< 分组标题粗体字体（惰性创建）
+    CFont m_badgeFont;    ///< 未读角标数字字体（惰性创建，粗体）
+    CBrush m_badgeBrush;  ///< 未读角标背景（红色，惰性创建）
+    CPen m_badgePen;      ///< 未读角标描边（与角标同色，惰性创建）
+    CPen m_headerPen;     ///< 标题行底部分隔线（惰性创建）
 };

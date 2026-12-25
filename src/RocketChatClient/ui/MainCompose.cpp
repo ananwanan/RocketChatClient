@@ -12,10 +12,13 @@ class CEmojiDlg final : public CDialogEx
 {
 public:
     explicit CEmojiDlg(CWnd* parent) : CDialogEx(IDD_EMOJI, parent) {}
+
     std::wstring selected;
+
 private:
     CFont m_emoji;
     CButton m_buttons[_countof(Emoji::Palette)];
+
     BOOL OnInitDialog() override
     {
         CDialogEx::OnInitDialog();
@@ -24,18 +27,21 @@ private:
         CRect r;
         GetClientRect(&r);
         int width = (r.Width() - 12) / 10, height = (r.Height() - 12) / 6;
-        m_emoji.CreateFont(-(std::min)(height - 8, 25), 0, 0, 0, FW_NORMAL, FALSE, FALSE, 0,
-                           DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, L"Segoe UI Emoji");
+        m_emoji.CreateFont(
+            -(std::min)(height - 8, 25), 0, 0, 0, FW_NORMAL, FALSE, FALSE, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY,
+            0, L"Segoe UI Emoji");
         for (int i = 0; i < _countof(Emoji::Palette); ++i)
         {
             const int x = 6 + i % 10 * width, y = 6 + i / 10 * height;
-            m_buttons[i].Create(Emoji::Palette[i].value, WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON,
-                                CRect(x, y, x + width - 2, y + height - 2), this, IDC_EMOJI_FIRST + i);
+            m_buttons[i].Create(
+                Emoji::Palette[i].value, WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON,
+                CRect(x, y, x + width - 2, y + height - 2), this, IDC_EMOJI_FIRST + i);
             m_buttons[i].SetFont(&m_emoji);
         }
         CenterWindow();
         return TRUE;
     }
+
     BOOL OnCommand(WPARAM wp, LPARAM lp) override
     {
         int id = LOWORD(wp);
@@ -56,12 +62,14 @@ void CMainDlg::Emoji()
 {
     CEmojiDlg dialog(this);
     const auto epoch = m_epoch;
-    if (dialog.DoModal() == IDOK && m_epoch == epoch) Insert(dialog.selected);
+    if (dialog.DoModal() == IDOK && m_epoch == epoch)
+        Insert(dialog.selected);
 }
 
 void CMainDlg::Insert(const std::wstring& value)
 {
-    if (m_closing || m_denied || m_room.encrypted || m_search || m_room.roomId.empty()) return;
+    if (m_closing || m_denied || m_room.encrypted || m_search || m_room.roomId.empty())
+        return;
     auto edit = GetDlgItem(IDC_COMPOSE);
     edit->SetFocus();
     edit->SendMessage(EM_REPLACESEL, TRUE, reinterpret_cast<LPARAM>(value.c_str()));
@@ -70,23 +78,27 @@ void CMainDlg::Insert(const std::wstring& value)
 
 void CMainDlg::Mention(const std::string& username)
 {
-    if (m_search) CancelSearch();
+    if (m_search)
+        CancelSearch();
     const auto text = Text(IDC_COMPOSE);
     DWORD pos = 0;
     SendDlgItemMessage(IDC_COMPOSE, EM_GETSEL, reinterpret_cast<WPARAM>(&pos));
     std::wstring token = pos && pos <= text.size() && !iswspace(text[pos - 1]) ? L" @" : L"@";
-    if (!username.empty()) token += Utf8ToWide(username) + L" ";
+    if (!username.empty())
+        token += Utf8ToWide(username) + L" ";
     Insert(token);
 }
 
 bool CMainDlg::MentionToken(int& start, int& end, std::wstring& filter) const
 {
     if (m_search || m_denied || m_room.encrypted || m_room.roomId.empty() ||
-        (m_room.type == Channel::TYPE_DIRECT && m_room.usernames.size() <= 2)) return false;
+        (m_room.type == Channel::TYPE_DIRECT && m_room.usernames.size() <= 2))
+        return false;
     DWORD a = 0, b = 0;
     ::SendDlgItemMessage(m_hWnd, IDC_COMPOSE, EM_GETSEL, reinterpret_cast<WPARAM>(&a), reinterpret_cast<LPARAM>(&b));
     const auto text = Text(IDC_COMPOSE);
-    if (!a || a != b || b > text.size()) return false;
+    if (!a || a != b || b > text.size())
+        return false;
     end = static_cast<int>(b);
     start = end;
     while (start > 0 && end - start <= 80)
@@ -94,11 +106,13 @@ bool CMainDlg::MentionToken(int& start, int& end, std::wstring& filter) const
         const wchar_t ch = text[--start];
         if (ch == L'@')
         {
-            if (start && (iswalnum(text[start - 1]) || wcschr(L"._-@", text[start - 1]))) return false;
+            if (start && (iswalnum(text[start - 1]) || wcschr(L"._-@", text[start - 1])))
+                return false;
             filter = text.substr(start + 1, end - start - 1);
             return true;
         }
-        if (iswspace(ch) || wcschr(L",;:()[]/\\，。！？", ch)) break;
+        if (iswspace(ch) || wcschr(L",;:()[]/\\，。！？", ch))
+            break;
     }
     return false;
 }
@@ -108,15 +122,18 @@ void CMainDlg::CloseMembers()
     ++m_memberTicket;
     m_memberDue = m_memberMore = 0;
     m_memberFetching = false;
-    if (m_members.GetSafeHwnd()) m_members.ShowWindow(SW_HIDE);
+    if (m_members.GetSafeHwnd())
+        m_members.ShowWindow(SW_HIDE);
 }
 
 void CMainDlg::OnComposeChanged()
 {
-    if (!m_ready || m_closing) return;
+    if (!m_ready || m_closing)
+        return;
     CloseMembers();
     int start, end;
-    if (MentionToken(start, end, m_memberFilter)) m_memberDue = GetTickCount64() + 160;
+    if (MentionToken(start, end, m_memberFilter))
+        m_memberDue = GetTickCount64() + 160;
 }
 
 void CMainDlg::PositionMembers()
@@ -125,23 +142,28 @@ void CMainDlg::PositionMembers()
     GetDlgItem(IDC_COMPOSE)->GetWindowRect(compose);
     ScreenToClient(compose);
     const int height = (std::min)(8, m_members.GetCount()) * m_members.GetItemHeight(0) + 6;
-    m_members.SetWindowPos(&wndTop, compose.left, (std::max)(4, static_cast<int>(compose.top) - height - 4),
-                           (std::min)(360, compose.Width()), height, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+    m_members.SetWindowPos(
+        &wndTop, compose.left, (std::max)(4, static_cast<int>(compose.top) - height - 4),
+        (std::min)(360, compose.Width()), height, SWP_NOACTIVATE | SWP_SHOWWINDOW);
 }
 
 void CMainDlg::FetchMembers(int offset)
 {
     m_memberDue = 0;
     int start, end;
-    if (!MentionToken(start, end, m_memberFilter) || m_memberFetching) return;
+    if (!MentionToken(start, end, m_memberFilter) || m_memberFetching)
+        return;
     m_memberFetching = true;
-    m_api->Members(m_room, WideToUtf8(m_memberFilter), offset,
+    m_api->Members(
+        m_room, WideToUtf8(m_memberFilter), offset,
         Bind([ticket = ++m_memberTicket, offset](CMainDlg& ui, const Api::MemberPage& page) {
-            if (ui.Invalid(page.sessionInvalid) || ticket != ui.m_memberTicket) return;
+            if (ui.Invalid(page.sessionInvalid) || ticket != ui.m_memberTicket)
+                return;
             ui.m_memberFetching = false;
             int start, end;
             std::wstring token;
-            if (!ui.MentionToken(start, end, token) || token != ui.m_memberFilter) return ui.CloseMembers();
+            if (!ui.MentionToken(start, end, token) || token != ui.m_memberFilter)
+                return ui.CloseMembers();
             auto& names = ui.m_memberNames;
             auto& list = ui.m_members;
             if (!offset)
@@ -149,18 +171,23 @@ void CMainDlg::FetchMembers(int offset)
                 names.clear();
                 list.ResetContent();
             }
-            else if (ui.m_memberMore) list.DeleteString(list.GetCount() - 1);
+            else if (ui.m_memberMore)
+                list.DeleteString(list.GetCount() - 1);
             const int before = list.GetCount();
             auto add = [&](const User& u) {
                 if (u.username.empty() || u.userId == ui.m_self.userId || u.username == ui.m_self.username ||
                     u.username.find_first_of(" \t\r\n@") != std::string::npos ||
-                    std::find(names.begin(), names.end(), u.username) != names.end()) return;
+                    std::find(names.begin(), names.end(), u.username) != names.end())
+                    return;
                 auto label = L"@" + Utf8ToWide(u.username);
-                if (!u.displayName.empty() && u.displayName != u.username) label += L"   ·   " + Utf8ToWide(u.displayName);
-                if (list.AddString(label.c_str()) >= 0) names.push_back(u.username);
+                if (!u.displayName.empty() && u.displayName != u.username)
+                    label += L"   ·   " + Utf8ToWide(u.displayName);
+                if (list.AddString(label.c_str()) >= 0)
+                    names.push_back(u.username);
             };
             if (page.success)
-                for (const auto& user : page.users) add(user);
+                for (const auto& user : page.users)
+                    add(user);
             else if (!offset)
             {
                 // 部分部署不允许读取完整成员列表，保留历史发言人候选。
@@ -170,13 +197,16 @@ void CMainDlg::FetchMembers(int offset)
                 {
                     CString label(Utf8ToWide(message.sender.username + " " + message.sender.displayName).c_str());
                     label.MakeLower();
-                    if (needle.IsEmpty() || label.Find(needle) >= 0) add(message.sender);
+                    if (needle.IsEmpty() || label.Find(needle) >= 0)
+                        add(message.sender);
                 }
                 ui.Status(L"暂时无法读取成员列表，仅列出已加载的发言人");
             }
             ui.m_memberMore = page.more && (!offset || list.GetCount() > before) ? page.nextOffset : 0;
-            if (ui.m_memberMore) list.AddString(L"更多成员…");
-            if (list.GetCount() == 0) return ui.CloseMembers();
+            if (ui.m_memberMore)
+                list.AddString(L"更多成员…");
+            if (list.GetCount() == 0)
+                return ui.CloseMembers();
             list.SetCurSel((std::min)(before, list.GetCount() - 1));
             ui.PositionMembers();
         }));
@@ -185,14 +215,15 @@ void CMainDlg::FetchMembers(int offset)
 void CMainDlg::AcceptMention()
 {
     const int index = m_members.GetCurSel();
-    if (index == LB_ERR || m_memberFetching) return;
+    if (index == LB_ERR || m_memberFetching)
+        return;
     GetDlgItem(IDC_COMPOSE)->SetFocus();
     if (index == static_cast<int>(m_memberNames.size()) && m_memberMore)
         return FetchMembers(m_memberMore);
     int start, end;
     std::wstring token;
-    if (index >= static_cast<int>(m_memberNames.size()) || !MentionToken(start, end, token) ||
-        token != m_memberFilter) return CloseMembers();
+    if (index >= static_cast<int>(m_memberNames.size()) || !MentionToken(start, end, token) || token != m_memberFilter)
+        return CloseMembers();
     const auto name = m_memberNames[index];
     CloseMembers();
     SendDlgItemMessage(IDC_COMPOSE, EM_SETSEL, start, end);
@@ -201,23 +232,31 @@ void CMainDlg::AcceptMention()
 
 bool CMainDlg::PasteAttachment()
 {
-    if (m_room.roomId.empty() || m_closing || m_denied || m_room.encrypted || m_search) return false;
+    if (m_room.roomId.empty() || m_closing || m_denied || m_room.encrypted || m_search)
+        return false;
     const auto epoch = m_epoch;
     const UINT png = ::RegisterClipboardFormatW(L"PNG");
     std::vector<std::wstring> files;
     auto image = std::make_shared<MediaQueue::PreviewData>();
-    constexpr size_t limit = 64ull*1024*1024;
+    constexpr size_t limit = 64ull * 1024 * 1024;
     {
-        if (!::OpenClipboard(m_hWnd)) return false;
-        struct Guard { ~Guard() { ::CloseClipboard(); } } guard;
+        if (!::OpenClipboard(m_hWnd))
+            return false;
+
+        struct Guard
+        {
+            ~Guard() { ::CloseClipboard(); }
+        } guard;
+
         if (auto drop = static_cast<HDROP>(::GetClipboardData(CF_HDROP)))
         {
             const UINT count = DragQueryFileW(drop, 0xffffffff, nullptr, 0);
             for (UINT i = 0; i < count; ++i)
             {
                 const auto n = DragQueryFileW(drop, i, nullptr, 0);
-                std::wstring path(n+1, 0);
-                if (!DragQueryFileW(drop,i,path.data(),n+1)) continue;
+                std::wstring path(n + 1, 0);
+                if (!DragQueryFileW(drop, i, path.data(), n + 1))
+                    continue;
                 path.resize(n);
                 files.emplace_back(std::move(path));
             }
@@ -235,19 +274,21 @@ bool CMainDlg::PasteAttachment()
                     memcpy(image->bytes.data(), data, n);
                     ::GlobalUnlock(block);
                 }
-                else image->bytes.clear();
+                else
+                    image->bytes.clear();
             }
         }
-        else if (!::IsClipboardFormatAvailable(CF_BITMAP) && !::IsClipboardFormatAvailable(CF_DIB) &&
-                 !::IsClipboardFormatAvailable(CF_DIBV5)) return false;
+        else if (
+            !::IsClipboardFormatAvailable(CF_BITMAP) && !::IsClipboardFormatAvailable(CF_DIB) &&
+            !::IsClipboardFormatAvailable(CF_DIBV5))
+            return false;
         if (files.empty() && image->bytes.empty())
         {
             // 由系统把 DIB / DIBV5 转成位图，避免手工解析不可信的调色板和行跨度。
             auto bitmap = static_cast<HBITMAP>(::GetClipboardData(CF_BITMAP));
             BITMAP bm{};
-            if (bitmap && ::GetObject(bitmap, sizeof(bm), &bm) &&
-                bm.bmWidth > 0 && bm.bmHeight > 0 && bm.bmWidth <= 16384 && bm.bmHeight <= 16384 &&
-                4ull*bm.bmWidth*bm.bmHeight <= limit)
+            if (bitmap && ::GetObject(bitmap, sizeof(bm), &bm) && bm.bmWidth > 0 && bm.bmHeight > 0 &&
+                bm.bmWidth <= 16384 && bm.bmHeight <= 16384 && 4ull * bm.bmWidth * bm.bmHeight <= limit)
             {
                 BITMAPINFO info{};
                 info.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
@@ -256,19 +297,22 @@ bool CMainDlg::PasteAttachment()
                 info.bmiHeader.biWidth = image->width = bm.bmWidth;
                 image->height = bm.bmHeight;
                 info.bmiHeader.biHeight = -bm.bmHeight;
-                image->pixels.resize(4ull*bm.bmWidth*bm.bmHeight);
+                image->pixels.resize(4ull * bm.bmWidth * bm.bmHeight);
                 CClientDC dc(this);
-                if (::GetDIBits(dc.GetSafeHdc(), bitmap, 0, bm.bmHeight, image->pixels.data(),
-                                &info, DIB_RGB_COLORS) != bm.bmHeight) image->pixels.clear();
+                if (::GetDIBits(dc.GetSafeHdc(), bitmap, 0, bm.bmHeight, image->pixels.data(), &info, DIB_RGB_COLORS) !=
+                    bm.bmHeight)
+                    image->pixels.clear();
             }
         }
     }
-    if (m_epoch != epoch || m_closing) return true;
+    if (m_epoch != epoch || m_closing)
+        return true;
     if (!files.empty())
     {
         for (auto& file : files)
         {
-            if (m_closing || epoch != m_epoch) break;
+            if (m_closing || epoch != m_epoch)
+                break;
             Upload(file, false);
         }
         return true;
@@ -283,9 +327,10 @@ bool CMainDlg::PasteAttachment()
     p.file = L"clipboard.png";
     p.room = m_room.roomId;
     p.label = CChannelListCtrl::FormatName(m_room);
-    if (MessageBox((L"将剪贴板图片发送到 " + p.label + L"？").c_str(), L"发送图片",
-                   MB_YESNO | MB_DEFBUTTON2) == IDYES && epoch == m_epoch &&
-        !m_closing && !m_denied && !m_room.encrypted && !m_search) Submit(p);
+    if (MessageBox((L"将剪贴板图片发送到 " + p.label + L"？").c_str(), L"发送图片", MB_YESNO | MB_DEFBUTTON2) ==
+            IDYES &&
+        epoch == m_epoch && !m_closing && !m_denied && !m_room.encrypted && !m_search)
+        Submit(p);
     return true;
 }
 
@@ -294,17 +339,22 @@ LRESULT CMainDlg::ComposeEdit::WindowProc(UINT message, WPARAM wp, LPARAM lp)
     if ((message == WM_PASTE || message == WM_CONTEXTMENU) && IsWindowEnabled())
     {
         auto owner = static_cast<CMainDlg*>(GetParent());
-        if (message == WM_PASTE && owner && owner->m_ready && owner->PasteAttachment()) return 0;
+        if (message == WM_PASTE && owner && owner->m_ready && owner->PasteAttachment())
+            return 0;
         if (message == WM_CONTEXTMENU && owner && owner->m_ready &&
             (::IsClipboardFormatAvailable(CF_HDROP) || ::IsClipboardFormatAvailable(CF_BITMAP) ||
              ::IsClipboardFormatAvailable(::RegisterClipboardFormatW(L"PNG"))))
         {
             CPoint pt(lp);
-            if (pt == CPoint(-1,-1)) { pt = GetCaretPos(); ClientToScreen(&pt); }
+            if (pt == CPoint(-1, -1))
+            {
+                pt = GetCaretPos();
+                ClientToScreen(&pt);
+            }
             CMenu menu;
             menu.CreatePopupMenu();
             int begin{}, end{};
-            GetSel(begin,end);
+            GetSel(begin, end);
             const UINT selected = MF_STRING | (begin == end ? MF_GRAYED : 0);
             menu.AppendMenu(MF_STRING | (CanUndo() ? 0 : MF_GRAYED), WM_UNDO, L"撤销");
             menu.AppendMenu(selected, WM_CUT, L"剪切");
@@ -312,13 +362,15 @@ LRESULT CMainDlg::ComposeEdit::WindowProc(UINT message, WPARAM wp, LPARAM lp)
             menu.AppendMenu(MF_STRING, WM_PASTE, L"粘贴图片或文件…\tCtrl+V");
             menu.AppendMenu(MF_STRING, EM_SETSEL, L"全选");
             const auto epoch = owner->m_epoch;
-            const auto action = menu.TrackPopupMenu(TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_NONOTIFY,
-                                                     pt.x, pt.y, this);
-            if (epoch != owner->m_epoch || owner->m_closing || !GetSafeHwnd()) return 0;
-            if (action == EM_SETSEL) SetSel(0,-1);
-            else if (action) SendMessage(action);
+            const auto action = menu.TrackPopupMenu(TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_NONOTIFY, pt.x, pt.y, this);
+            if (epoch != owner->m_epoch || owner->m_closing || !GetSafeHwnd())
+                return 0;
+            if (action == EM_SETSEL)
+                SetSel(0, -1);
+            else if (action)
+                SendMessage(action);
             return 0;
         }
     }
-    return CEdit::WindowProc(message,wp,lp);
+    return CEdit::WindowProc(message, wp, lp);
 }

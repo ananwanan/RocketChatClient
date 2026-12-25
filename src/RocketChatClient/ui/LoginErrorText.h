@@ -41,8 +41,7 @@ inline std::wstring BuildLoginErrorText(const LoginOutcome& outcome)
         // 去掉冗余前缀后附在建议之后
         std::wstring detail = Utf8ToWide(outcome.message);
         const std::wstring prefix = L"网络请求失败：";
-        if (detail.size() >= prefix.size() &&
-            detail.compare(0, prefix.size(), prefix) == 0)
+        if (detail.size() >= prefix.size() && detail.compare(0, prefix.size(), prefix) == 0)
         {
             detail = detail.substr(prefix.size());
         }
@@ -60,4 +59,4 @@ inline std::wstring BuildLoginErrorText(const LoginOutcome& outcome)
     }
 }
 
-} // namespace UiLoginText
+}  // namespace UiLoginText

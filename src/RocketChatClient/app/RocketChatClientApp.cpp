@@ -104,9 +104,10 @@ BOOL CRocketChatClientApp::InitInstance()
             if (cfg.profiles.empty() && !cfg.serverUrl.empty())
             {
                 std::string user, pass;
-                if (cfg.rememberMe && CredentialStore::Read(AppConstants::kCredentialTarget, &user, &pass)
-                    == CredentialReadResult::Success && user == cfg.username &&
-                    CredentialStore::Write(AppConstants::Target(cfg.serverUrl), user, pass))
+                if (cfg.rememberMe &&
+                    CredentialStore::Read(AppConstants::kCredentialTarget, &user, &pass) ==
+                        CredentialReadResult::Success &&
+                    user == cfg.username && CredentialStore::Write(AppConstants::Target(cfg.serverUrl), user, pass))
                     CredentialStore::Delete(AppConstants::kCredentialTarget);
                 cfg.profiles[cfg.serverUrl] = {cfg.username, cfg.rememberMe};
                 CConfig::Instance().SetSettings(cfg);
@@ -117,7 +118,11 @@ BOOL CRocketChatClientApp::InitInstance()
                 // 用户可能取消了仍在执行的自动登录，不能让其迟到的结果覆盖手动选择。
                 m_httpClient->Shutdown();
                 m_api.reset();
-                if (!m_httpClient->Initialize(&error)) { AfxMessageBox(L"无法重新初始化网络"); break; }
+                if (!m_httpClient->Initialize(&error))
+                {
+                    AfxMessageBox(L"无法重新初始化网络");
+                    break;
+                }
                 m_api = std::make_unique<RocketChatClientApi>(m_httpClient.get());
             }
         }
@@ -126,7 +131,8 @@ BOOL CRocketChatClientApp::InitInstance()
             CLoginDlg loginDlg(m_api.get(), nullptr, loginNotice);
             auto result = loginDlg.DoModal();
             m_pMainWnd = nullptr;
-            if (result != IDOK) break;
+            if (result != IDOK)
+                break;
         }
         INT_PTR result;
         {
@@ -199,7 +205,8 @@ bool CRocketChatClientApp::TryAutoLogin(std::wstring* failureNotice)
         CLogger::Instance().Warn("未尝试自动登录：凭据库读取失败：" + credError);
         return false;
     }
-    if (readResult == CredentialReadResult::NotFound || credUser.empty() || credPass.empty() || credUser != settings.username)
+    if (readResult == CredentialReadResult::NotFound || credUser.empty() || credPass.empty() ||
+        credUser != settings.username)
     {
         // 无已存凭据（如被外部清理）：由用户在登录框手动输入密码
         CLogger::Instance().Info("未尝试自动登录：凭据库无已存凭据");
@@ -216,11 +223,10 @@ bool CRocketChatClientApp::TryAutoLogin(std::wstring* failureNotice)
     }
 
     // ---- 展示自动登录过渡框（静默登录；用户可取消转手动登录）----
-    CLogger::Instance().Info("尝试自动登录（user=" + credUser + "，server=" +
-                             m_api->GetServerUrl() + "）");
+    CLogger::Instance().Info("尝试自动登录（user=" + credUser + "，server=" + m_api->GetServerUrl() + "）");
     CAutoLoginDlg dlg(m_api.get(), credUser, credPass);
     credUser.clear();
-    credPass.clear();    // 明文密码不多保留（对话框内部另存副本，析构时清除）
+    credPass.clear();  // 明文密码不多保留（对话框内部另存副本，析构时清除）
     if (dlg.DoModal() == IDOK)
     {
         return true;
@@ -243,8 +249,9 @@ void CRocketChatClientApp::LogoutAndShutdown()
     // 注销请求，届时结果记入日志），故无需担心 API 销毁后仍有回调。
     // 无论服务器结果如何，Logout 都会清除本地会话（B1 语义：残留已失效令牌比
     // 清除更糟），因此超时路径也不会遗留"假装在线"的会话。
-    if (m_httpClient) m_httpClient->CancelAll();
-    HANDLE doneEvent = nullptr;    // 注销完成事件（Shutdown 之后才关闭，见下）
+    if (m_httpClient)
+        m_httpClient->CancelAll();
+    HANDLE doneEvent = nullptr;  // 注销完成事件（Shutdown 之后才关闭，见下）
 
     if (m_api != nullptr && m_api->IsLoggedIn())
     {
@@ -255,21 +262,19 @@ void CRocketChatClientApp::LogoutAndShutdown()
             CLogger::Instance().Warn("退出注销：等待事件创建失败，转为不等待（Shutdown 仍会投递回调）");
         }
 
-        m_api->Logout([doneEvent](const LogoutOutcome& outcome)
+        m_api->Logout([doneEvent](const LogoutOutcome& outcome) {
+            // 工作线程：只记日志（消息不含敏感信息），不碰 UI
+            CLogger::Instance().Info("退出注销完成：" + outcome.message);
+            if (doneEvent != nullptr)
             {
-                // 工作线程：只记日志（消息不含敏感信息），不碰 UI
-                CLogger::Instance().Info("退出注销完成：" + outcome.message);
-                if (doneEvent != nullptr)
-                {
-                    ::SetEvent(doneEvent);
-                }
-            });
+                ::SetEvent(doneEvent);
+            }
+        });
 
-        if (doneEvent != nullptr &&
-            ::WaitForSingleObject(doneEvent, kLogoutWaitMs) != WAIT_OBJECT_0)
+        if (doneEvent != nullptr && ::WaitForSingleObject(doneEvent, kLogoutWaitMs) != WAIT_OBJECT_0)
         {
-            CLogger::Instance().Warn("退出注销等待超时（" + std::to_string(kLogoutWaitMs) +
-                                     "ms），注销请求仍在途；Shutdown 将投递其回调");
+            CLogger::Instance().Warn(
+                "退出注销等待超时（" + std::to_string(kLogoutWaitMs) + "ms），注销请求仍在途；Shutdown 将投递其回调");
         }
     }
     else if (m_api != nullptr)

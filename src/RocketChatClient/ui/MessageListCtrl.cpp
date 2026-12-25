@@ -30,44 +30,44 @@ namespace
 {
 
 // ---- 布局常量（像素）----
-constexpr int kRowSideMargin = 12;        ///< 行内容距控件左右边缘
-constexpr int kAvatarSize = 34;           ///< 头像占位圆形直径
-constexpr int kAvatarGap = 8;             ///< 头像与气泡/头行的水平间距
-constexpr int kBubbleMaxWidth = 480;      ///< 气泡最大宽度（换行宽度与控件宽度解耦的上限）
-constexpr int kBubbleMinAvailable = 80;   ///< 极窄窗口时气泡可用宽度兜底
-constexpr int kBubblePadX = 12;           ///< 气泡内边距（水平）
-constexpr int kBubblePadY = 8;            ///< 气泡内边距（垂直）
-constexpr int kBubbleRadius = 12;         ///< 气泡圆角半径
-constexpr int kHeaderHeight = 22;         ///< 昵称/时间头行高度
-constexpr int kHeaderGap = 2;             ///< 头行与气泡的垂直间距
-constexpr int kRowGap = 8;                ///< 行与行的垂直间距
-constexpr long long kGroupWindowMs = 5 * 60 * 1000;   ///< 同发送者连续消息合并窗口（5 分钟）
-constexpr int kSystemRowHeight = 28;      ///< 系统消息行高（单行居中）
-constexpr int kTextFallbackLineHeight = 18;   ///< 无 DC 时文本测量的单行高度估计
+constexpr int kRowSideMargin = 12;                   ///< 行内容距控件左右边缘
+constexpr int kAvatarSize = 34;                      ///< 头像占位圆形直径
+constexpr int kAvatarGap = 8;                        ///< 头像与气泡/头行的水平间距
+constexpr int kBubbleMaxWidth = 480;                 ///< 气泡最大宽度（换行宽度与控件宽度解耦的上限）
+constexpr int kBubbleMinAvailable = 80;              ///< 极窄窗口时气泡可用宽度兜底
+constexpr int kBubblePadX = 12;                      ///< 气泡内边距（水平）
+constexpr int kBubblePadY = 8;                       ///< 气泡内边距（垂直）
+constexpr int kBubbleRadius = 12;                    ///< 气泡圆角半径
+constexpr int kHeaderHeight = 22;                    ///< 昵称/时间头行高度
+constexpr int kHeaderGap = 2;                        ///< 头行与气泡的垂直间距
+constexpr int kRowGap = 8;                           ///< 行与行的垂直间距
+constexpr long long kGroupWindowMs = 5 * 60 * 1000;  ///< 同发送者连续消息合并窗口（5 分钟）
+constexpr int kSystemRowHeight = 28;                 ///< 系统消息行高（单行居中）
+constexpr int kTextFallbackLineHeight = 18;          ///< 无 DC 时文本测量的单行高度估计
 
 // ---- 滚动常量 ----
-constexpr int kScrollLinePixels = 30;     ///< 滚动"一行"的像素数（滚动条/键盘行滚动）
-constexpr int kWheelLinesPerNotch = 3;    ///< 滚轮一格折算的行数
-constexpr int kLoadMoreTopThreshold = 160;///< 距顶部该像素内视为"到顶"，触发加载更早历史
-constexpr int kDefaultClientWidth = 640;  ///< 句柄未就绪时布局兜底宽度
-constexpr int kDefaultClientHeight = 480; ///< 句柄未就绪时可见区兜底高度
+constexpr int kScrollLinePixels = 30;       ///< 滚动"一行"的像素数（滚动条/键盘行滚动）
+constexpr int kWheelLinesPerNotch = 3;      ///< 滚轮一格折算的行数
+constexpr int kLoadMoreTopThreshold = 160;  ///< 距顶部该像素内视为"到顶"，触发加载更早历史
+constexpr int kDefaultClientWidth = 640;    ///< 句柄未就绪时布局兜底宽度
+constexpr int kDefaultClientHeight = 480;   ///< 句柄未就绪时可见区兜底高度
 
 // ---- 配色 ----
 
 /// \brief 头像占位配色（8 色；昵称同色。白字粗体首字母在全部色上可读）。
 const COLORREF kAvatarColors[] = {
-    RGB(91, 155, 213),    // 蓝
-    RGB(112, 173, 71),    // 绿
-    RGB(237, 125, 49),    // 橙
-    RGB(112, 48, 160),    // 紫
-    RGB(0, 176, 240),     // 青
-    RGB(192, 57, 43),     // 红
-    RGB(0, 150, 136),     // 蓝绿
-    RGB(63, 81, 181),     // 靛
+    RGB(91, 155, 213),  // 蓝
+    RGB(112, 173, 71),  // 绿
+    RGB(237, 125, 49),  // 橙
+    RGB(112, 48, 160),  // 紫
+    RGB(0, 176, 240),   // 青
+    RGB(192, 57, 43),   // 红
+    RGB(0, 150, 136),   // 蓝绿
+    RGB(63, 81, 181),   // 靛
 };
 
-const wchar_t kAttachmentPlaceholder[] = L"（附件）";   ///< 空文本消息的气泡占位（F2 前）
-const wchar_t kFallbackNickname[] = L"用户";            ///< 发送者无任何名字时的兜底昵称
+const wchar_t kAttachmentPlaceholder[] = L"（附件）";  ///< 空文本消息的气泡占位（F2 前）
+const wchar_t kFallbackNickname[] = L"用户";           ///< 发送者无任何名字时的兜底昵称
 
 /// \brief 消息时间文本：同日 HH:mm / 同年 MM-dd HH:mm / 跨年 yyyy-MM-dd HH:mm。
 ///        时间未知（timestampMs <= 0）返回空串（头行不显示时间）。
@@ -81,11 +81,11 @@ std::wstring FormatMessageTime(long long timestampMs)
     const CTime now = CTime::GetCurrentTime();
     const auto hour = messageTime.GetHour(), minute = messageTime.GetMinute();
     if (messageTime.GetYear() != now.GetYear())
-        return fmt::format(L"{:04}-{:02}-{:02} {:02}:{:02}", messageTime.GetYear(),
-                           messageTime.GetMonth(), messageTime.GetDay(), hour, minute);
+        return fmt::format(
+            L"{:04}-{:02}-{:02} {:02}:{:02}", messageTime.GetYear(), messageTime.GetMonth(), messageTime.GetDay(), hour,
+            minute);
     if (messageTime.GetMonth() != now.GetMonth() || messageTime.GetDay() != now.GetDay())
-        return fmt::format(L"{:02}-{:02} {:02}:{:02}", messageTime.GetMonth(),
-                           messageTime.GetDay(), hour, minute);
+        return fmt::format(L"{:02}-{:02} {:02}:{:02}", messageTime.GetMonth(), messageTime.GetDay(), hour, minute);
     return fmt::format(L"{:02}:{:02}", hour, minute);
 }
 
@@ -105,12 +105,14 @@ int HashColorIndex(const std::string& senderId)
 /// \brief 整数夹取到 [lo, hi]。
 int ClampInt(int value, int lo, int hi)
 {
-    if (value < lo) return lo;
-    if (value > hi) return hi;
+    if (value < lo)
+        return lo;
+    if (value > hi)
+        return hi;
     return value;
 }
 
-} // namespace
+}  // namespace
 
 BEGIN_MESSAGE_MAP(CMessageListCtrl, CWnd)
     ON_WM_PAINT()
@@ -157,8 +159,7 @@ void CMessageListCtrl::SetSelfUserId(const std::string& userId)
     // 再整体重布局（滚动位置保持）
     for (RowLayout& row : m_rows)
     {
-        row.isSelf = !row.isSystem && !m_selfUserId.empty() &&
-                     !row.senderId.empty() && row.senderId == m_selfUserId;
+        row.isSelf = !row.isSystem && !m_selfUserId.empty() && !row.senderId.empty() && row.senderId == m_selfUserId;
     }
     RecomputeAllRows();
     if (::IsWindow(m_hWnd))
@@ -189,7 +190,7 @@ void CMessageListCtrl::SetMessages(const std::vector<Message>& oldestFirst)
     }
 
     RecomputeAllRows();
-    m_scrollPos = MaxScroll();    // 滚动到底部（最新消息可见，聊天惯例）
+    m_scrollPos = MaxScroll();  // 滚动到底部（最新消息可见，聊天惯例）
     UpdateScrollbar();
     if (::IsWindow(m_hWnd))
     {
@@ -246,13 +247,12 @@ void CMessageListCtrl::SetLoadMoreCallback(std::function<void()> callback)
 bool CMessageListCtrl::CanReuse(const RowLayout& row, const Message& m)
 {
     // Replies also depend on their parent, which may have been edited or paged in.
-    return !row.wasReply && m.threadId.empty() && !m.removed &&
-           row.timestampMs == m.timestampMs && row.senderId == m.sender.userId &&
-           row.isSystem == m.isSystem && row.edited == m.isEdited &&
+    return !row.wasReply && m.threadId.empty() && !m.removed && row.timestampMs == m.timestampMs &&
+           row.senderId == m.sender.userId && row.isSystem == m.isSystem && row.edited == m.isEdited &&
            row.replyCount == m.replyCount && row.attachment == m.attachment &&
            row.senderLabel == (m.sender.displayName.empty() ? m.sender.username : m.sender.displayName) &&
-           row.sourceText == m.text && row.quotedText == m.quotedText &&
-           row.filePath == m.filePath && row.encrypted == m.encrypted && row.media == m.MediaType();
+           row.sourceText == m.text && row.quotedText == m.quotedText && row.filePath == m.filePath &&
+           row.encrypted == m.encrypted && row.media == m.MediaType();
 }
 
 CMessageListCtrl::RowLayout CMessageListCtrl::BuildRowLayout(const Message& message) const
@@ -263,8 +263,7 @@ CMessageListCtrl::RowLayout CMessageListCtrl::BuildRowLayout(const Message& mess
     row.timestampMs = message.timestampMs;
     row.isSystem = message.isSystem;
     row.edited = message.isEdited;
-    row.isSelf = !row.isSystem && !m_selfUserId.empty() &&
-                 !row.senderId.empty() && row.senderId == m_selfUserId;
+    row.isSelf = !row.isSystem && !m_selfUserId.empty() && !row.senderId.empty() && row.senderId == m_selfUserId;
 
     // 绘制缓存：UTF-8 → UTF-16 一次性转换（绘制路径零转换）
     row.sourceText = message.text;
@@ -275,8 +274,11 @@ CMessageListCtrl::RowLayout CMessageListCtrl::BuildRowLayout(const Message& mess
     row.filePath = message.filePath;
     row.encrypted = message.encrypted;
     if (!message.removed && !message.encrypted && !message.UploadPath(m_server).empty())
-        row.fileAction = row.media == Message::Media::Image ? L"预览图片" :
-                         row.media == Message::Media::Video ? L"播放视频" : L"查看附件";
+        row.fileAction =
+            row.media == Message::Media::Image ? L"预览图片"
+            : row.media == Message::Media::Video
+                ? L"播放视频"
+                : L"查看附件";
     const auto links = message.WebLinks();
     if (!links.empty() && !message.removed && !message.encrypted)
         row.linkAction = links.size() == 1 ? L"打开链接" : L"打开链接 (" + std::to_wstring(links.size()) + L")";
@@ -284,7 +286,8 @@ CMessageListCtrl::RowLayout CMessageListCtrl::BuildRowLayout(const Message& mess
     row.wasReply = !message.threadId.empty();
     row.senderLabel = message.sender.displayName.empty() ? message.sender.username : message.sender.displayName;
     row.text = Utf8ToWide(message.text);
-    if (message.isSystem) Emoji::Expand(row.text);
+    if (message.isSystem)
+        Emoji::Expand(row.text);
     else if (!message.removed)
     {
         row.formulas = Latex::Preview(row.text, [](std::wstring& display) {
@@ -297,18 +300,25 @@ CMessageListCtrl::RowLayout CMessageListCtrl::BuildRowLayout(const Message& mess
     {
         auto quoted = Utf8ToWide(message.quotedText);
         Emoji::Expand(quoted);
-        if (quoted.size() > 160) quoted = quoted.substr(0, 160) + L"…";
+        if (quoted.size() > 160)
+            quoted = quoted.substr(0, 160) + L"…";
         row.PrependQuote(L"▎ " + quoted + L"\r\n");
     }
     if (!message.attachment.empty())
     {
-        if (!row.text.empty()) row.text += L"\r\n";
-        row.text += (row.media == Message::Media::Image ? L"图片  " :
-                     row.media == Message::Media::Video ? L"视频  " : L"附件  ") + Utf8ToWide(message.attachment);
+        if (!row.text.empty())
+            row.text += L"\r\n";
+        row.text +=
+            (row.media == Message::Media::Image ? L"图片  "
+             : row.media == Message::Media::Video
+                 ? L"视频  "
+                 : L"附件  ") +
+            Utf8ToWide(message.attachment);
     }
     if (message.replyCount > 0)
         row.text += L"\r\n↳ " + std::to_wstring(message.replyCount) + L" 条回复";
-    if (message.removed) row.text = L"（消息已删除）";
+    if (message.removed)
+        row.text = L"（消息已删除）";
     std::wstring nickname = Utf8ToWide(message.sender.displayName);
     if (nickname.empty())
     {
@@ -334,9 +344,8 @@ CMessageListCtrl::RowLayout CMessageListCtrl::BuildRowLayout(const Message& mess
 
 bool CMessageListCtrl::Grouped(const RowLayout& row, const RowLayout* prev)
 {
-    return prev && !row.edited && !prev->isSystem && !row.isSystem &&
-           !row.senderId.empty() && prev->senderId == row.senderId &&
-           prev->timestampMs > 0 && row.timestampMs >= prev->timestampMs &&
+    return prev && !row.edited && !prev->isSystem && !row.isSystem && !row.senderId.empty() &&
+           prev->senderId == row.senderId && prev->timestampMs > 0 && row.timestampMs >= prev->timestampMs &&
            row.timestampMs - prev->timestampMs <= kGroupWindowMs;
 }
 
@@ -374,7 +383,8 @@ void CMessageListCtrl::ComputeRowGeometry(RowLayout& row, const RowLayout* prev,
     int measuredW = 0;
     int measuredH = 0;
     row.emoji = Emoji::Measure(body, wrapWidth, measuredW, measuredH, row.formulas);
-    if (!row.emoji) MeasureText(body, wrapWidth, &measuredW, &measuredH);
+    if (!row.emoji)
+        MeasureText(body, wrapWidth, &measuredW, &measuredH);
 
     row.bubbleW = ClampInt(measuredW + 2 * kBubblePadX, 2 * kBubblePadX + 8, available);
     if (row.ActionHeight())
@@ -382,7 +392,8 @@ void CMessageListCtrl::ComputeRowGeometry(RowLayout& row, const RowLayout* prev,
         const int minWidth = !row.fileAction.empty() && !row.linkAction.empty() ? 226 : 124;
         row.bubbleW = (std::min)(available, (std::max)(minWidth, row.bubbleW));
     }
-    if (row.PreviewHeight()) row.bubbleW = (std::min)(available, (std::max)(264, row.bubbleW));
+    if (row.PreviewHeight())
+        row.bubbleW = (std::min)(available, (std::max)(264, row.bubbleW));
     row.bubbleH = measuredH + 2 * kBubblePadY + row.ActionHeight() + row.PreviewHeight();
     const int headerBlock = row.grouped ? 0 : (kHeaderHeight + kHeaderGap);
     row.height = headerBlock + row.bubbleH + kRowGap;
@@ -413,7 +424,7 @@ void CMessageListCtrl::RecomputeAllRows()
     }
     if (clientWidth <= 0)
     {
-        clientWidth = kDefaultClientWidth;    // 句柄未就绪兜底（WM_SIZE 后会纠正）
+        clientWidth = kDefaultClientWidth;  // 句柄未就绪兜底（WM_SIZE 后会纠正）
     }
     m_lastClientWidth = clientWidth;
 
@@ -435,14 +446,19 @@ void CMessageListCtrl::RebuildPrefixSums()
     {
         auto& head = m_rows[i];
         size_t end = i + 1;
-        while (end < m_rows.size() && m_rows[end].grouped) ++end;
+        while (end < m_rows.size() && m_rows[end].grouped)
+            ++end;
         head.groupSize = end - i;
         head.folded = head.groupSize > 1 && m_folded.count(head.id);
         for (size_t j = i; j < end; ++j)
         {
             auto& row = m_rows[j];
             row.hidden = j != i && head.folded;
-            if (j != i) { row.groupSize = 1; row.folded = false; }
+            if (j != i)
+            {
+                row.groupSize = 1;
+                row.folded = false;
+            }
             m_prefix[j + 1] = m_prefix[j] + (row.hidden ? 0 : row.height);
         }
         i = end;
@@ -452,17 +468,21 @@ void CMessageListCtrl::RebuildPrefixSums()
 void CMessageListCtrl::RevealNewTail(const std::string& previousTail)
 {
     // 返回会话或收到新消息时，不要把新增的同组发言折叠成已读。
-    if (m_folded.empty() || m_rows.empty() || m_rows.back().id == previousTail || !m_rows.back().grouped) return;
+    if (m_folded.empty() || m_rows.empty() || m_rows.back().id == previousTail || !m_rows.back().grouped)
+        return;
     size_t head = m_rows.size() - 1;
-    while (head && m_rows[head].grouped) --head;
+    while (head && m_rows[head].grouped)
+        --head;
     m_folded.erase(m_rows[head].id);
 }
 
 void CMessageListCtrl::ToggleMessages(const std::string& id)
 {
-    if (id.empty()) return;
+    if (id.empty())
+        return;
     ClearSelection();
-    if (!m_folded.erase(id)) m_folded.insert(id);
+    if (!m_folded.erase(id))
+        m_folded.insert(id);
     RebuildPrefixSums();
     m_scrollPos = ClampInt(m_scrollPos, 0, MaxScroll());
     UpdateScrollbar();
@@ -543,7 +563,7 @@ void CMessageListCtrl::UpdateScrollbar()
     si.cbSize = sizeof(si);
     si.fMask = SIF_RANGE | SIF_PAGE | SIF_POS | SIF_DISABLENOSCROLL;
     si.nMin = 0;
-    si.nMax = TotalHeight() > 0 ? TotalHeight() - 1 : 0;    // 位置域 = 0..(nMax - nPage + 1)
+    si.nMax = TotalHeight() > 0 ? TotalHeight() - 1 : 0;  // 位置域 = 0..(nMax - nPage + 1)
     si.nPage = clientHeight > 0 ? clientHeight : 1;
     si.nPos = m_scrollPos;
     SetScrollInfo(SB_VERT, &si, TRUE);
@@ -574,7 +594,7 @@ void CMessageListCtrl::NotifyLoadMoreAtTop() const
     }
     if (m_scrollPos <= kLoadMoreTopThreshold)
     {
-        m_loadMoreCallback();    // 同步回调；重入防护由父窗口"加载中"标志承担
+        m_loadMoreCallback();  // 同步回调；重入防护由父窗口"加载中"标志承担
     }
 }
 
@@ -596,7 +616,7 @@ void CMessageListCtrl::OnPaint()
     CDC memDC;
     if (!memDC.CreateCompatibleDC(&dc))
     {
-        DrawContent(&dc);    // 兜底：直接在绘画 DC 上绘制
+        DrawContent(&dc);  // 兜底：直接在绘画 DC 上绘制
         return;
     }
     CBitmap memBmp;
@@ -613,7 +633,7 @@ void CMessageListCtrl::OnPaint()
 
 BOOL CMessageListCtrl::OnEraseBkgnd(CDC* /*pDC*/)
 {
-    return TRUE;    // 背景由 OnPaint 全量绘制（双缓冲），无需擦除
+    return TRUE;  // 背景由 OnPaint 全量绘制（双缓冲），无需擦除
 }
 
 void CMessageListCtrl::OnSize(UINT /*nType*/, int /*cx*/, int /*cy*/)
@@ -624,16 +644,21 @@ void CMessageListCtrl::OnSize(UINT /*nType*/, int /*cx*/, int /*cy*/)
     }
     CRect rc;
     GetClientRect(&rc);
-    if (rc.IsRectEmpty()) return;
+    if (rc.IsRectEmpty())
+        return;
     const bool follow = TotalHeight() - m_lastClientHeight - m_scrollPos < 12;
     int first = 0, last = 0;
     VisibleRange(&first, &last);
     const int inset = first < last ? m_scrollPos - m_prefix[first] : 0;
     m_lastClientHeight = rc.Height();
-    if (rc.Width() != m_lastClientWidth) RecomputeAllRows();
-    if (follow) m_scrollPos = MaxScroll();
-    else if (first < last) m_scrollPos = ClampInt(m_prefix[first] + inset, 0, MaxScroll());
-    else m_scrollPos = ClampInt(m_scrollPos, 0, MaxScroll());
+    if (rc.Width() != m_lastClientWidth)
+        RecomputeAllRows();
+    if (follow)
+        m_scrollPos = MaxScroll();
+    else if (first < last)
+        m_scrollPos = ClampInt(m_prefix[first] + inset, 0, MaxScroll());
+    else
+        m_scrollPos = ClampInt(m_scrollPos, 0, MaxScroll());
     UpdateScrollbar();
     Invalidate(FALSE);
 }
@@ -685,7 +710,7 @@ void CMessageListCtrl::OnVScroll(UINT nSBCode, UINT nPos, CScrollBar* /*pScrollB
 
 BOOL CMessageListCtrl::OnMouseWheel(UINT /*nFlags*/, short zDelta, CPoint /*pt*/)
 {
-    const int notches = zDelta / WHEEL_DELTA;    // 一格 ±1；多格滚轮自然折算
+    const int notches = zDelta / WHEEL_DELTA;  // 一格 ±1；多格滚轮自然折算
     if (notches != 0)
     {
         ScrollByPixels(-notches * kScrollLinePixels * kWheelLinesPerNotch);
@@ -754,14 +779,19 @@ void CMessageListCtrl::OnKeyDown(UINT nChar, UINT nRepCnt, UINT nFlags)
 
 void CMessageListCtrl::ShowThumbnails(bool enabled)
 {
-    if (m_showThumbnails == enabled) return;
+    if (m_showThumbnails == enabled)
+        return;
     const auto position = Remember();
     const bool follow = AtEnd();
     m_showThumbnails = enabled;
     m_thumbnails.clear();
-    for (auto& row : m_rows) row.thumbnails = enabled;
+    for (auto& row : m_rows)
+        row.thumbnails = enabled;
     RecomputeAllRows();
-    if (follow) ToEnd(); else Restore(position);
+    if (follow)
+        ToEnd();
+    else
+        Restore(position);
     Invalidate(FALSE);
 }
 
@@ -772,7 +802,8 @@ std::string CMessageListCtrl::NextThumbnail() const
     for (int i = first; i < last; ++i)
     {
         const auto& r = m_rows[i];
-        if (!r.hidden && r.PreviewHeight() && !m_thumbnails.count(r.filePath)) return r.id;
+        if (!r.hidden && r.PreviewHeight() && !m_thumbnails.count(r.filePath))
+            return r.id;
     }
     return {};
 }
@@ -784,8 +815,9 @@ void CMessageListCtrl::Thumbnail(const std::string& path, MediaQueue::PreviewPtr
         int first{}, last{};
         VisibleRange(&first, &last);
         std::erase_if(m_thumbnails, [&](const auto& entry) {
-            for (int i=first; i<last; ++i)
-                if (!m_rows[i].hidden && m_rows[i].filePath == entry.first) return false;
+            for (int i = first; i < last; ++i)
+                if (!m_rows[i].hidden && m_rows[i].filePath == entry.first)
+                    return false;
             return true;
         });
     }
@@ -797,10 +829,11 @@ namespace
 {
 void FitImage(CDC* dc, CRect area, const MediaQueue::PreviewData& image, bool cover)
 {
-    if (area.IsRectEmpty() || !image.width || !image.height || image.pixels.empty()) return;
-    const double sx = double(area.Width())/image.width, sy = double(area.Height())/image.height;
-    const double scale = cover ? (std::max)(sx,sy) : (std::min)(sx,sy);
-    const int w = (std::max)(1,int(image.width*scale)), h = (std::max)(1,int(image.height*scale));
+    if (area.IsRectEmpty() || !image.width || !image.height || image.pixels.empty())
+        return;
+    const double sx = double(area.Width()) / image.width, sy = double(area.Height()) / image.height;
+    const double scale = cover ? (std::max)(sx, sy) : (std::min)(sx, sy);
+    const int w = (std::max)(1, int(image.width * scale)), h = (std::max)(1, int(image.height * scale));
     const auto center = area.CenterPoint();
     BITMAPINFO bi{};
     bi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
@@ -812,18 +845,20 @@ void FitImage(CDC* dc, CRect area, const MediaQueue::PreviewData& image, bool co
     dc->IntersectClipRect(area);
     dc->SetStretchBltMode(HALFTONE);
     ::SetBrushOrgEx(dc->GetSafeHdc(), 0, 0, nullptr);
-    ::StretchDIBits(dc->GetSafeHdc(), center.x-w/2, center.y-h/2, w,h,0,0,image.width,image.height,
-                    image.pixels.data(), &bi, DIB_RGB_COLORS, SRCCOPY);
+    ::StretchDIBits(
+        dc->GetSafeHdc(), center.x - w / 2, center.y - h / 2, w, h, 0, 0, image.width, image.height,
+        image.pixels.data(), &bi, DIB_RGB_COLORS, SRCCOPY);
     if (cover)
     {
         CDC tint;
         CBitmap pixel;
-        if (tint.CreateCompatibleDC(dc) && pixel.CreateCompatibleBitmap(dc,1,1))
+        if (tint.CreateCompatibleDC(dc) && pixel.CreateCompatibleBitmap(dc, 1, 1))
         {
             auto old = tint.SelectObject(&pixel);
-            tint.FillSolidRect(0,0,1,1,Theme::Surface);
-            ::AlphaBlend(dc->GetSafeHdc(), area.left,area.top,area.Width(),area.Height(),
-                         tint.GetSafeHdc(),0,0,1,1,BLENDFUNCTION{AC_SRC_OVER,0,160,0});
+            tint.FillSolidRect(0, 0, 1, 1, Theme::Surface);
+            ::AlphaBlend(
+                dc->GetSafeHdc(), area.left, area.top, area.Width(), area.Height(), tint.GetSafeHdc(), 0, 0, 1, 1,
+                BLENDFUNCTION{AC_SRC_OVER, 0, 160, 0});
             tint.SelectObject(old);
         }
     }
@@ -836,7 +871,8 @@ void CMessageListCtrl::DrawContent(CDC* pDC) const
     CRect client;
     GetClientRect(&client);
     pDC->FillSolidRect(&client, Theme::Surface);
-    if (m_background) FitImage(pDC, client, *m_background, true);
+    if (m_background)
+        FitImage(pDC, client, *m_background, true);
 
     if (m_rows.empty())
     {
@@ -850,7 +886,8 @@ void CMessageListCtrl::DrawContent(CDC* pDC) const
     VisibleRange(&first, &last);
     for (int i = first; i < last; ++i)
     {
-        if (m_rows[i].hidden) continue;
+        if (m_rows[i].hidden)
+            continue;
         const int rowTop = m_prefix[static_cast<size_t>(i)] - m_scrollPos;
         DrawRow(pDC, static_cast<size_t>(i), rowTop, client.Width());
     }
@@ -868,8 +905,8 @@ void CMessageListCtrl::DrawEmptyHint(CDC* pDC) const
     pDC->SetTextColor(Theme::Secondary);
     CFont* pBaseFont = Theme::GetBodyFont();
     CFont* pOldFont = (pBaseFont != nullptr) ? pDC->SelectObject(pBaseFont) : nullptr;
-    pDC->DrawText(m_emptyHint.c_str(), -1, &client,
-                  DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
+    pDC->DrawText(
+        m_emptyHint.c_str(), -1, &client, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
     if (pOldFont != nullptr)
     {
         pDC->SelectObject(pOldFont);
@@ -890,8 +927,8 @@ void CMessageListCtrl::DrawRow(CDC* pDC, size_t index, int rowTop, int clientWid
         if (!row.text.empty())
         {
             CRect rc(0, rowTop, clientWidth, rowTop + row.height);
-            pDC->DrawText(row.text.c_str(), -1, &rc,
-                          DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
+            pDC->DrawText(
+                row.text.c_str(), -1, &rc, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
         }
         if (pOldFont != nullptr)
         {
@@ -922,8 +959,9 @@ void CMessageListCtrl::DrawRow(CDC* pDC, size_t index, int rowTop, int clientWid
                 CRgn circle;
                 circle.CreateEllipticRgn(ax, ay, ax + kAvatarSize, ay + kAvatarSize);
                 pDC->SelectClipRgn(&circle, RGN_AND);
-                ::SetDIBitsToDevice(pDC->GetSafeHdc(), ax, ay, kAvatarSize, kAvatarSize, 0, 0, 0,
-                                    kAvatarSize, image->second.data(), &bi, DIB_RGB_COLORS);
+                ::SetDIBitsToDevice(
+                    pDC->GetSafeHdc(), ax, ay, kAvatarSize, kAvatarSize, 0, 0, 0, kAvatarSize, image->second.data(),
+                    &bi, DIB_RGB_COLORS);
                 pDC->RestoreDC(saved);
             }
             else
@@ -936,12 +974,9 @@ void CMessageListCtrl::DrawRow(CDC* pDC, size_t index, int rowTop, int clientWid
                 CRect avatarRect(ax, ay, ax + kAvatarSize, ay + kAvatarSize);
                 pDC->SetBkMode(TRANSPARENT);
                 pDC->SetTextColor(RGB(255, 255, 255));
-                CFont* pAvatarFont = (m_nicknameFont.GetSafeHandle() != nullptr)
-                                         ? &m_nicknameFont : pBaseFont;
-                CFont* pOldAvatarFont = (pAvatarFont != nullptr)
-                                            ? pDC->SelectObject(pAvatarFont) : nullptr;
-                pDC->DrawText(&row.initial, 1, &avatarRect,
-                              DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+                CFont* pAvatarFont = (m_nicknameFont.GetSafeHandle() != nullptr) ? &m_nicknameFont : pBaseFont;
+                CFont* pOldAvatarFont = (pAvatarFont != nullptr) ? pDC->SelectObject(pAvatarFont) : nullptr;
+                pDC->DrawText(&row.initial, 1, &avatarRect, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
                 if (pOldAvatarFont != nullptr)
                 {
                     pDC->SelectObject(pOldAvatarFont);
@@ -956,17 +991,16 @@ void CMessageListCtrl::DrawRow(CDC* pDC, size_t index, int rowTop, int clientWid
         {
             // 昵称（粗体，与头像同色系）
             timeX = kRowSideMargin + kAvatarSize + kAvatarGap;
-            CFont* pNickFont = (m_nicknameFont.GetSafeHandle() != nullptr)
-                                   ? &m_nicknameFont : pBaseFont;
+            CFont* pNickFont = (m_nicknameFont.GetSafeHandle() != nullptr) ? &m_nicknameFont : pBaseFont;
             CFont* pOldNickFont = (pNickFont != nullptr) ? pDC->SelectObject(pNickFont) : nullptr;
             pDC->SetTextColor(Theme::Dark ? Theme::Accent : kAvatarColors[static_cast<size_t>(row.colorIndex)]);
-            const CSize nickExtent = pDC->GetTextExtent(
-                row.nickname.c_str(), static_cast<int>(row.nickname.size()));
+            const CSize nickExtent = pDC->GetTextExtent(row.nickname.c_str(), static_cast<int>(row.nickname.size()));
             const int right = clientWidth - kRowSideMargin - (row.groupSize > 1 ? 96 : 0);
             const int nickWidth = (std::min)(static_cast<int>(nickExtent.cx) + 2, (std::max)(24, right - timeX - 160));
             CRect nickRect(timeX, headerTop, timeX + nickWidth, headerTop + kHeaderHeight);
-            pDC->DrawText(row.nickname.c_str(), -1, &nickRect,
-                          DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
+            pDC->DrawText(
+                row.nickname.c_str(), -1, &nickRect,
+                DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
             if (pOldNickFont != nullptr)
             {
                 pDC->SelectObject(pOldNickFont);
@@ -986,21 +1020,20 @@ void CMessageListCtrl::DrawRow(CDC* pDC, size_t index, int rowTop, int clientWid
         }
         if (!timeText.empty())
         {
-            if (pBaseFont) pDC->SelectObject(pBaseFont);
+            if (pBaseFont)
+                pDC->SelectObject(pBaseFont);
             pDC->SetTextColor(Theme::Secondary);
             if (row.isSelf)
             {
-                CRect rc(kRowSideMargin, headerTop, clientWidth - kRowSideMargin,
-                         headerTop + kHeaderHeight);
-                pDC->DrawText(timeText.c_str(), -1, &rc,
-                              DT_RIGHT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+                CRect rc(kRowSideMargin, headerTop, clientWidth - kRowSideMargin, headerTop + kHeaderHeight);
+                pDC->DrawText(timeText.c_str(), -1, &rc, DT_RIGHT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
             }
             else
             {
-                CRect rc(timeX, headerTop, clientWidth - kRowSideMargin - (row.groupSize > 1 ? 96 : 0),
-                         headerTop + kHeaderHeight);
-                pDC->DrawText(timeText.c_str(), -1, &rc,
-                              DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+                CRect rc(
+                    timeX, headerTop, clientWidth - kRowSideMargin - (row.groupSize > 1 ? 96 : 0),
+                    headerTop + kHeaderHeight);
+                pDC->DrawText(timeText.c_str(), -1, &rc, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
             }
         }
     }
@@ -1016,29 +1049,30 @@ void CMessageListCtrl::DrawRow(CDC* pDC, size_t index, int rowTop, int clientWid
 
     // ---- 气泡（圆角矩形 + 自动换行正文）----
     const int bubbleTop = rowTop + (row.grouped ? 0 : (kHeaderHeight + kHeaderGap));
-    CRect bubbleRect(row.bubbleX, bubbleTop,
-                     row.bubbleX + row.bubbleW, bubbleTop + row.bubbleH);
+    CRect bubbleRect(row.bubbleX, bubbleTop, row.bubbleX + row.bubbleW, bubbleTop + row.bubbleH);
     CBrush* oldBubbleBrush = pDC->SelectObject(row.isSelf ? &m_bubbleBrushSelf : &m_bubbleBrushOther);
     CPen* pOldBubblePen = pDC->SelectObject(row.isSelf ? &m_bubblePenSelf : &m_bubblePenOther);
-    pDC->RoundRect(bubbleRect.left, bubbleRect.top, bubbleRect.right, bubbleRect.bottom,
-                   kBubbleRadius, kBubbleRadius);
+    pDC->RoundRect(bubbleRect.left, bubbleRect.top, bubbleRect.right, bubbleRect.bottom, kBubbleRadius, kBubbleRadius);
     pDC->SelectObject(pOldBubblePen);
-    if (oldBubbleBrush) pDC->SelectObject(oldBubbleBrush);
+    if (oldBubbleBrush)
+        pDC->SelectObject(oldBubbleBrush);
 
-    if (pBaseFont) pDC->SelectObject(pBaseFont);
+    if (pBaseFont)
+        pDC->SelectObject(pBaseFont);
     pDC->SetBkMode(TRANSPARENT);
-    CRect textRect(bubbleRect.left + kBubblePadX, bubbleRect.top + kBubblePadY,
-                   bubbleRect.right - kBubblePadX, bubbleRect.bottom - kBubblePadY - row.ActionHeight() - row.PreviewHeight());
+    CRect textRect(
+        bubbleRect.left + kBubblePadX, bubbleRect.top + kBubblePadY, bubbleRect.right - kBubblePadX,
+        bubbleRect.bottom - kBubblePadY - row.ActionHeight() - row.PreviewHeight());
     const auto [first, count] = Selection(index);
     if (row.text.empty())
     {
         // 空文本（纯附件消息，F2 渲染附件前）：灰色占位
         pDC->SetTextColor(Theme::Secondary);
-        pDC->DrawText(kAttachmentPlaceholder, -1, &textRect,
-                      DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+        pDC->DrawText(kAttachmentPlaceholder, -1, &textRect, DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
     }
-    else if (!row.emoji || !Emoji::Draw(*row.emoji, pDC->GetSafeHdc(), textRect,
-                                         row.isSelf ? Theme::Self : Theme::Panel, first, count))
+    else if (
+        !row.emoji ||
+        !Emoji::Draw(*row.emoji, pDC->GetSafeHdc(), textRect, row.isSelf ? Theme::Self : Theme::Panel, first, count))
     {
         pDC->SetTextColor(Theme::Ink);
         pDC->DrawText(row.text.c_str(), -1, &textRect, DT_WORDBREAK | DT_NOPREFIX);
@@ -1046,19 +1080,20 @@ void CMessageListCtrl::DrawRow(CDC* pDC, size_t index, int rowTop, int clientWid
 
     if (row.PreviewHeight())
     {
-        CRect box(textRect.left, textRect.bottom+6, textRect.right, textRect.bottom+row.PreviewHeight());
+        CRect box(textRect.left, textRect.bottom + 6, textRect.right, textRect.bottom + row.PreviewHeight());
         pDC->FillSolidRect(box, Theme::Surface);
         const auto it = m_thumbnails.find(row.filePath);
         const bool ready = it != m_thumbnails.end() && it->second && !it->second->pixels.empty();
-        if (ready) FitImage(pDC, box, *it->second, false);
+        if (ready)
+            FitImage(pDC, box, *it->second, false);
         if (!ready || row.media == Message::Media::Video)
         {
-            pDC->SetTextColor(ready ? RGB(255,255,255) : Theme::Secondary);
+            pDC->SetTextColor(ready ? RGB(255, 255, 255) : Theme::Secondary);
             auto label = ready ? L"▶ 播放" : it == m_thumbnails.end() ? L"点击预览" : L"无缩略图，点击打开";
             if (ready)
             {
-                box.DeflateRect((std::max)(0,(box.Width()-76)/2), 56);
-                pDC->FillSolidRect(box, RGB(30,46,71));
+                box.DeflateRect((std::max)(0, (box.Width() - 76) / 2), 56);
+                pDC->FillSolidRect(box, RGB(30, 46, 71));
             }
             pDC->DrawText(label, -1, box, DT_SINGLELINE | DT_CENTER | DT_VCENTER | DT_NOPREFIX);
         }
@@ -1071,16 +1106,19 @@ void CMessageListCtrl::DrawRow(CDC* pDC, size_t index, int rowTop, int clientWid
         if (!row.fileAction.empty())
         {
             CRect file(action);
-            if (!row.linkAction.empty()) file.right = mid;
+            if (!row.linkAction.empty())
+                file.right = mid;
             pDC->DrawText(row.fileAction.c_str(), -1, file, DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX);
         }
         if (!row.linkAction.empty())
         {
-            if (!row.fileAction.empty()) action.left = mid;
+            if (!row.fileAction.empty())
+                action.left = mid;
             pDC->DrawText(row.linkAction.c_str(), -1, action, DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX);
         }
     }
-    if (pOldFont != nullptr) pDC->SelectObject(pOldFont);
+    if (pOldFont != nullptr)
+        pDC->SelectObject(pOldFont);
 }
 
 void CMessageListCtrl::RefreshTheme()
@@ -1091,7 +1129,8 @@ void CMessageListCtrl::RefreshTheme()
     m_bubblePenSelf.DeleteObject();
     m_nullPen.DeleteObject();
     m_nicknameFont.DeleteObject();
-    for (auto& brush : m_avatarBrushes) brush.DeleteObject();
+    for (auto& brush : m_avatarBrushes)
+        brush.DeleteObject();
     Invalidate(FALSE);
 }
 
@@ -1099,7 +1138,7 @@ void CMessageListCtrl::EnsureDrawResources() const
 {
     if (m_bubbleBrushOther.GetSafeHandle() != nullptr)
     {
-        return;    // 已创建
+        return;  // 已创建
     }
 
     m_bubbleBrushOther.CreateSolidBrush(Theme::Panel);
@@ -1108,8 +1147,9 @@ void CMessageListCtrl::EnsureDrawResources() const
     m_bubblePenSelf.CreatePen(PS_SOLID, 1, Theme::Border);
     m_nullPen.CreatePen(PS_NULL, 0, RGB(0, 0, 0));
 
-    static_assert(sizeof(kAvatarColors) / sizeof(kAvatarColors[0]) == kAvatarColorCount,
-                  "kAvatarColors 条目数必须与 kAvatarColorCount 一致");
+    static_assert(
+        sizeof(kAvatarColors) / sizeof(kAvatarColors[0]) == kAvatarColorCount,
+        "kAvatarColors 条目数必须与 kAvatarColorCount 一致");
     for (std::size_t i = 0; i < kAvatarColorCount; ++i)
     {
         m_avatarBrushes[i].CreateSolidBrush(kAvatarColors[i]);
@@ -1128,8 +1168,7 @@ void CMessageListCtrl::EnsureDrawResources() const
     }
 }
 
-void CMessageListCtrl::MeasureText(const std::wstring& text, int wrapWidth,
-                                   int* outWidth, int* outHeight)
+void CMessageListCtrl::MeasureText(const std::wstring& text, int wrapWidth, int* outWidth, int* outHeight)
 {
     *outWidth = 0;
     *outHeight = 0;
@@ -1171,10 +1210,13 @@ void CMessageListCtrl::MeasureText(const std::wstring& text, int wrapWidth,
     *outWidth = w;
     *outHeight = h;
 }
+
 void CMessageListCtrl::Avatar(const std::string& id, std::vector<unsigned char> pixels)
 {
-    if (pixels.size() != 4 * kAvatarSize * kAvatarSize) return;
-    if (m_images.size() >= 768) m_images.erase(m_images.begin());
+    if (pixels.size() != 4 * kAvatarSize * kAvatarSize)
+        return;
+    if (m_images.size() >= 768)
+        m_images.erase(m_images.begin());
     m_images[id] = std::move(pixels);
     Invalidate(FALSE);
 }
@@ -1187,13 +1229,16 @@ CRect CMessageListCtrl::GroupRect(const RowLayout& row, int top, int width) cons
 
 std::string CMessageListCtrl::Hit(CPoint screen, Part* part) const
 {
-    if (part) *part = Part::None;
+    if (part)
+        *part = Part::None;
     ScreenToClient(&screen);
     CRect bounds;
     GetClientRect(&bounds);
-    if (!bounds.PtInRect(screen) || m_rows.empty()) return {};
+    if (!bounds.PtInRect(screen) || m_rows.empty())
+        return {};
     int y = screen.y + m_scrollPos;
-    if (y < 0 || y >= TotalHeight()) return {};
+    if (y < 0 || y >= TotalHeight())
+        return {};
     const auto i = std::upper_bound(m_prefix.begin(), m_prefix.end(), y) - m_prefix.begin() - 1;
     const auto& row = m_rows[i];
     const int top = m_prefix[i] - m_scrollPos;
@@ -1201,18 +1246,23 @@ std::string CMessageListCtrl::Hit(CPoint screen, Part* part) const
     Part result = Part::Body;
     if (row.groupSize > 1 && GroupRect(row, top, bounds.Width()).PtInRect(screen))
         result = Part::Group;
-    else if (!row.grouped && !row.isSystem && !row.isSelf &&
-             CRect(kRowSideMargin, top, kRowSideMargin + kAvatarSize, top + kAvatarSize + 1).PtInRect(screen))
+    else if (
+        !row.grouped && !row.isSystem && !row.isSelf &&
+        CRect(kRowSideMargin, top, kRowSideMargin + kAvatarSize, top + kAvatarSize + 1).PtInRect(screen))
         result = Part::Avatar;
-    else if (row.PreviewHeight() && screen.x >= row.bubbleX && screen.x < row.bubbleX + row.bubbleW &&
-             screen.y >= bottom - kBubblePadY - row.ActionHeight() - row.PreviewHeight() &&
-             screen.y < bottom - row.ActionHeight() - 4)
+    else if (
+        row.PreviewHeight() && screen.x >= row.bubbleX && screen.x < row.bubbleX + row.bubbleW &&
+        screen.y >= bottom - kBubblePadY - row.ActionHeight() - row.PreviewHeight() &&
+        screen.y < bottom - row.ActionHeight() - 4)
         result = Part::Attachment;
-    else if (row.ActionHeight() && screen.x >= row.bubbleX && screen.x < row.bubbleX + row.bubbleW &&
-             screen.y >= bottom - row.ActionHeight() - 4 && screen.y < bottom)
+    else if (
+        row.ActionHeight() && screen.x >= row.bubbleX && screen.x < row.bubbleX + row.bubbleW &&
+        screen.y >= bottom - row.ActionHeight() - 4 && screen.y < bottom)
         result = !row.fileAction.empty() && (row.linkAction.empty() || screen.x < row.bubbleX + row.bubbleW / 2)
-               ? Part::Attachment : Part::Links;
-    if (part) *part = result;
+                     ? Part::Attachment
+                     : Part::Links;
+    if (part)
+        *part = result;
     return row.id;
 }
 
@@ -1220,30 +1270,36 @@ void CMessageListCtrl::ClearSelection()
 {
     m_anchor = m_caret = {};
     m_dragging = false;
-    if (GetSafeHwnd() && GetCapture() == this) ::ReleaseCapture();
+    if (GetSafeHwnd() && GetCapture() == this)
+        ::ReleaseCapture();
 }
 
 std::pair<UINT32, UINT32> CMessageListCtrl::Selection(size_t index) const
 {
-    auto [a,b] = std::minmax(m_anchor, m_caret);
-    if (a == b || index < a.first || index > b.first || m_rows[index].hidden || m_rows[index].isSystem) return {};
+    auto [a, b] = std::minmax(m_anchor, m_caret);
+    if (a == b || index < a.first || index > b.first || m_rows[index].hidden || m_rows[index].isSystem)
+        return {};
     UINT32 first = index == a.first ? a.second : 0;
     UINT32 end = index == b.first ? b.second : static_cast<UINT32>(m_rows[index].text.size());
-    return {first, end-first};
+    return {first, end - first};
 }
 
 std::wstring CMessageListCtrl::SelectedText() const
 {
     std::wstring out;
-    if (m_anchor == m_caret) return out;
+    if (m_anchor == m_caret)
+        return out;
     for (size_t i = 0; i < m_rows.size(); ++i)
     {
-        auto [first,n] = Selection(i);
-        if (!n) continue;
-        if (!out.empty()) out += L"\r\n";
-        for (auto ch : std::wstring_view(m_rows[i].text).substr(first,n))
+        auto [first, n] = Selection(i);
+        if (!n)
+            continue;
+        if (!out.empty())
+            out += L"\r\n";
+        for (auto ch : std::wstring_view(m_rows[i].text).substr(first, n))
         {
-            if (ch == L'\n' && !out.empty() && out.back() != L'\r') out += L'\r';
+            if (ch == L'\n' && !out.empty() && out.back() != L'\r')
+                out += L'\r';
             out += ch;
         }
     }
@@ -1252,14 +1308,15 @@ std::wstring CMessageListCtrl::SelectedText() const
 
 bool CMessageListCtrl::TextCursor(CPoint pt, Cursor& cursor, bool start) const
 {
-    if (!TotalHeight()) return false;
-    const int y = ClampInt(pt.y + m_scrollPos, 0, TotalHeight()-1);
+    if (!TotalHeight())
+        return false;
+    const int y = ClampInt(pt.y + m_scrollPos, 0, TotalHeight() - 1);
     const size_t i = std::upper_bound(m_prefix.begin(), m_prefix.end(), y) - m_prefix.begin() - 1;
     const auto& r = m_rows[i];
     int x = pt.x - r.bubbleX - kBubblePadX;
-    int dy = pt.y + m_scrollPos - m_prefix[i] - (r.grouped ? 0 : kHeaderHeight+kHeaderGap) - kBubblePadY;
-    const int h = r.bubbleH - 2*kBubblePadY - r.ActionHeight() - r.PreviewHeight();
-    if (start && (r.text.empty() || !r.emoji || x < 0 || x >= r.bubbleW-2*kBubblePadX || dy < 0 || dy >= h))
+    int dy = pt.y + m_scrollPos - m_prefix[i] - (r.grouped ? 0 : kHeaderHeight + kHeaderGap) - kBubblePadY;
+    const int h = r.bubbleH - 2 * kBubblePadY - r.ActionHeight() - r.PreviewHeight();
+    if (start && (r.text.empty() || !r.emoji || x < 0 || x >= r.bubbleW - 2 * kBubblePadX || dy < 0 || dy >= h))
         return false;
     const UINT32 end = static_cast<UINT32>(r.text.size());
     cursor = {i, !r.emoji || dy < 0 ? 0u : dy >= h ? end : (std::min)(end, Emoji::Caret(*r.emoji, x, dy))};
@@ -1286,8 +1343,10 @@ void CMessageListCtrl::OnMouseMove(UINT flags, CPoint pt)
     {
         CRect rc;
         GetClientRect(rc);
-        if (pt.y < 0 || pt.y >= rc.bottom) ScrollByPixels(pt.y < 0 ? -24 : 24);
-        if (TextCursor(pt, m_caret, false)) Invalidate(FALSE);
+        if (pt.y < 0 || pt.y >= rc.bottom)
+            ScrollByPixels(pt.y < 0 ? -24 : 24);
+        if (TextCursor(pt, m_caret, false))
+            Invalidate(FALSE);
     }
     CWnd::OnMouseMove(flags, pt);
 }
@@ -1305,13 +1364,15 @@ void CMessageListCtrl::OnLButtonUp(UINT flags, CPoint point)
     {
         OnMouseMove(flags, point);
         m_dragging = false;
-        if (GetCapture() == this) ::ReleaseCapture();
+        if (GetCapture() == this)
+            ::ReleaseCapture();
         return;
     }
     ClientToScreen(&point);
     Part part;
     const auto id = Hit(point, &part);
-    if (part == Part::Group) ToggleMessages(id);
+    if (part == Part::Group)
+        ToggleMessages(id);
     else if (m_activate && (part == Part::Attachment || part == Part::Links))
         m_activate(id, part == Part::Links);
 }
@@ -1344,7 +1405,8 @@ CMessageListCtrl::ReadingPosition CMessageListCtrl::Remember() const
 {
     ReadingPosition position;
     position.folded = m_folded;
-    if (!m_rows.empty()) position.tail = m_rows.back().id;
+    if (!m_rows.empty())
+        position.tail = m_rows.back().id;
     int first = 0, last = 0;
     VisibleRange(&first, &last);
     if (first < last && !AtEnd())
@@ -1365,7 +1427,8 @@ void CMessageListCtrl::Restore(const ReadingPosition& position)
     {
         for (size_t i = 0; i < m_rows.size(); ++i)
         {
-            if (m_rows[i].id != position.id) continue;
+            if (m_rows[i].id != position.id)
+                continue;
             m_scrollPos = ClampInt(m_prefix[i] + position.inset, 0, MaxScroll());
             break;
         }
@@ -1398,8 +1461,10 @@ void CMessageListCtrl::Update(const std::vector<Message>& messages, bool follow)
     index.reserve(messages.size());
     std::unordered_map<std::string, size_t> oldRows;
     oldRows.reserve(m_rows.size());
-    for (size_t i = 0; i < m_rows.size(); ++i) oldRows.emplace(m_rows[i].id, i);
-    for (const auto& m : messages) index[m.messageId] = &m;
+    for (size_t i = 0; i < m_rows.size(); ++i)
+        oldRows.emplace(m_rows[i].id, i);
+    for (const auto& m : messages)
+        index[m.messageId] = &m;
     const bool selecting = m_dragging || m_anchor != m_caret;
     auto snapshot = [&](Cursor c) {
         return selecting ? std::make_pair(m_rows[c.first].id, m_rows[c.first].text)
@@ -1414,7 +1479,8 @@ void CMessageListCtrl::Update(const std::vector<Message>& messages, bool follow)
         const auto old = oldRows.find(m.messageId);
         const bool reuse = old != oldRows.end() && CanReuse(m_rows[old->second], m);
         auto row = reuse ? std::move(m_rows[old->second]) : BuildRowLayout(m);
-        if (reuse) oldRows.erase(old);
+        if (reuse)
+            oldRows.erase(old);
         if (!m.threadId.empty())
         {
             auto parent = index.find(m.threadId);
@@ -1426,7 +1492,8 @@ void CMessageListCtrl::Update(const std::vector<Message>& messages, bool follow)
                 Emoji::Expand(excerpt);
                 std::replace(excerpt.begin(), excerpt.end(), L'\n', L' ');
                 std::replace(excerpt.begin(), excerpt.end(), L'\r', L' ');
-                if (excerpt.size() > 72) excerpt = excerpt.substr(0, 72) + L"…";
+                if (excerpt.size() > 72)
+                    excerpt = excerpt.substr(0, 72) + L"…";
                 quote = L"↳ " + Utf8ToWide(p.sender.displayName) + L"  " + excerpt;
             }
             row.PrependQuote(quote + L"\r\n");
@@ -1443,16 +1510,19 @@ void CMessageListCtrl::Update(const std::vector<Message>& messages, bool follow)
             auto it = std::find_if(rows.begin(), rows.end(), [&](const auto& r) {
                 return r.id == original.first && original.second == r.text;
             });
-            if (it == rows.end()) return false;
+            if (it == rows.end())
+                return false;
             c.first = it - rows.begin();
             return true;
         };
-        if (!remap(m_anchor, startText) || !remap(m_caret, endText)) ClearSelection();
+        if (!remap(m_anchor, startText) || !remap(m_caret, endText))
+            ClearSelection();
     }
     m_rows.swap(rows);
     RevealNewTail(previousTail);
     RebuildPrefixSums();
-    if (follow) m_scrollPos = MaxScroll();
+    if (follow)
+        m_scrollPos = MaxScroll();
     else
     {
         for (size_t i = 0; i < m_rows.size(); ++i)
@@ -1472,8 +1542,11 @@ void CMessageListCtrl::RefreshDate()
     SYSTEMTIME local{};
     ::GetLocalTime(&local);
     const int date = local.wYear * 10000 + local.wMonth * 100 + local.wDay;
-    if (date == m_displayDate) return;
+    if (date == m_displayDate)
+        return;
     m_displayDate = date;
-    for (auto& row : m_rows) row.timeText = FormatMessageTime(row.timestampMs);
-    if (!m_rows.empty()) Invalidate(FALSE);
+    for (auto& row : m_rows)
+        row.timeText = FormatMessageTime(row.timestampMs);
+    if (!m_rows.empty())
+        Invalidate(FALSE);
 }

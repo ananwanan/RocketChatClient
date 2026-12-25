@@ -69,12 +69,12 @@ std::string TrimmedUtf8Of(CWnd* pControl)
     return TrimCopy(WideToUtf8(std::wstring(text)));
 }
 
-} // namespace
+}  // namespace
 
 CLoginDlg::CLoginDlg(RocketChatClientApi* api, CWnd* pParent, const std::wstring& initialNotice)
-    : CDialogEx(IDD_ROCKETCHATCLIENT_LOGIN, pParent)
-    , m_api(api)
-    , m_initialNotice(initialNotice)
+    : CDialogEx(IDD_ROCKETCHATCLIENT_LOGIN, pParent),
+      m_api(api),
+      m_initialNotice(initialNotice)
 {
 }
 
@@ -220,14 +220,16 @@ BOOL CLoginDlg::OnInitDialog()
 
 void CLoginDlg::OnUserEdit()
 {
-    if (m_filling || m_vaultServer.empty()) return;
+    if (m_filling || m_vaultServer.empty())
+        return;
     SetDlgItemText(IDC_PASSWORD_EDIT, L"");
     m_vaultServer.clear();
 }
 
 void CLoginDlg::OnServerEdit()
 {
-    if (m_filling) return;
+    if (m_filling)
+        return;
     m_vaultServer.clear();
     SetDlgItemText(IDC_PASSWORD_EDIT, L"");
     CheckDlgButton(IDC_REMEMBER_CHECK, BST_UNCHECKED);
@@ -237,7 +239,8 @@ void CLoginDlg::OnServerSelect()
 {
     auto combo = static_cast<CComboBox*>(GetDlgItem(IDC_SERVER_URL_COMBO));
     const int index = combo->GetCurSel();
-    if (index == CB_ERR) return;
+    if (index == CB_ERR)
+        return;
     CString wide;
     combo->GetLBText(index, wide);
     auto url = WideToUtf8(wide.GetString());
@@ -271,7 +274,7 @@ void CLoginDlg::OnOK()
 {
     if (m_loggingIn)
     {
-        return;    // 登录在途：忽略重复提交（回车/登录按钮）
+        return;  // 登录在途：忽略重复提交（回车/登录按钮）
     }
     if (m_api == nullptr)
     {
@@ -292,7 +295,7 @@ void CLoginDlg::OnOK()
     {
         CString passwordWide;
         pPassword->GetWindowText(passwordWide);
-        password = WideToUtf8(std::wstring(passwordWide));    // 密码不裁剪（首尾空格可能是密码的一部分）
+        password = WideToUtf8(std::wstring(passwordWide));  // 密码不裁剪（首尾空格可能是密码的一部分）
     }
     const bool rememberMe = (pRemember != nullptr && pRemember->GetCheck() == BST_CHECKED);
 
@@ -300,19 +303,22 @@ void CLoginDlg::OnOK()
     if (serverInput.empty())
     {
         SetStatus(L"请输入服务器地址", true);
-        if (pServerCombo != nullptr) pServerCombo->SetFocus();
+        if (pServerCombo != nullptr)
+            pServerCombo->SetFocus();
         return;
     }
     if (username.empty())
     {
         SetStatus(L"请输入用户名", true);
-        if (pUsername != nullptr) pUsername->SetFocus();
+        if (pUsername != nullptr)
+            pUsername->SetFocus();
         return;
     }
     if (password.empty())
     {
         SetStatus(L"请输入密码", true);
-        if (pPassword != nullptr) pPassword->SetFocus();
+        if (pPassword != nullptr)
+            pPassword->SetFocus();
         return;
     }
 
@@ -331,7 +337,8 @@ void CLoginDlg::OnOK()
     {
         SetStatus(Utf8ToWide(urlError).c_str(), true);
         CLogger::Instance().Warn("登录未发起：服务器地址非法：" + urlError);
-        if (pServerCombo != nullptr) pServerCombo->SetFocus();
+        if (pServerCombo != nullptr)
+            pServerCombo->SetFocus();
         return;
     }
     const std::string serverUrl = m_api->GetServerUrl();
@@ -343,26 +350,20 @@ void CLoginDlg::OnOK()
     m_submitRememberMe = rememberMe;
     m_loggingIn = true;
     SetInputEnabled(false);
-    SetStatus(schemeAdded
-                  ? L"正在登录…（未输入协议前缀，已默认使用 http://）"
-                  : L"正在登录…",
-              false);
-    CLogger::Instance().Info("登录对话框提交（user=" + username + "，server=" + serverUrl +
-                             (rememberMe ? "，记住我）" : "）"));
+    SetStatus(schemeAdded ? L"正在登录…（未输入协议前缀，已默认使用 http://）" : L"正在登录…", false);
+    CLogger::Instance().Info(
+        "登录对话框提交（user=" + username + "，server=" + serverUrl + (rememberMe ? "，记住我）" : "）"));
 
     const HWND hwnd = GetSafeHwnd();
-    m_api->Login(username, password,
-        [hwnd](const LoginOutcome& outcome)
+    m_api->Login(username, password, [hwnd](const LoginOutcome& outcome) {
+        // 工作线程：只投递结果，不碰 UI（回调不捕获 this，对话框先销毁也安全）
+        auto* payload = new LoginResultPayload();
+        payload->outcome = outcome;
+        if (::PostMessage(hwnd, WM_APP_LOGIN_RESULT, 0, reinterpret_cast<LPARAM>(payload)) == FALSE)
         {
-            // 工作线程：只投递结果，不碰 UI（回调不捕获 this，对话框先销毁也安全）
-            auto* payload = new LoginResultPayload();
-            payload->outcome = outcome;
-            if (::PostMessage(hwnd, WM_APP_LOGIN_RESULT, 0,
-                              reinterpret_cast<LPARAM>(payload)) == FALSE)
-            {
-                delete payload;    // 对话框已销毁：丢弃结果，无泄漏
-            }
-        });
+            delete payload;  // 对话框已销毁：丢弃结果，无泄漏
+        }
+    });
 }
 
 LRESULT CLoginDlg::OnLoginResult(WPARAM /*wParam*/, LPARAM lParam)
@@ -383,8 +384,9 @@ LRESULT CLoginDlg::OnLoginResult(WPARAM /*wParam*/, LPARAM lParam)
     // ---- 失败：恢复输入，内联中文提示（B2 验收），并记日志（不含密码）----
     SetInputEnabled(true);
     SetStatus(UiLoginText::BuildLoginErrorText(outcome), true);
-    CLogger::Instance().Warn("登录失败（status=" + std::to_string(static_cast<int>(outcome.status)) +
-                             "，http=" + std::to_string(outcome.httpStatusCode) + "）");
+    CLogger::Instance().Warn(
+        "登录失败（status=" + std::to_string(static_cast<int>(outcome.status)) +
+        "，http=" + std::to_string(outcome.httpStatusCode) + "）");
 
     // 凭据错误：聚焦密码框并全选，便于直接重试
     if (outcome.status == LoginStatus::BadCredentials)
@@ -398,8 +400,11 @@ LRESULT CLoginDlg::OnLoginResult(WPARAM /*wParam*/, LPARAM lParam)
     return 0;
 }
 
-void CLoginDlg::PersistSuccess(const std::string& serverUrl, const std::string& username,
-                               const std::string& password, bool rememberMe)
+void CLoginDlg::PersistSuccess(
+    const std::string& serverUrl,
+    const std::string& username,
+    const std::string& password,
+    bool rememberMe)
 {
     // 1) config.json：服务器地址/用户名/记住我/服务器历史（绝不存密码，AGENTS.md 安全条款）
     {
@@ -425,8 +430,7 @@ void CLoginDlg::PersistSuccess(const std::string& serverUrl, const std::string& 
         if (!CredentialStore::Write(AppConstants::Target(serverUrl), username, password, &credError))
         {
             CredentialStore::Delete(AppConstants::Target(serverUrl));
-            CLogger::Instance().Warn("登录成功但写入 Credential Manager 失败：" + credError +
-                                     "（不影响本次登录）");
+            CLogger::Instance().Warn("登录成功但写入 Credential Manager 失败：" + credError + "（不影响本次登录）");
         }
     }
     else if (!CredentialStore::Delete(AppConstants::Target(serverUrl), &credError))
@@ -438,8 +442,7 @@ void CLoginDlg::PersistSuccess(const std::string& serverUrl, const std::string& 
 HBRUSH CLoginDlg::OnCtlColor(CDC* pDC, CWnd* pWnd, UINT nCtlColor)
 {
     HBRUSH hbr = CDialogEx::OnCtlColor(pDC, pWnd, nCtlColor);
-    if (nCtlColor == CTLCOLOR_STATIC && pWnd != nullptr &&
-        pWnd->GetDlgCtrlID() == IDC_STATUS_TEXT)
+    if (nCtlColor == CTLCOLOR_STATIC && pWnd != nullptr && pWnd->GetDlgCtrlID() == IDC_STATUS_TEXT)
     {
         // 状态栏：错误红色、信息灰色；背景透明（沿用对话框底色画刷）
         pDC->SetTextColor(m_statusIsError ? RGB(192, 0, 0) : RGB(96, 96, 96));
@@ -459,8 +462,7 @@ void CLoginDlg::SetStatus(const std::wstring& text, bool isError)
 
 void CLoginDlg::SetInputEnabled(bool enabled)
 {
-    const int ids[] = { IDC_SERVER_URL_COMBO, IDC_USERNAME_EDIT, IDC_PASSWORD_EDIT,
-                        IDC_REMEMBER_CHECK, IDOK };
+    const int ids[] = {IDC_SERVER_URL_COMBO, IDC_USERNAME_EDIT, IDC_PASSWORD_EDIT, IDC_REMEMBER_CHECK, IDOK};
     for (const int id : ids)
     {
         if (CWnd* pControl = GetDlgItem(id))

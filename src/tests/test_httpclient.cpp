@@ -50,7 +50,9 @@ namespace
 struct SocketGuard
 {
     SOCKET& socket;
+
     explicit SocketGuard(SOCKET& s) : socket(s) {}
+
     ~SocketGuard()
     {
         if (socket != INVALID_SOCKET)
@@ -65,6 +67,7 @@ class MockHttpServer
 {
 public:
     MockHttpServer() = default;
+
     ~MockHttpServer() { Stop(); }
 
     MockHttpServer(const MockHttpServer&) = delete;
@@ -76,26 +79,28 @@ public:
         WSADATA wsaData = {};
         if (::WSAStartup(MAKEWORD(2, 2), &wsaData) != 0)
         {
-            if (errorMessage != nullptr) *errorMessage = "WSAStartup 失败";
+            if (errorMessage != nullptr)
+                *errorMessage = "WSAStartup 失败";
             return false;
         }
 
         m_listener = ::socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
         if (m_listener == INVALID_SOCKET)
         {
-            if (errorMessage != nullptr) *errorMessage = "创建监听套接字失败";
+            if (errorMessage != nullptr)
+                *errorMessage = "创建监听套接字失败";
             ::WSACleanup();
             return false;
         }
 
         sockaddr_in addr = {};
         addr.sin_family = AF_INET;
-        addr.sin_addr.s_addr = ::htonl(INADDR_LOOPBACK);    // 127.0.0.1（宏常量，勿加 :: 前缀）
-        addr.sin_port = 0;                                     // 由系统分配临时端口
-        if (::bind(m_listener, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) != 0 ||
-            ::listen(m_listener, 16) != 0)
+        addr.sin_addr.s_addr = ::htonl(INADDR_LOOPBACK);  // 127.0.0.1（宏常量，勿加 :: 前缀）
+        addr.sin_port = 0;                                // 由系统分配临时端口
+        if (::bind(m_listener, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) != 0 || ::listen(m_listener, 16) != 0)
         {
-            if (errorMessage != nullptr) *errorMessage = "bind/listen 失败";
+            if (errorMessage != nullptr)
+                *errorMessage = "bind/listen 失败";
             ::closesocket(m_listener);
             m_listener = INVALID_SOCKET;
             ::WSACleanup();
@@ -118,7 +123,7 @@ public:
         const bool wasRunning = m_running.exchange(false);
         if (m_listener != INVALID_SOCKET)
         {
-            ::closesocket(m_listener);    // 使阻塞中的 accept 失败返回
+            ::closesocket(m_listener);  // 使阻塞中的 accept 失败返回
             m_listener = INVALID_SOCKET;
         }
         if (m_acceptThread.joinable())
@@ -132,7 +137,8 @@ public:
         }
         for (std::thread& t : clientThreads)
         {
-            if (t.joinable()) t.join();
+            if (t.joinable())
+                t.join();
         }
         if (wasRunning)
         {
@@ -141,14 +147,18 @@ public:
     }
 
     int Port() const { return m_port; }
+
     std::string BaseUrl() const { return "http://127.0.0.1:" + std::to_string(m_port); }
 
     /// \brief 设置 /flaky 端点接下来多少次请求直接断开连接（模拟传输层故障）。
     void SetFlakyDrops(int count) { m_flakyDropsRemaining.store(count); }
 
-    int RequestHits() const { return m_requestHits.load(); }    // 已路由请求总数（判断"请求已到达服务器"）
+    int RequestHits() const { return m_requestHits.load(); }  // 已路由请求总数（判断"请求已到达服务器"）
+
     int HelloHits() const { return m_helloHits.load(); }
+
     int FlakyHits() const { return m_flakyHits.load(); }
+
     int DropHits() const { return m_dropHits.load(); }
 
 private:
@@ -159,9 +169,11 @@ private:
             SOCKET socket = ::accept(m_listener, nullptr, nullptr);
             if (socket == INVALID_SOCKET)
             {
-                if (!m_running.load()) break;
+                if (!m_running.load())
+                    break;
                 const int err = ::WSAGetLastError();
-                if (err == WSAEINTR || err == WSAECONNABORTED) continue;
+                if (err == WSAEINTR || err == WSAECONNABORTED)
+                    continue;
                 break;
             }
             std::lock_guard<std::mutex> lock(m_threadsMutex);
@@ -180,8 +192,8 @@ private:
     {
         // 接收超时 300ms：Stop() 置位 m_running 后，阻塞在 recv 的线程可及时退出
         DWORD receiveTimeout = 300;
-        ::setsockopt(socket, SOL_SOCKET, SO_RCVTIMEO,
-                     reinterpret_cast<const char*>(&receiveTimeout), sizeof(receiveTimeout));
+        ::setsockopt(
+            socket, SOL_SOCKET, SO_RCVTIMEO, reinterpret_cast<const char*>(&receiveTimeout), sizeof(receiveTimeout));
 
         SocketGuard guard(socket);
 
@@ -192,22 +204,27 @@ private:
         for (;;)
         {
             const int n = ::recv(socket, chunk, static_cast<int>(sizeof(chunk)), 0);
-            if (n <= 0) return;    // 超时或对端关闭 → 放弃本连接
+            if (n <= 0)
+                return;  // 超时或对端关闭 → 放弃本连接
             buffer.append(chunk, static_cast<size_t>(n));
             headerEnd = buffer.find("\r\n\r\n");
-            if (headerEnd != std::string::npos) break;
-            if (buffer.size() > 64 * 1024) return;    // 头部异常大，放弃
+            if (headerEnd != std::string::npos)
+                break;
+            if (buffer.size() > 64 * 1024)
+                return;  // 头部异常大，放弃
         }
 
         // 解析请求行："METHOD TARGET HTTP/1.1"
         const std::string requestLine = buffer.substr(0, buffer.find("\r\n"));
         const size_t firstSpace = requestLine.find(' ');
-        const size_t secondSpace = (firstSpace == std::string::npos)
-                                       ? std::string::npos : requestLine.find(' ', firstSpace + 1);
-        if (firstSpace == std::string::npos || secondSpace == std::string::npos) return;
+        const size_t secondSpace =
+            (firstSpace == std::string::npos) ? std::string::npos : requestLine.find(' ', firstSpace + 1);
+        if (firstSpace == std::string::npos || secondSpace == std::string::npos)
+            return;
         const std::string method = requestLine.substr(0, firstSpace);
         const std::string target = requestLine.substr(firstSpace + 1, secondSpace - firstSpace - 1);
-        if (method.empty() || target.empty()) return;
+        if (method.empty() || target.empty())
+            return;
 
         // 解析请求头（名称转小写便于查找）
         std::map<std::string, std::string> headers;
@@ -215,7 +232,8 @@ private:
         while (pos < headerEnd)
         {
             const size_t lineEnd = buffer.find("\r\n", pos);
-            if (lineEnd == std::string::npos || lineEnd > headerEnd) break;
+            if (lineEnd == std::string::npos || lineEnd > headerEnd)
+                break;
             const std::string line = buffer.substr(pos, lineEnd - pos);
             const size_t colon = line.find(':');
             if (colon != std::string::npos)
@@ -224,8 +242,10 @@ private:
                 std::string value = line.substr(colon + 1);
                 Trim(name);
                 Trim(value);
-                for (char& c : name) c = static_cast<char>(::tolower(static_cast<unsigned char>(c)));
-                if (!name.empty()) headers[name] = value;
+                for (char& c : name)
+                    c = static_cast<char>(::tolower(static_cast<unsigned char>(c)));
+                if (!name.empty())
+                    headers[name] = value;
             }
             pos = lineEnd + 2;
         }
@@ -241,18 +261,24 @@ private:
         while (body.size() < contentLength)
         {
             const int n = ::recv(socket, chunk, static_cast<int>(sizeof(chunk)), 0);
-            if (n <= 0) return;
+            if (n <= 0)
+                return;
             body.append(chunk, static_cast<size_t>(n));
         }
-        if (body.size() > contentLength) body.resize(contentLength);
+        if (body.size() > contentLength)
+            body.resize(contentLength);
 
         m_requestHits.fetch_add(1);
         Route(socket, method, target, headers, body);
     }
 
     /// \brief 路由分发；所有分支都负责关闭套接字（置 INVALID_SOCKET，守卫不重复关闭）。
-    void Route(SOCKET& socket, const std::string& method, const std::string& target,
-               const std::map<std::string, std::string>& headers, const std::string& body)
+    void Route(
+        SOCKET& socket,
+        const std::string& method,
+        const std::string& target,
+        const std::map<std::string, std::string>& headers,
+        const std::string& body)
     {
         std::string path = target;
         std::string query;
@@ -266,8 +292,7 @@ private:
         if (path == "/hello")
         {
             const int seq = m_helloHits.fetch_add(1) + 1;
-            Respond(socket, 200, "application/json",
-                    "{\"message\":\"hello\",\"seq\":" + std::to_string(seq) + "}");
+            Respond(socket, 200, "application/json", "{\"message\":\"hello\",\"seq\":" + std::to_string(seq) + "}");
         }
         else if (path == "/echo")
         {
@@ -279,7 +304,8 @@ private:
             bool first = true;
             for (const auto& header : headers)
             {
-                if (!first) json += ",";
+                if (!first)
+                    json += ",";
                 first = false;
                 json += "\"" + header.first + "\":\"" + JsonEscape(header.second) + "\"";
             }
@@ -288,11 +314,10 @@ private:
         }
         else if (path.rfind("/status/", 0) == 0)
         {
-            const int code = ::atoi(path.c_str() + 8);    // 跳过 "/status/"
+            const int code = ::atoi(path.c_str() + 8);  // 跳过 "/status/"
             if (code >= 100 && code <= 599)
             {
-                Respond(socket, code, "application/json",
-                        "{\"error\":\"simulated " + std::to_string(code) + "\"}");
+                Respond(socket, code, "application/json", "{\"error\":\"simulated " + std::to_string(code) + "\"}");
             }
             else
             {
@@ -305,7 +330,7 @@ private:
             SleepSlices(ms);
             if (!m_running.load())
             {
-                Close(socket);    // 服务器已停止：不再响应
+                Close(socket);  // 服务器已停止：不再响应
                 return;
             }
             Respond(socket, 200, "application/json", "{\"slow\":true}");
@@ -323,16 +348,17 @@ private:
             const int previous = m_flakyDropsRemaining.fetch_sub(1);
             if (previous > 0)
             {
-                Close(socket);    // 模拟传输层故障：不响应直接断开
+                Close(socket);  // 模拟传输层故障：不响应直接断开
                 return;
             }
-            if (previous < 0) m_flakyDropsRemaining.store(0);
+            if (previous < 0)
+                m_flakyDropsRemaining.store(0);
             Respond(socket, 200, "application/json", "{\"ok\":true}");
         }
         else if (path == "/drop")
         {
             m_dropHits.fetch_add(1);
-            Close(socket);        // 永远断开，不响应
+            Close(socket);  // 永远断开，不响应
         }
         else
         {
@@ -343,11 +369,16 @@ private:
     /// \brief 发送完整响应并关闭连接。
     void Respond(SOCKET& socket, int status, const std::string& contentType, const std::string& body)
     {
-        const std::string head = "HTTP/1.1 " + std::to_string(status) + " " + ReasonPhrase(status) +
-                                 "\r\n"
-                                 "Content-Type: " + contentType + "\r\n"
-                                 "Content-Length: " + std::to_string(body.size()) + "\r\n"
-                                 "Connection: close\r\n\r\n";
+        const std::string head =
+            "HTTP/1.1 " + std::to_string(status) + " " + ReasonPhrase(status) +
+            "\r\n"
+            "Content-Type: " +
+            contentType +
+            "\r\n"
+            "Content-Length: " +
+            std::to_string(body.size()) +
+            "\r\n"
+            "Connection: close\r\n\r\n";
         const bool ok = SendAll(socket, head) && SendAll(socket, body);
         Close(socket);
         (void)ok;
@@ -357,11 +388,15 @@ private:
     ///        供测试验证分块读取的完整性（字节数与内容都不容错）。
     void RespondLarge(SOCKET& socket, size_t bytes, size_t chunkSize, int delayMs)
     {
-        if (chunkSize == 0) chunkSize = 1;
-        const std::string head = "HTTP/1.1 200 OK\r\n"
-                                 "Content-Type: application/octet-stream\r\n"
-                                 "Content-Length: " + std::to_string(bytes) + "\r\n"
-                                 "Connection: close\r\n\r\n";
+        if (chunkSize == 0)
+            chunkSize = 1;
+        const std::string head =
+            "HTTP/1.1 200 OK\r\n"
+            "Content-Type: application/octet-stream\r\n"
+            "Content-Length: " +
+            std::to_string(bytes) +
+            "\r\n"
+            "Connection: close\r\n\r\n";
         if (!SendAll(socket, head))
         {
             Close(socket);
@@ -375,7 +410,7 @@ private:
         {
             if (!firstChunk && delayMs > 0 && !SleepSlices(delayMs))
             {
-                Close(socket);    // 停止信号：中断发送
+                Close(socket);  // 停止信号：中断发送
                 return;
             }
             firstChunk = false;
@@ -400,7 +435,8 @@ private:
         while (sent < data.size())
         {
             const int n = ::send(socket, data.data() + sent, static_cast<int>(data.size() - sent), 0);
-            if (n <= 0) return false;
+            if (n <= 0)
+                return false;
             sent += static_cast<size_t>(n);
         }
         return true;
@@ -411,7 +447,8 @@ private:
     {
         for (int elapsed = 0; elapsed < ms; elapsed += 25)
         {
-            if (!m_running.load()) return false;
+            if (!m_running.load())
+                return false;
             ::Sleep(25);
         }
         return m_running.load();
@@ -430,22 +467,38 @@ private:
     {
         switch (status)
         {
-        case 200: return "OK";
-        case 201: return "Created";
-        case 204: return "No Content";
-        case 301: return "Moved Permanently";
-        case 302: return "Found";
-        case 400: return "Bad Request";
-        case 401: return "Unauthorized";
-        case 403: return "Forbidden";
-        case 404: return "Not Found";
-        case 405: return "Method Not Allowed";
-        case 409: return "Conflict";
-        case 429: return "Too Many Requests";
-        case 500: return "Internal Server Error";
-        case 502: return "Bad Gateway";
-        case 503: return "Service Unavailable";
-        default:  return "Status";
+        case 200:
+            return "OK";
+        case 201:
+            return "Created";
+        case 204:
+            return "No Content";
+        case 301:
+            return "Moved Permanently";
+        case 302:
+            return "Found";
+        case 400:
+            return "Bad Request";
+        case 401:
+            return "Unauthorized";
+        case 403:
+            return "Forbidden";
+        case 404:
+            return "Not Found";
+        case 405:
+            return "Method Not Allowed";
+        case 409:
+            return "Conflict";
+        case 429:
+            return "Too Many Requests";
+        case 500:
+            return "Internal Server Error";
+        case 502:
+            return "Bad Gateway";
+        case 503:
+            return "Service Unavailable";
+        default:
+            return "Status";
         }
     }
 
@@ -470,11 +523,21 @@ private:
         {
             switch (c)
             {
-            case '"':  result += "\\\""; break;
-            case '\\': result += "\\\\"; break;
-            case '\r': result += "\\r"; break;
-            case '\n': result += "\\n"; break;
-            case '\t': result += "\\t"; break;
+            case '"':
+                result += "\\\"";
+                break;
+            case '\\':
+                result += "\\\\";
+                break;
+            case '\r':
+                result += "\\r";
+                break;
+            case '\n':
+                result += "\\n";
+                break;
+            case '\t':
+                result += "\\t";
+                break;
             default:
                 if (static_cast<unsigned char>(c) < 0x20)
                 {
@@ -503,7 +566,8 @@ private:
             {
                 return ::atoi(pair.c_str() + eq + 1);
             }
-            if (amp == std::string::npos) break;
+            if (amp == std::string::npos)
+                break;
             pos = amp + 1;
         }
         return defaultValue;
@@ -564,7 +628,7 @@ OutcomePtr DoRequest(CHttpClient& client, const HttpRequest& request, DWORD wait
 
     const DWORD waitResult = ::WaitForSingleObject(doneEvent, waitTimeoutMs);
     ::CloseHandle(doneEvent);
-    TEST_ASSERT_EQ(waitResult, DWORD(WAIT_OBJECT_0));    // 超时未回调 = 失败（不允许挂死）
+    TEST_ASSERT_EQ(waitResult, DWORD(WAIT_OBJECT_0));  // 超时未回调 = 失败（不允许挂死）
     return state;
 }
 
@@ -573,13 +637,12 @@ OutcomePtr DoRequest(CHttpClient& client, const HttpRequest& request, DWORD wait
 class MultiWaiter : public std::enable_shared_from_this<MultiWaiter>
 {
 public:
-    explicit MultiWaiter(int count) : m_remaining(count)
-    {
-        m_allDone = ::CreateEventW(nullptr, TRUE, FALSE, nullptr);
-    }
+    explicit MultiWaiter(int count) : m_remaining(count) { m_allDone = ::CreateEventW(nullptr, TRUE, FALSE, nullptr); }
+
     ~MultiWaiter()
     {
-        if (m_allDone != nullptr) ::CloseHandle(m_allDone);
+        if (m_allDone != nullptr)
+            ::CloseHandle(m_allDone);
     }
 
     MultiWaiter(const MultiWaiter&) = delete;
@@ -589,7 +652,9 @@ public:
     HttpCallback MakeCallback()
     {
         std::shared_ptr<MultiWaiter> self = shared_from_this();
-        return [self](const HttpResponse& response) { self->Record(response); };
+        return [self](const HttpResponse& response) {
+            self->Record(response);
+        };
     }
 
     void Record(const HttpResponse& response)
@@ -602,10 +667,7 @@ public:
         }
     }
 
-    bool WaitAll(DWORD timeoutMs)
-    {
-        return ::WaitForSingleObject(m_allDone, timeoutMs) == WAIT_OBJECT_0;
-    }
+    bool WaitAll(DWORD timeoutMs) { return ::WaitForSingleObject(m_allDone, timeoutMs) == WAIT_OBJECT_0; }
 
     /// \brief 完成顺序快照（位置 0 = 最先完成）。
     std::vector<HttpResponse> Responses()
@@ -638,7 +700,8 @@ bool FindHeader(const nlohmann::json& headersJson, const std::string& lowerName,
     for (const auto& element : headersJson.items())
     {
         std::string key = element.key();
-        for (char& c : key) c = static_cast<char>(::tolower(static_cast<unsigned char>(c)));
+        for (char& c : key)
+            c = static_cast<char>(::tolower(static_cast<unsigned char>(c)));
         if (key == lowerName)
         {
             *value = element.value().get<std::string>();
@@ -702,7 +765,7 @@ void TestPostEcho()
     TEST_ASSERT(outcome->fired);
     TEST_ASSERT(outcome->response.result == HttpResult::Ok);
     TEST_ASSERT_EQ(outcome->response.statusCode, 200);
-    TEST_ASSERT_EQ(outcome->response.body, body);    // 字节级原样回显（UTF-8 透传）
+    TEST_ASSERT_EQ(outcome->response.body, body);  // 字节级原样回显（UTF-8 透传）
     TEST_ASSERT(outcome->response.contentType.find("application/json") != std::string::npos);
 
     client.Shutdown();
@@ -736,8 +799,7 @@ void TestCustomHeaders()
     try
     {
         const nlohmann::json headersJson = nlohmann::json::parse(outcome->response.body);
-        parseOk = FindHeader(headersJson, "x-auth-token", &token) &&
-                  FindHeader(headersJson, "x-user-id", &userId);
+        parseOk = FindHeader(headersJson, "x-auth-token", &token) && FindHeader(headersJson, "x-user-id", &userId);
     }
     catch (const nlohmann::json::exception&)
     {
@@ -799,7 +861,7 @@ void TestTimeout()
     TEST_ASSERT_EQ(outcome->response.statusCode, 0);
     TEST_ASSERT(outcome->response.transportErrorCode != 0);
     TEST_ASSERT(!outcome->response.transportErrorText.empty());
-    TEST_ASSERT(elapsed < 4000);    // 不应等满服务器的 5s
+    TEST_ASSERT(elapsed < 4000);  // 不应等满服务器的 5s
     TEST_ASSERT_EQ(client.PendingCount(), size_t(0));
 
     client.Shutdown();
@@ -831,7 +893,7 @@ void TestCancelInFlight()
     });
     TEST_ASSERT(id != 0);
 
-    WaitForServerHit(server, 1);    // 确认请求已在途（服务器已收到）
+    WaitForServerHit(server, 1);  // 确认请求已在途（服务器已收到）
     TEST_ASSERT(client.Cancel(id));
 
     const ULONGLONG start = ::GetTickCount64();
@@ -845,7 +907,7 @@ void TestCancelInFlight()
         TEST_ASSERT(state->fired);
         TEST_ASSERT(state->response.result == HttpResult::Cancelled);
     }
-    TEST_ASSERT(elapsed < 4000);    // 取消应立即中断，而非等满 30s
+    TEST_ASSERT(elapsed < 4000);  // 取消应立即中断，而非等满 30s
     TEST_ASSERT_EQ(client.PendingCount(), size_t(0));
 
     // 重复取消已完成的请求 → false
@@ -879,7 +941,7 @@ void TestCancelQueued()
     const uint64_t idOther = client.Request(helloRequest2, waiter->MakeCallback());
     TEST_ASSERT(idSlow != 0 && idCancelMe != 0 && idOther != 0);
 
-    WaitForServerHit(server, 1);    // 第一个请求已在途
+    WaitForServerHit(server, 1);  // 第一个请求已在途
     TEST_ASSERT(client.Cancel(idCancelMe));
 
     TEST_ASSERT(waiter->WaitAll(15000));
@@ -888,10 +950,10 @@ void TestCancelQueued()
     TEST_ASSERT_EQ(responses.size(), size_t(3));
     if (responses.size() == 3)
     {
-        TEST_ASSERT(responses[0].result == HttpResult::Ok);          // 活跃请求正常完成
+        TEST_ASSERT(responses[0].result == HttpResult::Ok);  // 活跃请求正常完成
         TEST_ASSERT_EQ(responses[0].statusCode, 200);
-        TEST_ASSERT(responses[1].result == HttpResult::Cancelled);   // 被取消者直接回调
-        TEST_ASSERT(responses[2].result == HttpResult::Ok);          // 其余正常
+        TEST_ASSERT(responses[1].result == HttpResult::Cancelled);  // 被取消者直接回调
+        TEST_ASSERT(responses[2].result == HttpResult::Ok);         // 其余正常
         TEST_ASSERT_EQ(responses[2].statusCode, 200);
     }
 
@@ -965,8 +1027,7 @@ void TestQueueOrderFifo()
         {
             TEST_ASSERT_EQ(responses[static_cast<size_t>(i)].statusCode, 200);
             // 串行队列：第 i 个完成的响应，其服务器 seq 必为 i+1
-            const nlohmann::json body = nlohmann::json::parse(responses[static_cast<size_t>(i)].body,
-                                                              nullptr, false);
+            const nlohmann::json body = nlohmann::json::parse(responses[static_cast<size_t>(i)].body, nullptr, false);
             TEST_ASSERT(body.is_object() && body.contains("seq"));
             if (body.is_object() && body.contains("seq"))
             {
@@ -998,7 +1059,7 @@ void TestRetryRecovers()
     TEST_ASSERT(outcome->response.result == HttpResult::Ok);
     TEST_ASSERT_EQ(outcome->response.statusCode, 200);
     TEST_ASSERT(outcome->response.body.find("\"ok\":true") != std::string::npos);
-    TEST_ASSERT(server.FlakyHits() >= 3);    // 初始 + 2 次重试
+    TEST_ASSERT(server.FlakyHits() >= 3);  // 初始 + 2 次重试
 
     client.Shutdown();
     server.Stop();
@@ -1023,7 +1084,7 @@ void TestRetryExhausted()
     TEST_ASSERT_EQ(outcome->response.statusCode, 0);
     TEST_ASSERT(outcome->response.transportErrorCode != 0);
     TEST_ASSERT(!outcome->response.transportErrorText.empty());
-    TEST_ASSERT_EQ(server.DropHits(), 2);    // 初始 + 1 次重试
+    TEST_ASSERT_EQ(server.DropHits(), 2);  // 初始 + 1 次重试
 
     client.Shutdown();
     server.Stop();
@@ -1038,7 +1099,8 @@ void TestInvalidUrl()
     CHttpClient client;
     SetupTestClient(client);
 
-    for (const char* badUrl : {"not-a-url", "ftp://example.com/x", "http://", "http://user:pass@localhost/", "https://localhost/\r\n"})
+    for (const char* badUrl :
+         {"not-a-url", "ftp://example.com/x", "http://", "http://user:pass@localhost/", "https://localhost/\r\n"})
     {
         HttpRequest request;
         request.url = badUrl;
@@ -1049,7 +1111,7 @@ void TestInvalidUrl()
         TEST_ASSERT(!outcome->response.transportErrorText.empty());
         TEST_ASSERT_EQ(client.PendingCount(), size_t(0));
     }
-    TEST_ASSERT_EQ(server.RequestHits(), 0);    // 非法 URL 未触网
+    TEST_ASSERT_EQ(server.RequestHits(), 0);  // 非法 URL 未触网
 
     client.Shutdown();
     server.Stop();
@@ -1146,8 +1208,8 @@ void TestShutdownDeliversAllCallbacks()
     const uint64_t queuedId = client.Request(helloRequest, waiter->MakeCallback());
     TEST_ASSERT(queuedId != 0);
 
-    WaitForServerHit(server, 1);    // 第一个请求已在途，第二个仍在排队
-    client.Shutdown();              // 返回前两个回调都必须已投递（join 同步保证可见性）
+    WaitForServerHit(server, 1);  // 第一个请求已在途，第二个仍在排队
+    client.Shutdown();            // 返回前两个回调都必须已投递（join 同步保证可见性）
 
     TEST_ASSERT(waiter->WaitAll(1000));
     const std::vector<HttpResponse> responses = waiter->Responses();
@@ -1157,7 +1219,7 @@ void TestShutdownDeliversAllCallbacks()
         TEST_ASSERT(response.result == HttpResult::Cancelled);
     }
 
-    client.Shutdown();    // 幂等
+    client.Shutdown();  // 幂等
     HttpRequest anyRequest;
     anyRequest.url = server.BaseUrl() + "/hello";
     TEST_ASSERT_EQ(client.Request(anyRequest, [](const HttpResponse&) {}), uint64_t(0));
@@ -1177,7 +1239,7 @@ void TestRequestRejectionAndIdempotency()
     TEST_ASSERT(!client.IsInitialized());
 
     TEST_ASSERT(client.Initialize(nullptr));
-    TEST_ASSERT(client.Initialize(nullptr));    // 幂等
+    TEST_ASSERT(client.Initialize(nullptr));  // 幂等
     TEST_ASSERT(client.IsInitialized());
 
     // 空回调 → 拒绝
@@ -1192,7 +1254,7 @@ void TestRequestRejectionAndIdempotency()
     client.Shutdown();
 }
 
-} // namespace
+}  // namespace
 
 int RunHttpClientTests()
 {

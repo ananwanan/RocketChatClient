@@ -25,7 +25,8 @@ public:
         SetDlgItemText(IDC_PROFILE_SIGNATURE, Utf8ToWide(user.statusText).c_str());
         int selected = 0;
         for (int i = 0; i < _countof(presence); ++i)
-            if (user.status == presence[i]) selected = i;
+            if (user.status == presence[i])
+                selected = i;
         SendDlgItemMessage(IDC_PROFILE_STATUS, CB_SETCURSEL, selected);
         EnableEditing(true);
         SetDlgItemText(IDC_PROFILE_HINT, L"头像支持 PNG、JPEG，最大 4 MiB。签名会显示在你的在线状态旁。");
@@ -39,22 +40,29 @@ public:
 
     void SetPreview(const MediaQueue::PreviewPtr& image)
     {
-        if (!GetSafeHwnd()) return;
+        if (!GetSafeHwnd())
+            return;
         if (image->error.empty())
         {
             picture = image;
             GetDlgItem(IDC_PROFILE_AVATAR)->Invalidate();
             SetDlgItemText(IDC_PROFILE_HINT, L"这是新头像的预览。点击“保存”后同步到服务器。");
         }
-        else SetDlgItemText(IDC_PROFILE_HINT, Utf8ToWide(image->error).c_str());
+        else
+            SetDlgItemText(IDC_PROFILE_HINT, Utf8ToWide(image->error).c_str());
         GetDlgItem(IDC_PROFILE_PICK)->EnableWindow(TRUE);
         GetDlgItem(IDOK)->EnableWindow(TRUE);
     }
 
     void Finish(bool ok, const std::wstring& message)
     {
-        if (!GetSafeHwnd()) return;
-        if (ok) { EndDialog(IDOK); return; }
+        if (!GetSafeHwnd())
+            return;
+        if (ok)
+        {
+            EndDialog(IDOK);
+            return;
+        }
         SetDlgItemText(IDC_PROFILE_HINT, message.c_str());
         EnableEditing(true);
     }
@@ -74,9 +82,11 @@ private:
 
     void OnOK() override
     {
-        if (!GetDlgItem(IDOK)->IsWindowEnabled()) return;
+        if (!GetDlgItem(IDOK)->IsWindowEnabled())
+            return;
         const auto index = SendDlgItemMessage(IDC_PROFILE_STATUS, CB_GETCURSEL);
-        if (index < 0 || index >= _countof(presence)) return;
+        if (index < 0 || index >= _countof(presence))
+            return;
         CString text;
         GetDlgItemText(IDC_PROFILE_SIGNATURE, text);
         EnableEditing(false);
@@ -86,9 +96,11 @@ private:
 
     afx_msg void OnPick()
     {
-        CFileDialog dialog(TRUE, nullptr, nullptr, OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR,
-                           L"头像图片 (*.png;*.jpg;*.jpeg)|*.png;*.jpg;*.jpeg||", this);
-        if (dialog.DoModal() != IDOK) return;
+        CFileDialog dialog(
+            TRUE, nullptr, nullptr, OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR,
+            L"头像图片 (*.png;*.jpg;*.jpeg)|*.png;*.jpg;*.jpeg||", this);
+        if (dialog.DoModal() != IDOK)
+            return;
         GetDlgItem(IDC_PROFILE_PICK)->EnableWindow(FALSE);
         GetDlgItem(IDOK)->EnableWindow(FALSE);
         SetDlgItemText(IDC_PROFILE_HINT, L"正在读取图片…");
@@ -97,7 +109,8 @@ private:
 
     afx_msg void OnDrawItem(int id, LPDRAWITEMSTRUCT item)
     {
-        if (id != IDC_PROFILE_AVATAR) return CDialogEx::OnDrawItem(id, item);
+        if (id != IDC_PROFILE_AVATAR)
+            return CDialogEx::OnDrawItem(id, item);
         const auto& pixels = picture ? picture->pixels : current;
         CDC* dc = CDC::FromHandle(item->hDC);
         CRect box(item->rcItem);
@@ -117,8 +130,9 @@ private:
             info.bmiHeader.biPlanes = 1;
             info.bmiHeader.biBitCount = 32;
             dc->SetStretchBltMode(HALFTONE);
-            ::StretchDIBits(item->hDC, rect.left, rect.top, diameter, diameter, 0, 0,
-                            MediaQueue::Side, MediaQueue::Side, pixels.data(), &info, DIB_RGB_COLORS, SRCCOPY);
+            ::StretchDIBits(
+                item->hDC, rect.left, rect.top, diameter, diameter, 0, 0, MediaQueue::Side, MediaQueue::Side,
+                pixels.data(), &info, DIB_RGB_COLORS, SRCCOPY);
         }
         else
         {
@@ -132,6 +146,7 @@ private:
     {
         *result = Theme::DrawButton(*reinterpret_cast<NMCUSTOMDRAW*>(header));
     }
+
     afx_msg HBRUSH OnCtlColor(CDC* dc, CWnd* wnd, UINT type)
     {
         return Theme::ControlColor(dc, type, CDialogEx::OnCtlColor(dc, wnd, type));
@@ -149,13 +164,15 @@ END_MESSAGE_MAP()
 
 void CMainDlg::EditProfile()
 {
-    if (m_profileBusy || m_closing) return;
+    if (m_profileBusy || m_closing)
+        return;
     auto page = std::make_shared<CProfileDlg>(this);
     std::weak_ptr<CProfileDlg> weak(page);
     page->loadAvatar = [this, weak](const std::wstring& path) {
         m_files.LoadAvatar(path, Bind([weak](CMainDlg&, const MediaQueue::PreviewPtr& data) {
-            if (auto dlg = weak.lock()) dlg->SetPreview(data);
-        }));
+                               if (auto dlg = weak.lock())
+                                   dlg->SetPreview(data);
+                           }));
     };
     page->save = [this, weak](const std::string& status, const std::string& signature, MediaQueue::PreviewPtr image) {
         m_profileBusy = true;
@@ -165,29 +182,36 @@ void CMainDlg::EditProfile()
             ui.m_profileBusy = false;
             ui.Controls();
             ui.Status(message, !ok);
-            if (auto dlg = weak.lock()) dlg->Finish(ok, message);
+            if (auto dlg = weak.lock())
+                dlg->Finish(ok, message);
         };
         // 两个 REST 写操作不具备事务性。部分成功时保留已保存的状态，允许单独重试头像。
         auto next = [changed, status, signature, image, finish, weak](CMainDlg& ui, const Action& result) {
             if (result.sessionInvalid)
             {
-                if (auto dlg = weak.lock(); dlg && dlg->GetSafeHwnd()) dlg->EndDialog(IDCANCEL);
+                if (auto dlg = weak.lock(); dlg && dlg->GetSafeHwnd())
+                    dlg->EndDialog(IDCANCEL);
             }
-            if (ui.Invalid(result.sessionInvalid)) return;
-            if (!result.success) return finish(ui, false, L"状态或签名保存失败  " + Utf8ToWide(result.error));
+            if (ui.Invalid(result.sessionInvalid))
+                return;
+            if (!result.success)
+                return finish(ui, false, L"状态或签名保存失败  " + Utf8ToWide(result.error));
             ui.m_self.status = status;
             ui.m_self.statusText = signature;
-            if (!image) return finish(ui, true, L"个人信息已保存");
-            ui.m_files.SetAvatar(ui.m_api->GetSession(), image, ui.Bind([finish, changed](CMainDlg& owner, const Action& a) {
-                if (!a.success)
-                {
-                    std::wstring note = changed ? L"状态和签名已保存，头像上传失败  " : L"头像上传失败  ";
-                    return finish(owner, false, note + Utf8ToWide(a.error));
-                }
-                finish(owner, true, L"个人信息已保存");
-            }));
+            if (!image)
+                return finish(ui, true, L"个人信息已保存");
+            ui.m_files.SetAvatar(
+                ui.m_api->GetSession(), image, ui.Bind([finish, changed](CMainDlg& owner, const Action& a) {
+                    if (!a.success)
+                    {
+                        std::wstring note = changed ? L"状态和签名已保存，头像上传失败  " : L"头像上传失败  ";
+                        return finish(owner, false, note + Utf8ToWide(a.error));
+                    }
+                    finish(owner, true, L"个人信息已保存");
+                }));
         };
-        if (changed) m_api->SetStatus(status, signature, Bind(next));
+        if (changed)
+            m_api->SetStatus(status, signature, Bind(next));
         else
         {
             Action unchanged;
@@ -198,8 +222,10 @@ void CMainDlg::EditProfile()
 
     m_api->GetMe(Bind([weak](CMainDlg& ui, const MeOutcome& out) {
         auto dlg = weak.lock();
-        if (out.sessionInvalid && dlg && dlg->GetSafeHwnd()) dlg->EndDialog(IDCANCEL);
-        if (ui.Invalid(out.sessionInvalid) || !dlg || !dlg->GetSafeHwnd()) return;
+        if (out.sessionInvalid && dlg && dlg->GetSafeHwnd())
+            dlg->EndDialog(IDCANCEL);
+        if (ui.Invalid(out.sessionInvalid) || !dlg || !dlg->GetSafeHwnd())
+            return;
         if (out.status != MeStatus::Success || out.user.userId != ui.m_self.userId)
         {
             dlg->SetDlgItemText(IDC_PROFILE_HINT, L"无法加载个人信息，请稍后重新打开。");
@@ -207,7 +233,8 @@ void CMainDlg::EditProfile()
         }
         ui.m_self = out.user;
         dlg->Ready(ui.m_self);
-        ui.m_images.Avatar(ui.m_api->GetSession(), ui.m_self.userId, ui.m_self.username,
+        ui.m_images.Avatar(
+            ui.m_api->GetSession(), ui.m_self.userId, ui.m_self.username,
             ui.Bind([weak](CMainDlg&, const MediaQueue::Pixels& pixels) {
                 if (auto dialog = weak.lock(); dialog && dialog->GetSafeHwnd())
                 {

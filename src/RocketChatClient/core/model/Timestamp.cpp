@@ -22,10 +22,9 @@ long long DaysFromCivil(int year, int month, int day)
 {
     year -= (month <= 2) ? 1 : 0;
     const long long era = (year >= 0 ? year : year - 399) / 400;
-    const unsigned yoe = static_cast<unsigned>(year - era * 400);    // [0, 399]
-    const unsigned doy = (153u * (month + (month > 2 ? -3 : 9)) + 2u) / 5u +
-                         static_cast<unsigned>(day) - 1u;
-    const unsigned doe = yoe * 365u + yoe / 4u - yoe / 100u + doy;   // [0, 146096]
+    const unsigned yoe = static_cast<unsigned>(year - era * 400);  // [0, 399]
+    const unsigned doy = (153u * (month + (month > 2 ? -3 : 9)) + 2u) / 5u + static_cast<unsigned>(day) - 1u;
+    const unsigned doe = yoe * 365u + yoe / 4u - yoe / 100u + doy;  // [0, 146096]
     return era * 146097LL + static_cast<long long>(doe) - 719468LL;
 }
 
@@ -59,22 +58,19 @@ long long ParseIso8601ToEpochMs(const std::string& text)
         return 0;
     }
     // 固定骨架校验：位置 4/7 为 '-'，10 为 'T'，13/16 为 ':'
-    if (text[4] != '-' || text[7] != '-' || text[10] != 'T' ||
-        text[13] != ':' || text[16] != ':')
+    if (text[4] != '-' || text[7] != '-' || text[10] != 'T' || text[13] != ':' || text[16] != ':')
     {
         return 0;
     }
 
     int year = 0, month = 0, day = 0, hour = 0, minute = 0, second = 0;
-    if (!ExtractDigits(text, 0, 4, year) || !ExtractDigits(text, 5, 2, month) ||
-        !ExtractDigits(text, 8, 2, day) || !ExtractDigits(text, 11, 2, hour) ||
-        !ExtractDigits(text, 14, 2, minute) || !ExtractDigits(text, 17, 2, second))
+    if (!ExtractDigits(text, 0, 4, year) || !ExtractDigits(text, 5, 2, month) || !ExtractDigits(text, 8, 2, day) ||
+        !ExtractDigits(text, 11, 2, hour) || !ExtractDigits(text, 14, 2, minute) || !ExtractDigits(text, 17, 2, second))
     {
         return 0;
     }
     // 范围校验（拒绝会自然溢出的值，保持语义明确）
-    if (month < 1 || month > 12 || day < 1 || day > 31 ||
-        hour > 23 || minute > 59 || second > 60)
+    if (month < 1 || month > 12 || day < 1 || day > 31 || hour > 23 || minute > 59 || second > 60)
     {
         return 0;
     }
@@ -87,8 +83,7 @@ long long ParseIso8601ToEpochMs(const std::string& text)
         ++pos;
         int frac = 0;
         int fracDigits = 0;
-        while (pos < text.size() && fracDigits < 3 &&
-               text[pos] >= '0' && text[pos] <= '9')
+        while (pos < text.size() && fracDigits < 3 && text[pos] >= '0' && text[pos] <= '9')
         {
             frac = frac * 10 + (text[pos] - '0');
             ++pos;
@@ -130,11 +125,10 @@ long long ParseIso8601ToEpochMs(const std::string& text)
                 }
                 if (ExtractDigits(text, pos, 2, offsetMinute))
                 {
-                    pos += 2;    // 分钟缺失时 pos 保持原位（尾部校验会拒绝）
+                    pos += 2;  // 分钟缺失时 pos 保持原位（尾部校验会拒绝）
                 }
             }
-            offsetSeconds = static_cast<long long>(offsetHour) * 3600 +
-                            static_cast<long long>(offsetMinute) * 60;
+            offsetSeconds = static_cast<long long>(offsetHour) * 3600 + static_cast<long long>(offsetMinute) * 60;
             if (tz == '-')
             {
                 offsetSeconds = -offsetSeconds;
@@ -142,12 +136,12 @@ long long ParseIso8601ToEpochMs(const std::string& text)
         }
         else
         {
-            return 0;    // 无法识别的时区后缀
+            return 0;  // 无法识别的时区后缀
         }
     }
     if (pos != text.size())
     {
-        return 0;    // 尾部存在多余字符
+        return 0;  // 尾部存在多余字符
     }
 
     const long long days = DaysFromCivil(year, month, day);
@@ -161,7 +155,7 @@ long long ParseNumericToEpochMs(double value)
 {
     if (!(value > 0.0))
     {
-        return 0;    // 非正值与 NaN 一律视为无效
+        return 0;  // 非正值与 NaN 一律视为无效
     }
     if (value < 1e11)
     {
@@ -170,7 +164,7 @@ long long ParseNumericToEpochMs(double value)
     return static_cast<long long>(value);
 }
 
-} // namespace
+}  // namespace
 
 long long ParseRocketTimestampToEpochMs(const nlohmann::json& tsJson)
 {
@@ -198,10 +192,9 @@ long long ParseRocketTimestampToEpochMs(const nlohmann::json& tsJson)
         {
             if (text.size() > 18)
             {
-                return 0;    // 超出任何合理时间戳的位数 → 无效（防 strtoll 溢出）
+                return 0;  // 超出任何合理时间戳的位数 → 无效（防 strtoll 溢出）
             }
-            return ParseNumericToEpochMs(
-                static_cast<double>(::strtoll(text.c_str(), nullptr, 10)));
+            return ParseNumericToEpochMs(static_cast<double>(::strtoll(text.c_str(), nullptr, 10)));
         }
         return ParseIso8601ToEpochMs(text);
     }
@@ -210,13 +203,15 @@ long long ParseRocketTimestampToEpochMs(const nlohmann::json& tsJson)
 
 std::string RocketIsoUtc(long long ms)
 {
-    if (ms <= 0) return {};
+    if (ms <= 0)
+        return {};
     const time_t seconds = static_cast<time_t>(ms / 1000);
     tm utc{};
-    if (gmtime_s(&utc, &seconds)) return {};
+    if (gmtime_s(&utc, &seconds))
+        return {};
     char out[40]{};
-    std::snprintf(out, sizeof(out), "%04d-%02d-%02dT%02d:%02d:%02d.%03dZ",
-        utc.tm_year + 1900, utc.tm_mon + 1, utc.tm_mday, utc.tm_hour,
-        utc.tm_min, utc.tm_sec, static_cast<int>(ms % 1000));
+    std::snprintf(
+        out, sizeof(out), "%04d-%02d-%02dT%02d:%02d:%02d.%03dZ", utc.tm_year + 1900, utc.tm_mon + 1, utc.tm_mday,
+        utc.tm_hour, utc.tm_min, utc.tm_sec, static_cast<int>(ms % 1000));
     return out;
 }

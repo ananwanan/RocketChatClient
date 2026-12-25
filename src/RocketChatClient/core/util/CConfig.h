@@ -9,10 +9,10 @@
 /// \brief 配置文件加载结果
 enum class ConfigLoadResult
 {
-    Loaded,         ///< 成功读取并解析 config.json
-    Missing,        ///< config.json 不存在，已使用默认值
-    Corrupted,      ///< config.json 存在但无法解析（损坏/截断/顶层类型错误），已使用默认值
-    NotInitialized, ///< 尚未调用 Initialize()
+    Loaded,          ///< 成功读取并解析 config.json
+    Missing,         ///< config.json 不存在，已使用默认值
+    Corrupted,       ///< config.json 存在但无法解析（损坏/截断/顶层类型错误），已使用默认值
+    NotInitialized,  ///< 尚未调用 Initialize()
 };
 
 /// \brief 客户端配置模块：读写 %APPDATA%\RocketChatClient\config.json。
@@ -73,13 +73,13 @@ public:
     {
         std::map<std::string, Profile> profiles;
         std::map<std::string, ChatPreferences> chat;
-        std::string serverUrl;                    ///< 最近使用的服务器地址（空 = 未设置）
-        std::vector<std::string> serverHistory;   ///< 服务器地址历史（最新在前，供登录下拉）
-        std::string username;                     ///< 记住的用户名（密码不存于此，见 Credential Manager）
-        bool rememberMe = false;                  ///< 是否记住登录凭据（B2）
-        int messagePollIntervalSec = 5;           ///< 当前频道消息轮询间隔（秒，D2）
-        int unreadPollIntervalSec = 30;           ///< 未读角标轮询间隔（秒，D2）
-        std::string language = "zh-CN";           ///< 界面语言（zh-CN / en-US ...）
+        std::string serverUrl;                   ///< 最近使用的服务器地址（空 = 未设置）
+        std::vector<std::string> serverHistory;  ///< 服务器地址历史（最新在前，供登录下拉）
+        std::string username;                    ///< 记住的用户名（密码不存于此，见 Credential Manager）
+        bool rememberMe = false;                 ///< 是否记住登录凭据（B2）
+        int messagePollIntervalSec = 5;          ///< 当前频道消息轮询间隔（秒，D2）
+        int unreadPollIntervalSec = 30;          ///< 未读角标轮询间隔（秒，D2）
+        std::string language = "zh-CN";          ///< 界面语言（zh-CN / en-US ...）
     };
 
     /// \brief 获取全局单例（首次调用时构造）。
@@ -90,8 +90,7 @@ public:
     ///        （APPDATA 不可用时退回 %TEMP%\RocketChatClient）。目录按需递归创建。
     /// \param errorMessage 可选输出参数：非正常加载时写入可读原因（UTF-8）。
     /// \return 加载结果；Missing/Corrupted 表示已回退默认值。
-    ConfigLoadResult Initialize(const std::string& configDir = std::string(),
-                                std::string* errorMessage = nullptr);
+    ConfigLoadResult Initialize(const std::string& configDir = std::string(), std::string* errorMessage = nullptr);
 
     /// \brief 从磁盘重新读取 config.json，覆盖内存当前值（先重置为默认值）。
     ConfigLoadResult Load(std::string* errorMessage = nullptr);
@@ -125,8 +124,8 @@ private:
     /// \brief Load 的实际实现；调用方必须已持有 m_mutex。
     ConfigLoadResult LoadLocked(std::string* errorMessage);
 
-    mutable std::mutex m_mutex;      // 保护以下所有成员
-    std::wstring m_configDir;        // 配置目录（UTF-16）
-    std::wstring m_filePath;         // config.json 完整路径（UTF-16）
-    Settings m_settings;             // 当前配置
+    mutable std::mutex m_mutex;  // 保护以下所有成员
+    std::wstring m_configDir;    // 配置目录（UTF-16）
+    std::wstring m_filePath;     // config.json 完整路径（UTF-16）
+    Settings m_settings;         // 当前配置
 };

@@ -16,7 +16,7 @@ std::string GetStringField(const nlohmann::json& obj, const char* key)
     return std::string();
 }
 
-} // namespace
+}  // namespace
 
 User User::FromJson(const nlohmann::json& userJson)
 {
@@ -30,7 +30,7 @@ User User::FromJson(const nlohmann::json& userJson)
     user.displayName = GetStringField(userJson, "name");
     if (user.displayName.empty())
     {
-        user.displayName = user.username;    // name 缺失时回退登录名
+        user.displayName = user.username;  // name 缺失时回退登录名
     }
     user.avatarUrl = GetStringField(userJson, "avatarUrl");
     user.status = GetStringField(userJson, "status");

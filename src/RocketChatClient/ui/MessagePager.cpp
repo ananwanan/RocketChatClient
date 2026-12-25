@@ -25,7 +25,7 @@ void MessagePager::SetLatestPage(const std::vector<Message>& newestFirst, int re
     Reset();
     if (newestFirst.empty())
     {
-        return;    // 空页：无消息、无更多历史
+        return;  // 空页：无消息、无更多历史
     }
 
     // 服务器"最新在前" → 内部保存"旧→新"（显示顺序）
@@ -43,14 +43,17 @@ void MessagePager::SetLatestPage(const std::vector<Message>& newestFirst, int re
     m_hasMore = static_cast<int>(m_messages.size()) >= requestedCount && m_oldestTsSec > 0;
 }
 
-int MessagePager::PrependOlderPage(const std::vector<Message>& newestFirst, int requestedCount,
-                                   std::vector<Message>* prependedOut)
+int MessagePager::PrependOlderPage(
+    const std::vector<Message>& newestFirst,
+    int requestedCount,
+    std::vector<Message>* prependedOut)
 {
     if (prependedOut != nullptr)
     {
         prependedOut->clear();
     }
-    if (newestFirst.empty()) m_hasMore = false;
+    if (newestFirst.empty())
+        m_hasMore = false;
     if (!m_hasMore)
     {
         return 0;
@@ -65,9 +68,10 @@ int MessagePager::PrependOlderPage(const std::vector<Message>& newestFirst, int 
     fresh.reserve(olderFirst.size());
     for (const Message& message : olderFirst)
     {
-        if (m_deleted.count(message.messageId) || (!message.messageId.empty() && m_loadedIds.count(message.messageId) != 0))
+        if (m_deleted.count(message.messageId) ||
+            (!message.messageId.empty() && m_loadedIds.count(message.messageId) != 0))
         {
-            continue;    // 已加载：跳过（边界重复）
+            continue;  // 已加载：跳过（边界重复）
         }
         if (!message.messageId.empty())
         {
@@ -101,7 +105,7 @@ int MessagePager::PrependOlderPage(const std::vector<Message>& newestFirst, int 
 
     if (prependedOut != nullptr)
     {
-        *prependedOut = fresh;    // 旧→新，供控件增量前插
+        *prependedOut = fresh;  // 旧→新，供控件增量前插
     }
     return static_cast<int>(fresh.size());
 }
@@ -113,27 +117,34 @@ void MessagePager::RecomputeOldest()
 
 int MessagePager::BoundaryCount() const
 {
-    if (Empty()) return 0;
+    if (Empty())
+        return 0;
     int count = 0;
     for (auto& m : m_messages)
     {
-        if (m.timestampMs != m_messages.front().timestampMs) break;
+        if (m.timestampMs != m_messages.front().timestampMs)
+            break;
         ++count;
     }
     return count;
 }
 
-MessagePager::Changes MessagePager::Merge(const std::vector<Message>& incoming,
-                                          const std::vector<std::string>& deleted)
+MessagePager::Changes MessagePager::Merge(const std::vector<Message>& incoming, const std::vector<std::string>& deleted)
 {
     Changes diff;
-    if (incoming.empty() && deleted.empty()) return diff;
-    for (const auto& id : deleted) if (!id.empty()) m_deleted.insert(id);
-    for (const auto& m : incoming) if (m.removed && !m.messageId.empty()) m_deleted.insert(m.messageId);
+    if (incoming.empty() && deleted.empty())
+        return diff;
+    for (const auto& id : deleted)
+        if (!id.empty())
+            m_deleted.insert(id);
+    for (const auto& m : incoming)
+        if (m.removed && !m.messageId.empty())
+            m_deleted.insert(m.messageId);
     if (!m_deleted.empty())
     {
         auto last = std::remove_if(m_messages.begin(), m_messages.end(), [&](const Message& m) {
-            if (!m_deleted.count(m.messageId)) return false;
+            if (!m_deleted.count(m.messageId))
+                return false;
             m_loadedIds.erase(m.messageId);
             return true;
         });
@@ -141,15 +152,18 @@ MessagePager::Changes MessagePager::Merge(const std::vector<Message>& incoming,
         m_messages.erase(last, m_messages.end());
     }
     std::unordered_map<std::string, size_t> indices;
-    for (size_t i = 0; i < m_messages.size(); ++i) indices[m_messages[i].messageId] = i;
+    for (size_t i = 0; i < m_messages.size(); ++i)
+        indices[m_messages[i].messageId] = i;
     for (const auto& m : incoming)
     {
-        if (m.messageId.empty() || m_deleted.count(m.messageId)) continue;
+        if (m.messageId.empty() || m_deleted.count(m.messageId))
+            continue;
         const auto found = indices.find(m.messageId);
         if (found != indices.end())
         {
             Message& old = m_messages[found->second];
-            if (m.updatedMs < old.updatedMs) continue;
+            if (m.updatedMs < old.updatedMs)
+                continue;
             if (old.text == m.text && old.attachment == m.attachment && old.threadId == m.threadId &&
                 old.isEdited == m.isEdited && old.filePath == m.filePath && old.replyCount == m.replyCount &&
                 old.timestampMs == m.timestampMs && old.mime == m.mime && old.quotedText == m.quotedText &&
@@ -163,7 +177,8 @@ MessagePager::Changes MessagePager::Merge(const std::vector<Message>& incoming,
         else
         {
             // 旧消息被编辑时不要跨过未加载的历史区间，破坏上拉游标。
-            if (m_hasMore && !m_messages.empty() && m.timestampMs < m_messages.front().timestampMs) continue;
+            if (m_hasMore && !m_messages.empty() && m.timestampMs < m_messages.front().timestampMs)
+                continue;
             indices.emplace(m.messageId, m_messages.size());
             m_loadedIds.insert(m.messageId);
             m_messages.push_back(m);
@@ -173,8 +188,9 @@ MessagePager::Changes MessagePager::Merge(const std::vector<Message>& incoming,
     }
     if (diff.changed)
     {
-        std::stable_sort(m_messages.begin(), m_messages.end(),
-                         [](const Message& a, const Message& b) { return a.timestampMs < b.timestampMs; });
+        std::stable_sort(m_messages.begin(), m_messages.end(), [](const Message& a, const Message& b) {
+            return a.timestampMs < b.timestampMs;
+        });
         RecomputeOldest();
     }
     return diff;

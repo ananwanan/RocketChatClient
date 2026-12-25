@@ -18,13 +18,21 @@ class CMainDlg : public CDialogEx
 {
 public:
     CMainDlg(RocketChatClientApi* api, CWnd* parent = nullptr);
-    enum { IDD = IDD_ROCKETCHATCLIENT_MAIN, ID_SESSION_INVALID = 0x0403, ID_SWITCH = 0x0404 };
+
+    enum
+    {
+        IDD = IDD_ROCKETCHATCLIENT_MAIN,
+        ID_SESSION_INVALID = 0x0403,
+        ID_SWITCH = 0x0404
+    };
 
 protected:
     void DoDataExchange(CDataExchange* dx) override;
     BOOL OnInitDialog() override;
     BOOL PreTranslateMessage(MSG* msg) override;
+
     void OnOK() override {}
+
     void OnCancel() override;
     afx_msg void OnClose();
     afx_msg LRESULT OnTray(WPARAM, LPARAM);
@@ -53,6 +61,7 @@ private:
     using History = ChannelHistoryOutcome;
     using Event = DdpClient::Event;
     using Task = std::function<void(CMainDlg&)>;
+
     // 不在窗口消息中存裸指针。关闭时先断开队列，所有迟到回调直接丢弃。
     struct Mailbox
     {
@@ -61,24 +70,29 @@ private:
         std::deque<Task> queue;
         void Post(Task task);
     };
-    template<class F> auto Bind(F handler)
+
+    template <class F>
+    auto Bind(F handler)
     {
         return [weak = std::weak_ptr<Mailbox>(m_box), handler](auto result) {
             if (auto box = weak.lock())
                 box->Post([handler, value = std::move(result)](CMainDlg& ui) { handler(ui, value); });
         };
     }
+
     struct Draft
     {
         std::wstring text, mode, quote;
         std::string edit, reply;
     };
+
     struct Pending
     {
         std::string room, text, reply, edit;
         std::wstring file, label;
         MediaQueue::PreviewPtr clipboard;
     };
+
     void Layout();
     void Status(const std::wstring& text, bool error = false);
     bool Invalid(bool invalid);
@@ -109,8 +123,12 @@ private:
     void Render(bool follow);
     void ReadIfVisible();
     void Receive(const Event& e);
-    void Alert(const std::string& room, const std::string& sender, const std::string& id,
-               std::wstring title, std::wstring body);
+    void Alert(
+        const std::string& room,
+        const std::string& sender,
+        const std::string& id,
+        std::wstring title,
+        std::wstring body);
     void Avatars(const std::vector<Message>& items);
     void Profile(const Channel& room);
     void Search(bool next, bool local = false);
@@ -150,10 +168,12 @@ private:
 
     Api* m_api;
     std::shared_ptr<Mailbox> m_box = std::make_shared<Mailbox>();
+
     class ComposeEdit final : public CEdit
     {
         LRESULT WindowProc(UINT message, WPARAM wp, LPARAM lp) override;
     } m_compose;
+
     CChannelListCtrl m_list;
     CMessageListCtrl m_view;
     CMessageListCtrl::ReadingPosition m_returnPosition;

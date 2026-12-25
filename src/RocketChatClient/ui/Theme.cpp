@@ -13,12 +13,13 @@ CBrush surfaceBrush, panelBrush;
 // 滚动条属于非客户区。保留系统的命中、捕获和滚动逻辑，只在原位置重画。
 void PaintVerticalScroll(HWND window)
 {
-    if (!Theme::Dark || !(::GetWindowLongPtr(window, GWL_STYLE) & WS_VSCROLL)) return;
+    if (!Theme::Dark || !(::GetWindowLongPtr(window, GWL_STYLE) & WS_VSCROLL))
+        return;
     SCROLLBARINFO info{sizeof(info)};
     RECT frame{};
     if (!::GetScrollBarInfo(window, OBJID_VSCROLL, &info) ||
-        (info.rgstate[0] & (STATE_SYSTEM_INVISIBLE | STATE_SYSTEM_OFFSCREEN)) ||
-        !::GetWindowRect(window, &frame)) return;
+        (info.rgstate[0] & (STATE_SYSTEM_INVISIBLE | STATE_SYSTEM_OFFSCREEN)) || !::GetWindowRect(window, &frame))
+        return;
     RECT bar = info.rcScrollBar;
     POINT cursor{};
     const bool hover = ::GetCursorPos(&cursor) && ::PtInRect(&bar, cursor);
@@ -26,14 +27,17 @@ void PaintVerticalScroll(HWND window)
     const int arrow = info.dxyLineButton;
     const int middle = (bar.left + bar.right) / 2;
     HDC dc = ::GetWindowDC(window);
-    if (!dc) return;
+    if (!dc)
+        return;
     const auto brush = static_cast<HBRUSH>(::GetStockObject(DC_BRUSH));
     const auto old = ::SetDCBrushColor(dc, Theme::Surface);
     ::FillRect(dc, &bar, brush);
     const bool disabled = (info.rgstate[0] & STATE_SYSTEM_UNAVAILABLE) || !::IsWindowEnabled(window);
     const auto color = [&](int part, bool hot) {
-        if (disabled || (info.rgstate[part] & STATE_SYSTEM_UNAVAILABLE)) return Theme::Border;
-        if (info.rgstate[part] & STATE_SYSTEM_PRESSED) return Theme::Accent;
+        if (disabled || (info.rgstate[part] & STATE_SYSTEM_UNAVAILABLE))
+            return Theme::Border;
+        if (info.rgstate[part] & STATE_SYSTEM_PRESSED)
+            return Theme::Accent;
         return hot ? Theme::Ink : Theme::Secondary;
     };
     auto drawArrow = [&](int part, int y, int sign) {
@@ -50,8 +54,8 @@ void PaintVerticalScroll(HWND window)
     if (!disabled && info.xyThumbBottom > info.xyThumbTop)
     {
         RECT thumb{bar.left + 3, bar.top + info.xyThumbTop, bar.right - 3, bar.top + info.xyThumbBottom};
-        ::SetDCBrushColor(dc, color(3, hover && cursor.y >= frame.top + thumb.top &&
-                                             cursor.y < frame.top + thumb.bottom));
+        ::SetDCBrushColor(
+            dc, color(3, hover && cursor.y >= frame.top + thumb.top && cursor.y < frame.top + thumb.bottom));
         ::FillRect(dc, &thumb, brush);
     }
     ::SetDCBrushColor(dc, old);
@@ -80,17 +84,30 @@ LRESULT CALLBACK ScrollTheme(HWND window, UINT msg, WPARAM wp, LPARAM lp, UINT_P
         break;
     case WM_VSCROLL:
         // 系统的拖动循环会在返回后再画滑块，等它完成后刷新一次。
-        if (LOWORD(wp) == SB_THUMBTRACK) ::PostMessage(window, repaint, 0, 0);
+        if (LOWORD(wp) == SB_THUMBTRACK)
+            ::PostMessage(window, repaint, 0, 0);
         break;
-    case WM_NCPAINT: case WM_PAINT: case WM_SIZE: case WM_MOUSEWHEEL:
-    case WM_NCMOUSELEAVE: case WM_NCLBUTTONDOWN: case WM_CAPTURECHANGED:
-    case WM_ENABLE: case WM_KEYDOWN: case WM_CHAR: case WM_SETTEXT:
-    case EM_SCROLLCARET: case EM_LINESCROLL: case LB_SETTOPINDEX: case LVM_SCROLL:
+    case WM_NCPAINT:
+    case WM_PAINT:
+    case WM_SIZE:
+    case WM_MOUSEWHEEL:
+    case WM_NCMOUSELEAVE:
+    case WM_NCLBUTTONDOWN:
+    case WM_CAPTURECHANGED:
+    case WM_ENABLE:
+    case WM_KEYDOWN:
+    case WM_CHAR:
+    case WM_SETTEXT:
+    case EM_SCROLLCARET:
+    case EM_LINESCROLL:
+    case LB_SETTOPINDEX:
+    case LVM_SCROLL:
         break;
     default:
         return result;
     }
-    if (::IsWindow(window)) PaintVerticalScroll(window);
+    if (::IsWindow(window))
+        PaintVerticalScroll(window);
     return result;
 }
 
@@ -98,7 +115,8 @@ HANDLE LoadFontResource(UINT id)
 {
     auto module = AfxGetResourceHandle();
     auto resource = ::FindResource(module, MAKEINTRESOURCE(id), RT_RCDATA);
-    if (!resource) return nullptr;
+    if (!resource)
+        return nullptr;
     const auto bytes = ::SizeofResource(module, resource);
     auto data = ::LockResource(::LoadResource(module, resource));
     DWORD fonts = 0;
@@ -109,18 +127,30 @@ wchar_t Glyph(int id)
 {
     switch (id)
     {
-    case IDC_DIRECT: return L'\uf4ad';
-    case IDC_CATALOG: return L'\uf14e';
-    case IDC_SERVER: return L'\uf362';
-    case IDC_PROFILE: return L'\uf2bd';
-    case IDC_ATTACH: return L'\uf0c6';
-    case IDC_EMOJI: return L'\uf118';
-    case IDC_MENTION: return L'\uf1fa';
-    case IDC_SEND: return L'\uf1d8';
-    case IDC_RETRY: return L'\uf2f9';
-    case IDC_DIAGNOSTICS: return L'\uf013';
-    case IDC_LATEST: return L'\uf063';
-    default: return 0;
+    case IDC_DIRECT:
+        return L'\uf4ad';
+    case IDC_CATALOG:
+        return L'\uf14e';
+    case IDC_SERVER:
+        return L'\uf362';
+    case IDC_PROFILE:
+        return L'\uf2bd';
+    case IDC_ATTACH:
+        return L'\uf0c6';
+    case IDC_EMOJI:
+        return L'\uf118';
+    case IDC_MENTION:
+        return L'\uf1fa';
+    case IDC_SEND:
+        return L'\uf1d8';
+    case IDC_RETRY:
+        return L'\uf2f9';
+    case IDC_DIAGNOSTICS:
+        return L'\uf013';
+    case IDC_LATEST:
+        return L'\uf063';
+    default:
+        return 0;
     }
 }
 }
@@ -130,8 +160,7 @@ void Theme::Initialize()
     bodyResource = LoadFontResource(IDR_MISANS);
     iconResource = LoadFontResource(IDR_FA_SOLID);
     HIGHCONTRAST hc{sizeof(hc)};
-    highContrast = ::SystemParametersInfo(SPI_GETHIGHCONTRAST, sizeof(hc), &hc, 0) &&
-                   (hc.dwFlags & HCF_HIGHCONTRASTON);
+    highContrast = ::SystemParametersInfo(SPI_GETHIGHCONTRAST, sizeof(hc), &hc, 0) && (hc.dwFlags & HCF_HIGHCONTRASTON);
     LOGFONT lf{};
     lf.lfCharSet = DEFAULT_CHARSET;
     lf.lfQuality = CLEARTYPE_QUALITY;
@@ -158,21 +187,22 @@ void Theme::Initialize()
     lf.lfHeight = -13;
     lf.lfWeight = FW_BLACK;
     wcscpy_s(lf.lfFaceName, L"Font Awesome 6 Free Solid");
-    if (iconResource) icons.CreateFontIndirect(&lf);
+    if (iconResource)
+        icons.CreateFontIndirect(&lf);
 }
 
 void Theme::SetDark(bool dark)
 {
     Dark = dark && !highContrast;
-    Surface = Dark ? RGB(23,28,37) : RGB(245,248,252);
-    Panel = Dark ? RGB(38,46,60) : RGB(255,255,255);
-    Border = Dark ? RGB(58,72,94) : RGB(224,231,241);
-    Self = Dark ? RGB(34,66,108) : RGB(223,237,255);
-    Accent = Dark ? RGB(137,187,255) : RGB(31,93,207);
-    Ink = Dark ? RGB(235,241,250) : RGB(30,46,71);
-    Secondary = Dark ? RGB(174,189,210) : RGB(90,108,132);
-    Selected = Dark ? RGB(44,67,100) : RGB(225,237,255);
-    Highlight = Dark ? RGB(30,104,182) : RGB(144,197,255);
+    Surface = Dark ? RGB(23, 28, 37) : RGB(245, 248, 252);
+    Panel = Dark ? RGB(38, 46, 60) : RGB(255, 255, 255);
+    Border = Dark ? RGB(58, 72, 94) : RGB(224, 231, 241);
+    Self = Dark ? RGB(34, 66, 108) : RGB(223, 237, 255);
+    Accent = Dark ? RGB(137, 187, 255) : RGB(31, 93, 207);
+    Ink = Dark ? RGB(235, 241, 250) : RGB(30, 46, 71);
+    Secondary = Dark ? RGB(174, 189, 210) : RGB(90, 108, 132);
+    Selected = Dark ? RGB(44, 67, 100) : RGB(225, 237, 255);
+    Highlight = Dark ? RGB(30, 104, 182) : RGB(144, 197, 255);
     surfaceBrush.DeleteObject();
     panelBrush.DeleteObject();
     surfaceBrush.CreateSolidBrush(Surface);
@@ -181,7 +211,8 @@ void Theme::SetDark(bool dark)
 
 HBRUSH Theme::ControlColor(CDC* dc, UINT type, HBRUSH fallback)
 {
-    if (!Dark) return fallback;
+    if (!Dark)
+        return fallback;
     bool panel = type == CTLCOLOR_EDIT || type == CTLCOLOR_LISTBOX;
     dc->SetTextColor(Ink);
     dc->SetBkColor(panel ? Panel : Surface);
@@ -195,8 +226,10 @@ void Theme::Shutdown()
     icons.DeleteObject();
     body.DeleteObject();
     heading.DeleteObject();
-    if (iconResource) ::RemoveFontMemResourceEx(iconResource);
-    if (bodyResource) ::RemoveFontMemResourceEx(bodyResource);
+    if (iconResource)
+        ::RemoveFontMemResourceEx(iconResource);
+    if (bodyResource)
+        ::RemoveFontMemResourceEx(bodyResource);
 }
 
 CFont* Theme::GetBodyFont()
@@ -206,12 +239,14 @@ CFont* Theme::GetBodyFont()
 
 void Theme::Apply(CDialogEx& dialog)
 {
-    if (body.GetSafeHandle()) dialog.SetFont(&body, FALSE);
+    if (body.GetSafeHandle())
+        dialog.SetFont(&body, FALSE);
     for (auto child = dialog.GetWindow(GW_CHILD); child; child = child->GetNextWindow())
     {
         const auto id = child->GetDlgCtrlID();
         const bool title = id == IDC_CURRENT_CHANNEL || id == IDC_PROFILE_NAME || id == IDC_STATIC_TITLE;
-        if (body.GetSafeHandle()) child->SetFont(title && heading.GetSafeHandle() ? &heading : &body, FALSE);
+        if (body.GetSafeHandle())
+            child->SetFont(title && heading.GetSafeHandle() ? &heading : &body, FALSE);
         // 列表控件可能要到加载数据后才获得 WS_VSCROLL。
         wchar_t type[32]{};
         ::GetClassName(child->GetSafeHwnd(), type, _countof(type));
@@ -219,17 +254,21 @@ void Theme::Apply(CDialogEx& dialog)
             (!_wcsicmp(type, L"Edit") && (child->GetStyle() & WS_VSCROLL)))
         {
             const auto hwnd = child->GetSafeHwnd();
-            if (Dark) ::SetWindowSubclass(hwnd, ScrollTheme, 1, 0);
-            else ::RemoveWindowSubclass(hwnd, ScrollTheme, 1);
+            if (Dark)
+                ::SetWindowSubclass(hwnd, ScrollTheme, 1, 0);
+            else
+                ::RemoveWindowSubclass(hwnd, ScrollTheme, 1);
             child->RedrawWindow(nullptr, nullptr, RDW_FRAME | RDW_INVALIDATE);
         }
     }
-    if (!highContrast) dialog.SetBackgroundColor(Surface);
+    if (!highContrast)
+        dialog.SetBackgroundColor(Surface);
 }
 
 void Theme::Icon(HDC dc, const RECT& rect, wchar_t glyph, COLORREF color)
 {
-    if (!icons.GetSafeHandle()) return;
+    if (!icons.GetSafeHandle())
+        return;
     const int saved = ::SaveDC(dc);
     RECT area = rect;
     ::SelectObject(dc, icons.GetSafeHandle());
@@ -241,29 +280,36 @@ void Theme::Icon(HDC dc, const RECT& rect, wchar_t glyph, COLORREF color)
 
 LRESULT Theme::DrawButton(const NMCUSTOMDRAW& draw)
 {
-    if (highContrast || draw.dwDrawStage != CDDS_PREPAINT) return CDRF_DODEFAULT;
+    if (highContrast || draw.dwDrawStage != CDDS_PREPAINT)
+        return CDRF_DODEFAULT;
     const int id = static_cast<int>(draw.hdr.idFrom);
     const bool primary = id == IDC_SEND || id == IDOK;
     const bool enabled = !!::IsWindowEnabled(draw.hdr.hwndFrom);
     const bool down = (draw.uItemState & CDIS_SELECTED) != 0;
     const bool hot = (draw.uItemState & CDIS_HOT) != 0;
-    const auto bg = !enabled ? (Dark ? Surface : RGB(237, 241, 247)) : primary ?
-        (down ? RGB(22, 68, 164) : hot ? RGB(46, 108, 228) : RGB(31,93,207)) :
-        (down ? Self : hot ? Selected : Panel);
+    const auto bg =
+        !enabled ? (Dark ? Surface : RGB(237, 241, 247))
+        : primary
+            ? (down  ? RGB(22, 68, 164)
+               : hot ? RGB(46, 108, 228)
+                     : RGB(31, 93, 207))
+            : (down  ? Self
+               : hot ? Selected
+                     : Panel);
     const auto fg = !enabled ? RGB(138, 151, 170) : primary ? RGB(255, 255, 255) : Ink;
     CRect rect(draw.rc);
     CDC* dc = CDC::FromHandle(draw.hdc);
     const int saved = dc->SaveDC();
     dc->FillSolidRect(rect, Surface);
     CBrush brush(bg);
-    CPen pen(PS_SOLID, 1, (draw.uItemState & CDIS_FOCUS) ? Accent :
-             primary && enabled ? bg : Border);
+    CPen pen(PS_SOLID, 1, (draw.uItemState & CDIS_FOCUS) ? Accent : primary && enabled ? bg : Border);
     dc->SelectObject(&brush);
     dc->SelectObject(&pen);
     dc->RoundRect(rect, CPoint(12, 12));
     CString text;
     CWnd::FromHandle(draw.hdr.hwndFrom)->GetWindowText(text);
-    if (body.GetSafeHandle()) dc->SelectObject(&body);
+    if (body.GetSafeHandle())
+        dc->SelectObject(&body);
     const auto width = dc->GetTextExtent(text).cx;
     if (auto glyph = Glyph(id); glyph && icons.GetSafeHandle() && width + 28 <= rect.Width())
     {

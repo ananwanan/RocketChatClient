@@ -29,7 +29,7 @@ long long GetTimestampFieldSec(const nlohmann::json& obj, const char* key)
     return ParseRocketTimestampToEpochMs(*it) / 1000;
 }
 
-} // namespace
+}  // namespace
 
 Channel Channel::FromJson(const nlohmann::json& channelJson)
 {
@@ -101,15 +101,18 @@ Channel Channel::FromJson(const nlohmann::json& channelJson)
     if (channelJson.contains("unread") && channelJson["unread"].is_number_integer())
     {
         const int n = channelJson["unread"].get<int>();
-        if (n > 0) channel.unreadCount = n;
+        if (n > 0)
+            channel.unreadCount = n;
     }
     const auto lm = GetTimestampFieldSec(channelJson, "lm");
-    if (lm > 0) channel.lastMessageTsSec = lm;
+    if (lm > 0)
+        channel.lastMessageTsSec = lm;
     if (channelJson.contains("lastMessage"))
     {
         const auto& last = channelJson["lastMessage"];
         channel.lastMessageId = GetStringField(last, "_id");
-        if (last.contains("u")) channel.lastSenderId = GetStringField(last["u"], "_id");
+        if (last.contains("u"))
+            channel.lastSenderId = GetStringField(last["u"], "_id");
     }
     return channel;
 }
@@ -126,7 +129,7 @@ std::string Channel::DisplayName() const
     }
     if (!peerUsername.empty())
     {
-        return "#" + peerUsername;    // 私聊无显示名时的约定（与服务器 UI 一致）
+        return "#" + peerUsername;  // 私聊无显示名时的约定（与服务器 UI 一致）
     }
     return roomId;
 }

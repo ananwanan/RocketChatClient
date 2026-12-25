@@ -4,7 +4,7 @@
 
 #include <string>
 
-class RocketChatClientApi;    // core 层登录 API（app 层持有，见 RocketChatClientApp）
+class RocketChatClientApi;  // core 层登录 API（app 层持有，见 RocketChatClientApp）
 
 /// \brief 登录对话框（里程碑 B2）。
 ///
@@ -40,14 +40,16 @@ public:
     /// \param api 登录 API（不可为空；app 层创建并持有）
     /// \param pParent 父窗口（默认无）
     /// \param initialNotice 初始状态栏提示（B3：自动登录失败/会话失效原因；空则无）
-    CLoginDlg(RocketChatClientApi* api, CWnd* pParent = nullptr,
-              const std::wstring& initialNotice = std::wstring());
+    CLoginDlg(RocketChatClientApi* api, CWnd* pParent = nullptr, const std::wstring& initialNotice = std::wstring());
 
-    enum { IDD = IDD_ROCKETCHATCLIENT_LOGIN };
+    enum
+    {
+        IDD = IDD_ROCKETCHATCLIENT_LOGIN
+    };
 
 protected:
-    virtual BOOL OnInitDialog() override;    ///< 预填控件（配置 + 凭据库）
-    virtual void OnOK() override;            ///< 拦截回车/登录按钮：校验并提交登录
+    virtual BOOL OnInitDialog() override;  ///< 预填控件（配置 + 凭据库）
+    virtual void OnOK() override;          ///< 拦截回车/登录按钮：校验并提交登录
 
     /// \brief 登录结果处理（WM_APP_LOGIN_RESULT，UI 线程）。
     ///        成功 → 持久化并 EndDialog(IDOK)；失败 → 内联中文提示并恢复输入。
@@ -71,8 +73,11 @@ private:
     /// \brief 登录成功后的持久化：config.json（服务器/用户名/记住我/历史）与
     ///        Credential Manager（记住我 → 写凭据；否则删除旧凭据）。
     ///        凭据写入失败只记日志，不阻止进入主窗口。
-    void PersistSuccess(const std::string& serverUrl, const std::string& username,
-                        const std::string& password, bool rememberMe);
+    void PersistSuccess(
+        const std::string& serverUrl,
+        const std::string& username,
+        const std::string& password,
+        bool rememberMe);
 
     /// \brief 设置状态栏文本（isError=true 时以红色渲染）。
     void SetStatus(const std::wstring& text, bool isError);
@@ -80,14 +85,14 @@ private:
     /// \brief 启用/禁用全部输入控件与登录按钮（登录期间防重复提交）。
     void SetInputEnabled(bool enabled);
 
-    RocketChatClientApi* m_api = nullptr;    ///< 登录 API（app 层持有，见类注释）
-    bool m_loggingIn = false;                ///< 是否有在途登录请求
-    bool m_statusIsError = false;            ///< 当前状态文本是否按错误（红色）渲染
-    std::wstring m_initialNotice;            ///< 初始状态栏提示（B3，app 层传入；空则无）
+    RocketChatClientApi* m_api = nullptr;  ///< 登录 API（app 层持有，见类注释）
+    bool m_loggingIn = false;              ///< 是否有在途登录请求
+    bool m_statusIsError = false;          ///< 当前状态文本是否按错误（红色）渲染
+    std::wstring m_initialNotice;          ///< 初始状态栏提示（B3，app 层传入；空则无）
 
     // 本次提交的快照（UI 线程访问；结果回调经消息队列回到 UI 线程后使用）
-    std::string m_submitServerUrl;           ///< 规范化后的服务器地址
-    std::string m_submitUsername;            ///< 提交的用户名
-    std::string m_submitPassword;            ///< 提交的密码（仅内存，绝不落日志）
-    bool m_submitRememberMe = false;         ///< 提交的"记住我"状态
+    std::string m_submitServerUrl;    ///< 规范化后的服务器地址
+    std::string m_submitUsername;     ///< 提交的用户名
+    std::string m_submitPassword;     ///< 提交的密码（仅内存，绝不落日志）
+    bool m_submitRememberMe = false;  ///< 提交的"记住我"状态
 };

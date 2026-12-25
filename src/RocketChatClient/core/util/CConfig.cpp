@@ -21,15 +21,13 @@ std::wstring Utf8ToWide(const std::string& text)
     {
         return std::wstring();
     }
-    const int len = ::MultiByteToWideChar(CP_UTF8, 0, text.c_str(),
-                                          static_cast<int>(text.size()), nullptr, 0);
+    const int len = ::MultiByteToWideChar(CP_UTF8, 0, text.c_str(), static_cast<int>(text.size()), nullptr, 0);
     if (len <= 0)
     {
         return std::wstring();
     }
     std::wstring wide(static_cast<size_t>(len), L'\0');
-    ::MultiByteToWideChar(CP_UTF8, 0, text.c_str(),
-                          static_cast<int>(text.size()), &wide[0], len);
+    ::MultiByteToWideChar(CP_UTF8, 0, text.c_str(), static_cast<int>(text.size()), &wide[0], len);
     return wide;
 }
 
@@ -40,15 +38,14 @@ std::string WideToUtf8(const std::wstring& text)
     {
         return std::string();
     }
-    const int len = ::WideCharToMultiByte(CP_UTF8, 0, text.c_str(),
-                                          static_cast<int>(text.size()), nullptr, 0, nullptr, nullptr);
+    const int len =
+        ::WideCharToMultiByte(CP_UTF8, 0, text.c_str(), static_cast<int>(text.size()), nullptr, 0, nullptr, nullptr);
     if (len <= 0)
     {
         return std::string();
     }
     std::string utf8(static_cast<size_t>(len), '\0');
-    ::WideCharToMultiByte(CP_UTF8, 0, text.c_str(),
-                          static_cast<int>(text.size()), &utf8[0], len, nullptr, nullptr);
+    ::WideCharToMultiByte(CP_UTF8, 0, text.c_str(), static_cast<int>(text.size()), &utf8[0], len, nullptr, nullptr);
     return utf8;
 }
 
@@ -130,7 +127,7 @@ int ClampInterval(int seconds)
 
 /// \brief 宽容读取 JSON 字段：键缺失或类型不符时返回 fallback（不抛异常）。
 ///        这是"损坏文件回退默认值"验收标准在字段级的实现。
-template<typename T>
+template <typename T>
 T FieldValue(const json& j, const char* key, T fallback)
 {
     if (!j.is_object() || !j.contains(key))
@@ -168,7 +165,7 @@ T FieldValue(const json& j, const char* key, T fallback)
     }
 }
 
-} // namespace
+}  // namespace
 
 CConfig::CConfig() = default;
 
@@ -251,10 +248,8 @@ ConfigLoadResult CConfig::LoadLocked(std::string* errorMessage)
     std::string content = ss.str();
 
     // 容忍 UTF-8 BOM（记事本等编辑器手工保存 config.json 时常见）
-    if (content.size() >= 3 &&
-        static_cast<unsigned char>(content[0]) == 0xEF &&
-        static_cast<unsigned char>(content[1]) == 0xBB &&
-        static_cast<unsigned char>(content[2]) == 0xBF)
+    if (content.size() >= 3 && static_cast<unsigned char>(content[0]) == 0xEF &&
+        static_cast<unsigned char>(content[1]) == 0xBB && static_cast<unsigned char>(content[2]) == 0xBF)
     {
         content.erase(0, 3);
     }
@@ -289,23 +284,28 @@ ConfigLoadResult CConfig::LoadLocked(std::string* errorMessage)
     {
         for (const auto& item : j["profiles"])
         {
-            if (!item.is_object()) continue;
+            if (!item.is_object())
+                continue;
             auto url = TrimCopy(FieldValue<std::string>(item, "serverUrl", {}));
-            if (url.empty()) continue;
-            m_settings.profiles[url] = Profile{FieldValue<std::string>(item, "username", {}),
-                                               FieldValue<bool>(item, "rememberMe", false)};
+            if (url.empty())
+                continue;
+            m_settings.profiles[url] =
+                Profile{FieldValue<std::string>(item, "username", {}), FieldValue<bool>(item, "rememberMe", false)};
         }
     }
     if (j.contains("chat") && j["chat"].is_object())
     {
         for (const auto& [key, entry] : j["chat"].items())
         {
-            if (key.empty() || !entry.is_object()) continue;
+            if (key.empty() || !entry.is_object())
+                continue;
             auto& prefs = m_settings.chat[key];
             auto ids = [&](const char* field, std::set<std::string>& output) {
-                if (!entry.contains(field) || !entry[field].is_array()) return;
+                if (!entry.contains(field) || !entry[field].is_array())
+                    return;
                 for (const auto& id : entry[field])
-                    if (id.is_string() && id != "") output.insert(id.get<std::string>());
+                    if (id.is_string() && id != "")
+                        output.insert(id.get<std::string>());
             };
             ids("mutedRooms", prefs.mutedRooms);
             ids("mutedUsers", prefs.mutedUsers);
@@ -338,9 +338,8 @@ ConfigLoadResult CConfig::LoadLocked(std::string* errorMessage)
                 continue;
             }
             const std::string url = TrimCopy(item.get<std::string>());
-            if (url.empty() ||
-                std::find(m_settings.serverHistory.begin(), m_settings.serverHistory.end(), url) !=
-                    m_settings.serverHistory.end())
+            if (url.empty() || std::find(m_settings.serverHistory.begin(), m_settings.serverHistory.end(), url) !=
+                                   m_settings.serverHistory.end())
             {
                 continue;
             }
@@ -382,25 +381,26 @@ bool CConfig::Save(std::string* errorMessage)
     j["serverHistory"] = m_settings.serverHistory;
     j["profiles"] = json::array();
     for (auto& pair : m_settings.profiles)
-        j["profiles"].push_back({{"serverUrl", pair.first}, {"username", pair.second.username},
-                                 {"rememberMe", pair.second.rememberMe}});
+        j["profiles"].push_back(
+            {{"serverUrl", pair.first}, {"username", pair.second.username}, {"rememberMe", pair.second.rememberMe}});
     j["username"] = m_settings.username;
     j["rememberMe"] = m_settings.rememberMe;
     j["messagePollIntervalSec"] = m_settings.messagePollIntervalSec;
     j["unreadPollIntervalSec"] = m_settings.unreadPollIntervalSec;
     j["language"] = m_settings.language;
     for (const auto& [key, prefs] : m_settings.chat)
-        j["chat"][key] = {{"mutedRooms", prefs.mutedRooms}, {"mutedUsers", prefs.mutedUsers},
-                          {"collapsed", prefs.collapsed}, {"background", prefs.background},
-                          {"notifications", prefs.notifications}, {"previews", prefs.previews},
-                          {"directOnly", prefs.directOnly}, {"dark", prefs.dark}, {"thumbnails", prefs.thumbnails}};
+        j["chat"][key] = {
+            {"mutedRooms", prefs.mutedRooms},       {"mutedUsers", prefs.mutedUsers},
+            {"collapsed", prefs.collapsed},         {"background", prefs.background},
+            {"notifications", prefs.notifications}, {"previews", prefs.previews},
+            {"directOnly", prefs.directOnly},       {"dark", prefs.dark},
+            {"thumbnails", prefs.thumbnails}};
     const std::string text = j.dump(4) + "\n";
 
     // 原子写：先写 .tmp 再整体替换（MoveFileExW），避免崩溃/断电产生半截配置
     const std::wstring tmpPath = m_filePath + L".tmp";
     {
-        std::ofstream out(tmpPath.c_str(),
-                          std::ios::out | std::ios::binary | std::ios::trunc);
+        std::ofstream out(tmpPath.c_str(), std::ios::out | std::ios::binary | std::ios::trunc);
         if (!out)
         {
             if (errorMessage)

@@ -47,6 +47,6 @@ private:
     void LogoutAndShutdown();
 
     bool m_bUserExit = false;
-    std::unique_ptr<CHttpClient> m_httpClient;    ///< 异步 HTTP 客户端（启动时创建，退出时 Shutdown）
-    std::unique_ptr<RocketChatClientApi> m_api;   ///< 登录/会话 API（登录框、自动登录、主窗口会话校验与退出注销共用）
+    std::unique_ptr<CHttpClient> m_httpClient;   ///< 异步 HTTP 客户端（启动时创建，退出时 Shutdown）
+    std::unique_ptr<RocketChatClientApi> m_api;  ///< 登录/会话 API（登录框、自动登录、主窗口会话校验与退出注销共用）
 };
