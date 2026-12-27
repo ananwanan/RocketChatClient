@@ -139,7 +139,16 @@ void TestSaveAndLoadRoundTrip()
     settings.chat["first"].mutedRooms.insert("channel");
     settings.chat["first"].mutedUsers.insert("member");
     settings.chat["first"].collapsed = "pd";
+    settings.chat["first"].soundEnabled = false;
+    settings.chat["second"].flashEnabled = false;
     settings.chat["second"].collapsed = "c";
+    settings.chat["second"].dark = false;
+    settings.chat["first"].pinnedRooms.insert("pinned-room");
+    settings.chat["first"].roomNotes = {{"channel", "  交流群 🚀  "}, {"", "无效"}, {"empty", "\t"}};
+    settings.chat["second"].roomNotes["channel"] = "项目讨论";
+    const std::string limit = std::string(CConfig::MAX_ROOM_NOTE_LENGTH - 2, 'A') + "🚀";
+    settings.chat["second"].roomNotes["limit"] = limit;
+    settings.chat["second"].roomNotes["too-long"] = limit + "B";
     settings.serverHistory = {"https://chat.example.com", "https://old.example.com"};
     config.SetSettings(settings);
 
@@ -165,6 +174,11 @@ void TestSaveAndLoadRoundTrip()
         TEST_ASSERT(j["serverUrl"] == "https://chat.example.com");
         TEST_ASSERT(j["username"] == "测试用户");
         TEST_ASSERT(j["rememberMe"] == true);
+        TEST_ASSERT(j["chat"]["first"]["soundEnabled"] == false);
+        TEST_ASSERT(j["chat"]["second"]["flashEnabled"] == false);
+        TEST_ASSERT(j["chat"]["first"]["roomNotes"].size() == 1);
+        TEST_ASSERT(j["chat"]["first"]["roomNotes"]["channel"] == "交流群 🚀");
+        TEST_ASSERT(!j["chat"]["second"]["roomNotes"].contains("too-long"));
         TEST_ASSERT_EQ(static_cast<int>(j["version"]), CConfig::CONFIG_VERSION);
         TEST_ASSERT_EQ(static_cast<int>(j["serverHistory"].size()), 2);
     }
@@ -181,6 +195,14 @@ void TestSaveAndLoadRoundTrip()
     TEST_ASSERT(back.chat.size() == 2);
     if (back.chat.count("first") && back.chat.count("second"))
     {
+        TEST_ASSERT(back.chat.at("first").pinnedRooms.count("pinned-room"));
+        TEST_ASSERT(back.chat.at("second").pinnedRooms.empty());
+        TEST_ASSERT(back.chat.at("first").roomNotes.at("channel") == "交流群 🚀");
+        TEST_ASSERT(back.chat.at("second").roomNotes.at("channel") == "项目讨论");
+        TEST_ASSERT(back.chat.at("second").roomNotes.at("limit") == limit);
+        TEST_ASSERT(back.chat.at("first").dark && !back.chat.at("second").dark);
+        TEST_ASSERT(!back.chat.at("first").soundEnabled && back.chat.at("first").flashEnabled);
+        TEST_ASSERT(back.chat.at("second").soundEnabled && !back.chat.at("second").flashEnabled);
         TEST_ASSERT(back.chat.at("first").mutedRooms.count("channel"));
         TEST_ASSERT(back.chat.at("first").mutedUsers.count("member"));
         TEST_ASSERT(back.chat.at("first").collapsed == "pd");
@@ -277,12 +299,24 @@ void TestWrongFieldTypesUseFieldDefaults()
         "messagePollIntervalSec": "abc",
         "unreadPollIntervalSec": 3.5,
         "language": 9.9,
-        "serverHistory": "not-an-array"
+        "serverHistory": "not-an-array",
+        "chat": {
+            "first": {"roomNotes":{"room":"资料", "":"无效", "empty":" ", "bad":3, "null":null, "nul":"a\u0000b"}},
+            "second": {"roomNotes":["无效"], "dark":false, "soundEnabled":"false", "flashEnabled":0},
+            "legacy": {"mutedRooms":["room"]}
+        }
     })");
 
     std::string error;
     TEST_ASSERT(config.Initialize(WideToUtf8(dir), &error) == ConfigLoadResult::Loaded);
     AssertAllDefaults(config.GetSettings());
+    const auto chat = config.GetSettings().chat;
+    TEST_ASSERT(chat.at("first").roomNotes.size() == 1);
+    TEST_ASSERT(chat.at("first").roomNotes.at("room") == "资料");
+    TEST_ASSERT(chat.at("second").roomNotes.empty() && !chat.at("second").dark);
+    TEST_ASSERT(chat.at("second").soundEnabled && chat.at("second").flashEnabled);
+    TEST_ASSERT(chat.at("legacy").soundEnabled && chat.at("legacy").flashEnabled);
+    TEST_ASSERT(chat.at("legacy").roomNotes.empty() && chat.at("legacy").mutedRooms.count("room"));
 
     RemoveTree(dir);
 }

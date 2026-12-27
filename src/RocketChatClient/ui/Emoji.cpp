@@ -18,16 +18,12 @@ using Microsoft::WRL::ComPtr;
 struct Emoji::Layout
 {
     ComPtr<IDWriteTextLayout> run;
+    DWRITE_TEXT_RANGE quote{};
 };
 
 namespace
 {
-struct Alias
-{
-    std::wstring_view name, value;
-};
-
-const Alias aliases[] = {
+const Emoji::Alias aliases[] = {
 #include "../../../third_party/gemoji/aliases.inc"
 };
 
@@ -66,6 +62,11 @@ struct BodyFonts
             factory->UnregisterFontFileLoader(loader.Get());
     }
 };
+}
+
+std::span<const Emoji::Alias> Emoji::Aliases()
+{
+    return aliases;
 }
 
 void Emoji::Expand(std::wstring& text)
@@ -136,7 +137,8 @@ std::shared_ptr<Emoji::Layout> Emoji::Measure(
     int wrap,
     int& width,
     int& height,
-    const std::vector<Latex::Span>& formulas)
+    const std::vector<Latex::Span>& formulas,
+    size_t quoteLength)
 {
     auto symbol = [](wchar_t c) {
         return (c >= 0xd83c && c <= 0xd83e) || (c >= 0x2600 && c <= 0x27bf);
@@ -162,15 +164,20 @@ std::shared_ptr<Emoji::Layout> Emoji::Measure(
     if (!body.fonts &&
         (!body.system || !*family || FAILED(body.system->FindFamilyName(family, &index, &present)) || !present))
         family = L"Microsoft YaHei UI";
-    const float size = lf.lfHeight < 0 ? float(-lf.lfHeight) : 14.f;
+    const float size = static_cast<float>(Theme::ChatPx(MESSAGE_FONT_SIZE));
     if (FAILED(factory->CreateTextFormat(
             family, body.fonts.Get(), DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL,
             single ? 30.f : size, L"zh-CN", &format)) ||
-        FAILED(factory->CreateTextLayout(
-            text.c_str(), static_cast<UINT32>(text.size()), format.Get(), static_cast<float>(wrap - 2), 10000000.f,
-            &layout->run)))
+        FAILED(
+            MathLayout::CreateLayout(
+                factory.Get(), format.Get(), text, formulas, static_cast<float>(wrap - 2), &layout->run)))
         return {};
     layout->run->SetWordWrapping(DWRITE_WORD_WRAPPING_EMERGENCY_BREAK);
+    if (quoteLength)
+    {
+        layout->quote.length = static_cast<UINT32>((std::min)(quoteLength, text.size()));
+        layout->run->SetFontSize(size - 2.f, layout->quote);
+    }
     for (UINT32 i = 0; i < text.size(); ++i)
     {
         if (!symbol(text[i]))
@@ -180,8 +187,6 @@ std::shared_ptr<Emoji::Layout> Emoji::Measure(
             layout->run->SetFontCollection(body.system.Get(), {i, n});
         layout->run->SetFontFamilyName(L"Segoe UI Emoji", DWRITE_TEXT_RANGE{i, n});
     }
-    for (const auto& span : formulas)
-        MathLayout::Attach(factory.Get(), layout->run.Get(), span, size, static_cast<float>(wrap - 2));
     DWRITE_TEXT_METRICS metrics{};
     if (FAILED(layout->run->GetMetrics(&metrics)))
         return {};
@@ -190,7 +195,14 @@ std::shared_ptr<Emoji::Layout> Emoji::Measure(
     return layout;
 }
 
-bool Emoji::Draw(const Layout& layout, HDC dc, const RECT& area, COLORREF background, UINT32 first, UINT32 count)
+bool Emoji::Draw(
+    const Layout& layout,
+    HDC dc,
+    const RECT& area,
+    COLORREF background,
+    COLORREF foreground,
+    UINT32 first,
+    UINT32 count)
 {
     static ComPtr<ID2D1Factory> factory;
     static ComPtr<ID2D1DCRenderTarget> target;
@@ -211,11 +223,13 @@ bool Emoji::Draw(const Layout& layout, HDC dc, const RECT& area, COLORREF backgr
         return D2D1::ColorF(GetRValue(rgb) / 255.f, GetGValue(rgb) / 255.f, GetBValue(rgb) / 255.f);
     };
     ComPtr<ID2D1SolidColorBrush> ink;
-    if (FAILED(target->CreateSolidColorBrush(color(Theme::Ink), &ink)))
+    if (FAILED(target->CreateSolidColorBrush(color(foreground), &ink)))
         return false;
     ComPtr<ID2D1SolidColorBrush> highlight;
     std::vector<DWRITE_HIT_TEST_METRICS> spans;
-    if (count && SUCCEEDED(target->CreateSolidColorBrush(color(Theme::Highlight), &highlight)))
+    // 夜间本人的蓝色气泡和默认蓝色选区很接近，改用更深的蓝色显示选中文字。
+    const COLORREF selection = Theme::Dark && background == Theme::Self ? RGB(0, 49, 107) : Theme::Highlight;
+    if (count && SUCCEEDED(target->CreateSolidColorBrush(color(selection), &highlight)))
     {
         UINT32 n = 0;
         layout.run->HitTestTextRange(first, count, origin.x, origin.y, nullptr, 0, &n);
@@ -223,11 +237,20 @@ bool Emoji::Draw(const Layout& layout, HDC dc, const RECT& area, COLORREF backgr
         if (n && FAILED(layout.run->HitTestTextRange(first, count, origin.x, origin.y, spans.data(), n, &n)))
             spans.clear();
     }
+    // 摘要和正文共享同一份布局，换行、选区和复制位置无需换算。
+    ComPtr<ID2D1SolidColorBrush> quoteInk;
+    if (layout.quote.length && !count && SUCCEEDED(target->CreateSolidColorBrush(color(foreground), &quoteInk)))
+    {
+        quoteInk->SetOpacity(.82f);
+        layout.run->SetDrawingEffect(quoteInk.Get(), layout.quote);
+    }
     target->BeginDraw();
     target->Clear(color(background));
     for (const auto& s : spans)
         target->FillRectangle(D2D1::RectF(s.left, s.top, s.left + s.width, s.top + s.height), highlight.Get());
-    target->DrawTextLayout(origin, layout.run.Get(), ink.Get(), D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT);
+    MathLayout::DrawTextLayout(target.Get(), origin, layout.run.Get(), ink.Get());
+    if (quoteInk)
+        layout.run->SetDrawingEffect(nullptr, layout.quote);
     if (SUCCEEDED(target->EndDraw()))
         return true;
     target.Reset();

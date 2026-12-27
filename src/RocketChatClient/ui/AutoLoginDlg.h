@@ -59,6 +59,9 @@ protected:
     /// \brief 登录结果处理（WM_APP_AUTOLOGIN_RESULT，UI 线程）。
     ///        成功 → EndDialog(IDOK)；失败 → 记录中文原因后 EndDialog(IDCANCEL)。
     afx_msg LRESULT OnAutoLoginResult(WPARAM wParam, LPARAM lParam);
+    afx_msg void OnPaint();
+    afx_msg HBRUSH OnCtlColor(CDC* dc, CWnd* wnd, UINT type);
+    afx_msg void OnDrawButton(NMHDR* header, LRESULT* result);
 
     DECLARE_MESSAGE_MAP()
 

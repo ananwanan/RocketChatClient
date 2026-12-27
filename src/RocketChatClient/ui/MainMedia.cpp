@@ -3,6 +3,7 @@
 #include "TextConv.h"
 #include "Theme.h"
 
+#include <afxcontrolbarutil.h>
 #include <algorithm>
 #include <cmath>
 #include <mfapi.h>
@@ -92,6 +93,8 @@ private:
     HMODULE m_platform = nullptr;
     decltype(&MFShutdown) m_shutdown = nullptr;
     bool m_ready = false, m_seeking = false;
+    int m_zoomStep = 0, m_wheelDelta = 0;
+    double m_scrollX = 0.5, m_scrollY = 0.5;
 
     bool Video() const { return !m_data->bytes.empty(); }
 
@@ -103,9 +106,7 @@ private:
         GetDlgItem(IDC_MEDIA_PLAY)->ShowWindow(Video() ? SW_SHOW : SW_HIDE);
         GetDlgItem(IDC_MEDIA_SEEK)->ShowWindow(Video() ? SW_SHOW : SW_HIDE);
         if (!Video())
-        {
-            SetDlgItemText(IDC_MEDIA_INFO, L"图片预览  ·  拖动窗口边缘可调整大小");
-        }
+            UpdateZoomLabel();
         m_ready = true;
         Layout();
         CenterWindow();
@@ -215,21 +216,82 @@ private:
             surface->Invalidate(FALSE);
     }
 
+    // 以适应窗口的尺寸为基准，每四格放大一倍。回到第 0 格时恢复完整预览。
+    double Zoom() const { return std::exp2(m_zoomStep / 4.0); }
+
+    void UpdateZoomLabel()
+    {
+        CString label;
+        label.Format(
+            L"滚轮缩放  ·  适应窗口的 %d%%  ·  拖动窗口边缘可调整大小", static_cast<int>(std::lround(Zoom() * 100)));
+        SetDlgItemText(IDC_MEDIA_INFO, label);
+    }
+
+    CRect ImageRect(const CRect& view) const
+    {
+        const auto scale =
+            Zoom() * (std::min)(view.Width() / double(m_data->width), view.Height() / double(m_data->height));
+        const int width = (std::max)(1, static_cast<int>(std::lround(scale * m_data->width)));
+        const int height = (std::max)(1, static_cast<int>(std::lround(scale * m_data->height)));
+        const auto left = view.left + std::lround((view.Width() - width) * (width > view.Width() ? m_scrollX : 0.5));
+        const auto top = view.top + std::lround((view.Height() - height) * (height > view.Height() ? m_scrollY : 0.5));
+        return CRect(left, top, left + width, top + height);
+    }
+
+    afx_msg BOOL OnMouseWheel(UINT flags, short delta, CPoint point)
+    {
+        if (!m_ready || Video() || !m_data->width || !m_data->height)
+            return CDialogEx::OnMouseWheel(flags, delta, point);
+        auto* surface = GetDlgItem(IDC_MEDIA_SURFACE);
+        CRect view;
+        surface->GetClientRect(view);
+        surface->ScreenToClient(&point);
+        if (!view.PtInRect(point))
+            return FALSE;
+
+        m_wheelDelta += delta;
+        const int step = std::clamp(m_zoomStep + m_wheelDelta / WHEEL_DELTA, -8, 12);
+        m_wheelDelta %= WHEEL_DELTA;
+        if (step == m_zoomStep)
+            return TRUE;
+
+        const auto before = ImageRect(view);
+        m_zoomStep = step;
+        const auto after = ImageRect(view);
+        // 固定指针下的图像位置。超出窗口的部分按比例分配到两边，避免越过图片边界。
+        auto scroll = [](int cursor, int origin, int oldSize, int newSize, int visible) {
+            if (newSize <= visible)
+                return 0.5;
+            const double anchor = (cursor - origin) / double(oldSize);
+            return std::clamp((anchor * newSize - cursor) / (newSize - visible), 0.0, 1.0);
+        };
+        m_scrollX = scroll(point.x, before.left, before.Width(), after.Width(), view.Width());
+        m_scrollY = scroll(point.y, before.top, before.Height(), after.Height(), view.Height());
+        UpdateZoomLabel();
+        surface->Invalidate(FALSE);
+        return TRUE;
+    }
+
     afx_msg void OnDrawItem(int id, LPDRAWITEMSTRUCT item)
     {
         if (id != IDC_MEDIA_SURFACE)
             return CDialogEx::OnDrawItem(id, item);
-        CRect r(item->rcItem);
-        auto dc = CDC::FromHandle(item->hDC);
-        dc->FillSolidRect(r, RGB(25, 32, 45));
+        const CRect r(item->rcItem);
+        if (r.IsRectEmpty())
+            return;
+        auto* surface = CDC::FromHandle(item->hDC);
+        constexpr COLORREF BACKGROUND = RGB(25, 32, 45);
         if (Video())
-            return;
+            return surface->FillSolidRect(r, BACKGROUND);
+
+        // 只缓冲可见区域。将底色与缩放后的图像一次提交，避免滚轮连动时露出清屏帧。
+        CMemDC frame(*surface, r);
+        auto& dc = frame.GetDC();
+        dc.FillSolidRect(r, BACKGROUND);
         const auto w = m_data->width, h = m_data->height;
-        if (!w || !h || m_data->pixels.empty() || r.IsRectEmpty())
+        if (!w || !h || m_data->pixels.empty())
             return;
-        const auto scale = (std::min)(r.Width() / double(w), r.Height() / double(h));
-        const int width = (std::max)(1, static_cast<int>(scale * w));
-        const int height = (std::max)(1, static_cast<int>(scale * h));
+        const auto image = ImageRect(r);
         BITMAPINFO info{};
         info.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
         info.bmiHeader.biWidth = w;
@@ -237,14 +299,14 @@ private:
         info.bmiHeader.biPlanes = 1;
         info.bmiHeader.biBitCount = 32;
         info.bmiHeader.biCompression = BI_RGB;
-        const int saved = dc->SaveDC();
-        dc->SetStretchBltMode(HALFTONE);
-        ::SetBrushOrgEx(item->hDC, 0, 0, nullptr);
+        const int saved = dc.SaveDC();
+        dc.SetStretchBltMode(HALFTONE);
+        dc.SetBrushOrg(0, 0);
         ::StretchDIBits(
-            item->hDC, r.left + (r.Width() - width) / 2, r.top + (r.Height() - height) / 2, width, height, 0, 0, w, h,
-            m_data->pixels.data(), &info, DIB_RGB_COLORS, SRCCOPY);
+            dc.GetSafeHdc(), image.left, image.top, image.Width(), image.Height(), 0, 0, w, h, m_data->pixels.data(),
+            &info, DIB_RGB_COLORS, SRCCOPY);
         if (saved != 0)
-            dc->RestoreDC(saved);
+            dc.RestoreDC(saved);
     }
 
     afx_msg void OnSize(UINT type, int cx, int cy)
@@ -324,6 +386,8 @@ private:
 
     afx_msg HBRUSH OnCtlColor(CDC* dc, CWnd* wnd, UINT type)
     {
+        if (type == CTLCOLOR_STATIC && wnd && wnd->GetDlgCtrlID() == IDC_MEDIA_SURFACE && !Video())
+            return static_cast<HBRUSH>(::GetStockObject(NULL_BRUSH));
         return Theme::ControlColor(dc, type, CDialogEx::OnCtlColor(dc, wnd, type));
     }
     DECLARE_MESSAGE_MAP()
@@ -332,6 +396,7 @@ private:
 BEGIN_MESSAGE_MAP(CMediaDlg, CDialogEx)
     ON_WM_CTLCOLOR()
     ON_WM_DRAWITEM()
+    ON_WM_MOUSEWHEEL()
     ON_WM_GETMINMAXINFO()
     ON_WM_SIZE()
     ON_WM_TIMER()
@@ -402,11 +467,16 @@ void CMainDlg::ViewAttachment(Message msg)
         return Status(L"正在读取上一份附件，请稍候");
     m_mediaBusy = true;
     Status(L"正在读取文本附件…");
-    m_files.Preview(m_api->GetSession(), msg, Bind([show](CMainDlg& ui, const MediaQueue::PreviewPtr& data) {
-                        ui.m_mediaBusy = false;
-                        ui.Status(L"");
-                        show(ui, data);
-                    }));
+    m_files.Preview(
+        m_api->GetSession(), msg,
+        Bind([show, epoch = m_epoch, query = m_query](CMainDlg& ui, const MediaQueue::PreviewPtr& data) {
+            ui.m_mediaBusy = false;
+            if (epoch != ui.m_epoch || query != ui.m_query || ui.m_denied)
+                return;
+            ui.Status(L"");
+            show(ui, data);
+        }),
+        DownloadStatus(msg, true));
 }
 
 void CMainDlg::OpenMedia(const Message& msg)
@@ -422,10 +492,13 @@ void CMainDlg::OpenMedia(const Message& msg)
     Status(L"正在读取附件…");
     m_files.Preview(
         session, msg,
-        Bind([epoch = m_epoch, id = msg.messageId,
+        Bind([epoch = m_epoch, query = m_query, id = msg.messageId,
               path = msg.filePath](CMainDlg& ui, const MediaQueue::PreviewPtr& data) {
             ui.m_mediaBusy = false;
-            if (ui.m_epoch != epoch || ui.m_denied || ui.IsSnapshot() || !ui.IsWindowVisible() || !ui.IsWindowEnabled())
+            if (ui.m_epoch != epoch || ui.m_query != query || ui.m_denied || ui.IsSnapshot())
+                return;
+            ui.Status(L"");
+            if (!ui.IsWindowVisible() || !ui.IsWindowEnabled())
                 return;
             const auto* current = ui.FindMessage(id);
             if (!current || current->filePath != path)
@@ -435,7 +508,8 @@ void CMainDlg::OpenMedia(const Message& msg)
             ui.Status(L"附件已读取");
             CMediaDlg dialog(&ui, Utf8ToWide(current->attachment), data);
             dialog.DoModal();
-        }));
+        }),
+        DownloadStatus(msg, true));
 }
 
 void CMainDlg::ActivateMessage(const std::string& id, bool links)

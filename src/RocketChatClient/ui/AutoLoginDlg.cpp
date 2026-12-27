@@ -59,11 +59,50 @@ CAutoLoginDlg::~CAutoLoginDlg()
 
 BEGIN_MESSAGE_MAP(CAutoLoginDlg, CDialogEx)
     ON_MESSAGE(WM_APP_AUTOLOGIN_RESULT, &CAutoLoginDlg::OnAutoLoginResult)
+    ON_WM_PAINT()
+    ON_WM_CTLCOLOR()
+    ON_NOTIFY(NM_CUSTOMDRAW, IDCANCEL, &CAutoLoginDlg::OnDrawButton)
 END_MESSAGE_MAP()
+
+void CAutoLoginDlg::OnPaint()
+{
+    CPaintDC dc(this);
+    CRect mark(28, 21, 66, 59);
+    Theme::Round(dc.GetSafeHdc(), mark, 11, Theme::Primary);
+    mark.DeflateRect(7, 7);
+    Theme::Symbol(dc.GetSafeHdc(), mark, IDC_CHATS, RGB(255, 255, 255));
+}
+
+HBRUSH CAutoLoginDlg::OnCtlColor(CDC* dc, CWnd* wnd, UINT type)
+{
+    const auto brush = Theme::ControlColor(dc, type, CDialogEx::OnCtlColor(dc, wnd, type));
+    if (wnd && wnd->GetDlgCtrlID() == IDC_AUTOLOGIN_TARGET)
+        dc->SetTextColor(Theme::Secondary);
+    return brush;
+}
+
+void CAutoLoginDlg::OnDrawButton(NMHDR* header, LRESULT* result)
+{
+    *result = Theme::DrawButton(*reinterpret_cast<NMCUSTOMDRAW*>(header));
+}
 
 BOOL CAutoLoginDlg::OnInitDialog()
 {
     CDialogEx::OnInitDialog();
+    Theme::SetDark(true);
+    ModifyStyle(0, WS_CLIPCHILDREN);
+    CRect frame(0, 0, 384, 194);
+    ::AdjustWindowRectEx(&frame, GetStyle(), FALSE, GetExStyle());
+    SetWindowPos(nullptr, 0, 0, frame.Width(), frame.Height(), SWP_NOMOVE | SWP_NOZORDER);
+    auto title = GetWindow(GW_CHILD);
+    title->SetDlgCtrlID(IDC_STATIC_TITLE);
+    title->SetWindowText(L"正在自动登录…");
+    title->MoveWindow(78, 28, 278, 28);
+    auto target = GetDlgItem(IDC_AUTOLOGIN_TARGET);
+    target->ModifyStyle(0, SS_NOPREFIX | SS_ENDELLIPSIS);
+    target->MoveWindow(28, 74, 328, 45);
+    SetDlgItemText(IDCANCEL, L"取消自动登录");
+    GetDlgItem(IDCANCEL)->MoveWindow(28, 132, 328, 36);
     Theme::Apply(*this);
 
     // 窗口图标与主窗口一致（任务栏显示）
@@ -87,8 +126,8 @@ BOOL CAutoLoginDlg::OnInitDialog()
     // 显示正在自动登录的账号与服务器（帮助用户确认没有登错账号）
     if (CWnd* pTarget = GetDlgItem(IDC_AUTOLOGIN_TARGET))
     {
-        const std::wstring target = Utf8ToWide(m_username) + L" @ " + Utf8ToWide(m_api->GetServerUrl());
-        pTarget->SetWindowText(target.c_str());
+        const std::wstring account = L"@" + Utf8ToWide(m_username) + L"\r\n" + Utf8ToWide(m_api->GetServerUrl());
+        pTarget->SetWindowText(account.c_str());
     }
 
     // 发起异步登录（模式同 CLoginDlg::OnOK：回调只 PostMessage 回本线程）

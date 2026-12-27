@@ -10,6 +10,9 @@
 //   GET  /status/<code>     → <code> {"error":"simulated <code>"}
 //   GET  /slow?ms=<n>       → 延迟 n 毫秒后 200（超时/取消测试）
 //   GET  /large?bytes=&chunk=&delay= → 200，分块延迟发送大响应体（流式读取测试）
+//   GET  /chunked           → 200，不提供 Content-Length 的分块响应
+//   POST /api/v1/rooms.upload/room → 校验 PNG 附件并回显 multipart 中的 msg
+//   GET  /file-upload/id/test.mp4 → 视频预览和保存使用的二进制样本
 //   GET  /flaky             → 前 N 次直接断开连接，之后 200 {"ok":true}（重试验证）
 //   GET  /drop              → 永远直接断开连接（重试耗尽验证）
 //
@@ -20,6 +23,7 @@
 
 #include "test_assert.h"
 #include "core/net/CHttpClient.h"
+#include "core/net/MediaQueue.h"
 
 #include <winsock2.h>
 
@@ -30,16 +34,24 @@
 #include <algorithm>
 #include <atomic>
 #include <cctype>
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <future>
+#include <iterator>
 #include <map>
 #include <memory>
+#include <stdexcept>
 #include <string>
 #include <thread>
 #include <vector>
 
 namespace
 {
+
+const std::string VIDEO_BYTES("video\0data", 10);
 
 // ---------------------------------------------------------------------------
 // 本地 mock HTTP 服务器
@@ -341,6 +353,37 @@ private:
             const size_t chunkSize = static_cast<size_t>(GetIntParam(query, "chunk", 64 * 1024));
             const int delay = GetIntParam(query, "delay", 0);
             RespondLarge(socket, bytes, chunkSize, delay);
+        }
+        else if (path == "/chunked")
+        {
+            SendAll(
+                socket,
+                "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\n"
+                "Transfer-Encoding: chunked\r\nConnection: close\r\n\r\n"
+                "3\r\nabc\r\n4\r\ndefg\r\n0\r\n\r\n");
+            Close(socket);
+        }
+        else if (method == "POST" && path == "/api/v1/rooms.upload/room")
+        {
+            const auto type = headers.find("content-type");
+            const bool valid =
+                type != headers.end() && type->second.find("multipart/form-data") == 0 &&
+                body.find("name=\"file\"; filename=\"") != std::string::npos &&
+                body.find("Content-Type: image/png\r\n\r\n\x89PNG\r\n\x1a\n") != std::string::npos;
+            const std::string field = "Content-Disposition: form-data; name=\"msg\"\r\n\r\n";
+            std::string caption;
+            auto start = body.find(field);
+            if (start != std::string::npos)
+            {
+                start += field.size();
+                caption = body.substr(start, body.find("\r\n--", start) - start);
+            }
+            const nlohmann::json reply = {{"success", valid}, {"message", {{"msg", caption}}}};
+            Respond(socket, valid ? 200 : 400, "application/json", reply.dump());
+        }
+        else if (method == "GET" && path == "/file-upload/id/test.mp4")
+        {
+            Respond(socket, 200, "video/mp4", VIDEO_BYTES);
         }
         else if (path == "/flaky")
         {
@@ -822,6 +865,7 @@ void TestHttpErrorStatus()
     MockHttpServer server;
     TEST_ASSERT(server.Start(nullptr));
 
+    bool reported = false;
     CHttpClient client;
     SetupTestClient(client);
 
@@ -829,6 +873,9 @@ void TestHttpErrorStatus()
     {
         HttpRequest request;
         request.url = server.BaseUrl() + "/status/" + std::to_string(code);
+        request.downloadProgress = [&](DownloadProgress) {
+            reported = true;
+        };
         const OutcomePtr outcome = DoRequest(client, request);
         TEST_ASSERT(outcome->fired);
         TEST_ASSERT(outcome->response.result == HttpResult::Ok);
@@ -837,6 +884,7 @@ void TestHttpErrorStatus()
     }
 
     client.Shutdown();
+    TEST_ASSERT(!reported);  // 错误响应体不能算作下载数据。
     server.Stop();
 }
 
@@ -1123,18 +1171,40 @@ void TestLargeSlowBody()
     MockHttpServer server;
     TEST_ASSERT(server.Start(nullptr));
 
+    std::vector<DownloadProgress> progress;
+    DWORD progressThread = 0;
     CHttpClient client;
     SetupTestClient(client);
 
     HttpRequest request;
     request.url = server.BaseUrl() + "/large?bytes=1048576&chunk=32768&delay=15";
     request.timeoutMs = 20000;
+    request.downloadProgress = [&](DownloadProgress p) {
+        progressThread = GetCurrentThreadId();
+        progress.push_back(p);
+    };
     const OutcomePtr outcome = DoRequest(client, request);
+    client.Shutdown();
 
     TEST_ASSERT(outcome->fired);
     TEST_ASSERT(outcome->response.result == HttpResult::Ok);
     TEST_ASSERT_EQ(outcome->response.statusCode, 200);
     TEST_ASSERT_EQ(outcome->response.body.size(), size_t(1048576));
+
+    TEST_ASSERT_EQ(progressThread, outcome->callbackThreadId);
+    TEST_ASSERT(progressThread != GetCurrentThreadId());
+    TEST_ASSERT(progress.size() >= 3);  // 包含至少一次读取中的进度。
+    if (!progress.empty())
+    {
+        TEST_ASSERT_EQ(progress.front().received, uint64_t(0));
+        TEST_ASSERT_EQ(progress.back().received, uint64_t(1048576));
+        TEST_ASSERT(std::all_of(progress.begin(), progress.end(), [](DownloadProgress p) {
+            return p.total == 1048576 && p.received <= p.total;
+        }));
+        TEST_ASSERT(std::adjacent_find(progress.begin(), progress.end(), [](DownloadProgress a, DownloadProgress b) {
+                        return a.received >= b.received;
+                    }) == progress.end());
+    }
 
     // 内容模式完整性：body[i] == 'a' + (i % 26)
     bool patternOk = true;
@@ -1148,8 +1218,129 @@ void TestLargeSlowBody()
     }
     TEST_ASSERT(patternOk);
 
+    server.Stop();
+}
+
+/// 无总长度时仍报告实际字节数，进度回调允许取消请求，抛异常不应导致下载失败。
+void TestDownloadProgress()
+{
+    MockHttpServer server;
+    TEST_ASSERT(server.Start(nullptr));
+    std::vector<DownloadProgress> progress;
+    int cancelCalls = 0, throwCalls = 0;
+    CHttpClient client;
+    SetupTestClient(client);
+
+    HttpRequest request;
+    request.url = server.BaseUrl() + "/chunked";
+    request.downloadProgress = [&](DownloadProgress p) {
+        progress.push_back(p);
+    };
+    const auto chunked = DoRequest(client, request);
+    request.downloadProgress = [&](DownloadProgress) {
+        ++cancelCalls;
+        client.CancelAll();
+    };
+    const auto cancelled = DoRequest(client, request);
+    request.downloadProgress = [&](DownloadProgress) {
+        ++throwCalls;
+        throw std::runtime_error("test");
+    };
+    const auto recovered = DoRequest(client, request);
     client.Shutdown();
     server.Stop();
+
+    TEST_ASSERT(chunked->response.result == HttpResult::Ok);
+    TEST_ASSERT_EQ(chunked->response.body, "abcdefg");
+    TEST_ASSERT(progress.size() >= 2);
+    if (!progress.empty())
+    {
+        TEST_ASSERT_EQ(progress.front().received, uint64_t(0));
+        TEST_ASSERT_EQ(progress.back().received, uint64_t(7));
+        TEST_ASSERT(std::all_of(progress.begin(), progress.end(), [](DownloadProgress p) { return p.total == 0; }));
+    }
+    TEST_ASSERT_EQ(cancelCalls, 1);
+    TEST_ASSERT(cancelled->response.result == HttpResult::Cancelled);
+    TEST_ASSERT_EQ(throwCalls, 1);
+    TEST_ASSERT(recovered->response.result == HttpResult::Ok);
+    TEST_ASSERT_EQ(recovered->response.body, "abcdefg");
+}
+
+template <class Result, class Start>
+Result WaitForMedia(Start start)
+{
+    auto done = std::make_shared<std::promise<Result>>();
+    auto result = done->get_future();
+    start([done](const Result& value) { done->set_value(value); });
+    const bool ready = result.wait_for(std::chrono::seconds(15)) == std::future_status::ready;
+    TEST_ASSERT(ready);
+    return ready ? result.get() : Result{};
+}
+
+/// 经真实工作队列发送同一份剪贴板和磁盘 PNG，校验服务器收到的正文以及视频预览与保存的进度。
+void TestMediaQueue()
+{
+    namespace fs = std::filesystem;
+    MockHttpServer server;
+    TEST_ASSERT(server.Start(nullptr));
+    const MediaQueue::Session session{true, server.BaseUrl(), "mock-user", "mock-token"};
+    const auto dir =
+        fs::temp_directory_path() /
+        ("RocketChatMedia-" + std::to_string(GetCurrentProcessId()) + "-" + std::to_string(GetTickCount64()));
+    std::error_code error;
+    const bool created = fs::create_directory(dir, error);
+    TEST_ASSERT(created);
+    if (!created)
+        return;
+
+    std::vector<DownloadProgress> previewProgress, saveProgress;
+    MediaQueue queue;
+    const std::string caption = "截图说明\n第二行 @someone";
+    auto image = std::make_shared<MediaQueue::PreviewData>();
+    image->width = image->height = 1;
+    image->pixels = {1, 2, 3, 255};
+    const auto clipboard =
+        WaitForMedia<MediaQueue::Action>([&](auto done) { queue.UploadImage(session, "room", image, done, caption); });
+    TEST_ASSERT(clipboard.success);
+    TEST_ASSERT_EQ(clipboard.message.text, caption);
+    const auto png = dir / "test.png";
+    if (clipboard.success)
+    {
+        std::ofstream(png, std::ios::binary) << image->bytes;
+        const auto file =
+            WaitForMedia<MediaQueue::Action>([&](auto done) { queue.Upload(session, "room", png, done, caption); });
+        TEST_ASSERT(file.success);
+        TEST_ASSERT_EQ(file.message.text, caption);
+    }
+
+    Message video;
+    video.filePath = "/file-upload/id/test.mp4";
+    const auto preview = WaitForMedia<MediaQueue::PreviewPtr>([&](auto done) {
+        queue.Preview(session, video, done, [&](DownloadProgress p) { previewProgress.push_back(p); });
+    });
+    const auto target = dir / "test.mp4";
+    const auto saved = WaitForMedia<MediaQueue::Action>([&](auto done) {
+        queue.Download(session, video.filePath, target, done, [&](DownloadProgress p) { saveProgress.push_back(p); });
+    });
+    queue.Stop();
+    server.Stop();
+    TEST_ASSERT_EQ(server.RequestHits(), 4);  // 每次上传只发一次请求。
+    TEST_ASSERT(preview && preview->error.empty() && preview->bytes == VIDEO_BYTES);
+    TEST_ASSERT(saved.success);
+    {
+        std::ifstream stream(target, std::ios::binary);
+        const std::string bytes{std::istreambuf_iterator<char>(stream), std::istreambuf_iterator<char>()};
+        TEST_ASSERT_EQ(bytes, VIDEO_BYTES);
+    }
+    for (const auto* progress : {&previewProgress, &saveProgress})
+    {
+        TEST_ASSERT(
+            progress->size() >= 2 && progress->front().received == 0 &&
+            progress->back().received == VIDEO_BYTES.size() && progress->back().total == VIDEO_BYTES.size());
+    }
+    fs::remove(png, error);
+    fs::remove(target, error);
+    TEST_ASSERT(fs::remove(dir, error));
 }
 
 /// \brief 多实例独立：两个客户端并发使用同一服务器互不干扰（无隐藏全局状态）。
@@ -1273,6 +1464,8 @@ int RunHttpClientTests()
     TestRetryExhausted();
     TestInvalidUrl();
     TestLargeSlowBody();
+    TestDownloadProgress();
+    TestMediaQueue();
     TestTwoClientsIndependent();
     TestShutdownDeliversAllCallbacks();
     TestRequestRejectionAndIdempotency();

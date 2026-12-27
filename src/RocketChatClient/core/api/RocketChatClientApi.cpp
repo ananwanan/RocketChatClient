@@ -1292,7 +1292,11 @@ bool IsRoomArray(const Json& obj)
 
 // 4.8.0 的 im.list 用 type 筛选房间，而 subscription 使用 t。
 // 订阅自己的 _id 绝不能作为房间 ID 传给 im.history。
-std::vector<Channel> JoinInbox(const Json& subs, const Json& rooms, const std::string& self)
+std::vector<Channel> JoinInbox(
+    const Json& subs,
+    const Json& rooms,
+    const std::string& self,
+    const std::string& username)
 {
     std::map<std::string, Channel> byId;
     if (IsRoomArray(rooms))
@@ -1350,6 +1354,7 @@ std::vector<Channel> JoinInbox(const Json& subs, const Json& rooms, const std::s
             c.subscribed = true;
             c.encrypted = c.encrypted || meta.encrypted;
             c.unreadCount = meta.unreadCount;
+            c.userMentions = meta.userMentions;
             c.muted = Str(sub, "desktopNotifications") == "nothing" || Flag(sub, "disableNotifications");
             if (!meta.name.empty())
                 c.name = meta.name;
@@ -1363,6 +1368,21 @@ std::vector<Channel> JoinInbox(const Json& subs, const Json& rooms, const std::s
                 if (c.peerId.empty())
                     c.peerId = Str(sub, "userId");
             }
+        }
+    }
+    // 等订阅合并后再生成摘要，避免公开目录或订阅侧标记为加密的房间泄露正文。
+    if (IsRoomArray(rooms))
+    {
+        for (const auto& item : rooms["update"])
+        {
+            if (!item.contains("lastMessage"))
+                continue;
+            auto it = byId.find(Str(item, "_id"));
+            if (it == byId.end() || !it->second.subscribed)
+                continue;
+            const auto last = Message::FromJson(item["lastMessage"]);
+            it->second.lastMentionsSelf = last.Mentions(self, username);
+            it->second.SetLastPreview(last);
         }
     }
     std::vector<Channel> result;
@@ -1417,7 +1437,8 @@ void RocketChatClientApi::GetInbox(ChannelListCallback done)
                     return;
                 }
                 out.completeSubscriptions = IsRoomArray(*subs);
-                out.channels = JoinInbox(*subs, rooms, GetSession().userId);
+                const auto session = GetSession();
+                out.channels = JoinInbox(*subs, rooms, session.userId, session.username);
                 out.success = true;
                 if (!IsRoomArray(*subs))
                     out.message = "订阅不可用，未读数暂不可用";
@@ -1571,7 +1592,7 @@ RocketChatClientApi::GroupResult DecodeGroup(
     out.announcement = Str(data, "announcement");
     if (data.contains("u"))
         out.creator = Str(data["u"], "username");
-    out.memberCount = CountField(data, "usersCount");
+    out.memberCount = out.room.memberCount;
     out.readOnly = Flag(data, "ro");
     out.archived = Flag(data, "archived");
     out.success = true;
@@ -1694,6 +1715,7 @@ Message RocketChatClientApi::FileEntry(const nlohmann::json& file, const std::st
     entry.messageId = "upload:" + id;
     entry.roomId = room;
     entry.attachment = name;
+    entry.caption = Str(file, "description");
     entry.mime = Str(file, "type");
     entry.filePath = "/file-upload/" + id + "/" + Escape(name);
     if (entry.UploadPath({}).empty())

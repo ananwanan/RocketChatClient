@@ -2,16 +2,22 @@
 
 #include "core/model/Channel.h"
 
+#include <functional>
 #include <string>
+#include <utility>
 #include <vector>
 
-/// 公开频道、私有分组和私聊按类型分组。分组可折叠，刷新时保留视口和选中会话。
+/// 会话列表可按最近活动混排或按类型分组。刷新时保留视口和选中会话。
 class CChannelListCtrl : public CListCtrl
 {
 public:
-    CChannelListCtrl();
+    /// 复用消息列表的头像缓存，返回的像素只在单次绘制中使用。
+    using AvatarLookup = std::function<const std::vector<unsigned char>*(const std::string&)>;
+
+    void SetAvatarLookup(AvatarLookup lookup) { m_avatarLookup = std::move(lookup); }
+
+    /// 刷新列表底色及标题、摘要、角标字体。
     void RefreshTheme();
-    virtual ~CChannelListCtrl();
 
     /// 就地更新显示行。仅用户主动定位会话时滚动到选中项。
     int SetChannels(
@@ -20,7 +26,8 @@ public:
         const std::string& selected,
         bool reveal,
         bool resetTop,
-        bool selectFirst);
+        bool selectFirst,
+        bool grouped = true);
     /// 更新一个可见联系人的在线标记，不重置选择、焦点或滚动位置。
     void SetPresence(const std::string& id, const std::string& value);
     /// 返回分组标题的类型，非标题返回空字符。
@@ -39,8 +46,7 @@ public:
     ///        outChannel 保持不变）。
     bool GetChannelAtRow(int row, Channel* outChannel) const;
 
-    /// \brief 行显示名：'#'/'@' 前缀 + Channel::DisplayName（自绘与"当前频道"
-    ///        标题共用，保证两处一致）。
+    /// \brief 当前频道标题、通知与辅助功能使用带 '#'/'@' 前缀的会话名。
     static std::wstring FormatName(const Channel& channel);
 
     /// \brief NM_CUSTOMDRAW 入口（父窗口收到通知后转发调用）：
@@ -51,6 +57,10 @@ public:
 
 protected:
     virtual void PreSubclassWindow() override;  ///< 句柄就绪时设扩展样式与列
+    afx_msg void OnMouseMove(UINT flags, CPoint point);
+    afx_msg void OnMouseLeave();
+    afx_msg BOOL OnMouseWheel(UINT flags, short delta, CPoint point);
+    DECLARE_MESSAGE_MAP()
 
 private:
     /// \brief 列表行模型：分组标题行（isHeader=true，title 为组名）或
@@ -64,18 +74,16 @@ private:
         int channelIndex = -1;  ///< 频道行：m_channels 下标（标题行为 -1）
     };
 
-    /// \brief 自绘一行：背景（标题行浅灰/频道行按选中态）+ 频道名 + 未读角标。
+    /// 绘制分类标题或带头像、时间与消息摘要的双行会话。
     void DrawRow(HDC hdc, int row, const RECT& rowRect, bool selected);
+    void DrawAvatar(HDC dc, const CRect& area, const Channel& channel, const std::wstring& name, COLORREF background);
+    void EnsureDrawResources(int height);
+    void SetHover(int row);
 
-    /// \brief 确保自绘资源已创建（标题粗体字体/角标字体/角标画刷/标题行分隔线笔）。
-    void EnsureDrawResources();
-
-    std::vector<Channel> m_channels;  ///< 频道数据（输入顺序；API 已按显示名排序）
-    std::vector<RowInfo> m_rows;      ///< 行模型（标题行 + 频道行）
-
-    CFont m_headerFont;   ///< 分组标题粗体字体（惰性创建）
-    CFont m_badgeFont;    ///< 未读角标数字字体（惰性创建，粗体）
-    CBrush m_badgeBrush;  ///< 未读角标背景（红色，惰性创建）
-    CPen m_badgePen;      ///< 未读角标描边（与角标同色，惰性创建）
-    CPen m_headerPen;     ///< 标题行底部分隔线（惰性创建）
+    std::vector<Channel> m_channels;
+    std::vector<RowInfo> m_rows;
+    AvatarLookup m_avatarLookup;
+    CFont m_nameFont, m_previewFont, m_timeFont, m_avatarFont, m_badgeFont;
+    int m_fontHeight = 0;
+    int m_hover = -1;
 };

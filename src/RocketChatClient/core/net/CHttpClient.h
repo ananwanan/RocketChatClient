@@ -39,6 +39,16 @@ enum class HttpResult
 /// \brief 附加请求头列表（名称: 值）。名称/值中的 CR/LF 会被拒绝，防止头注入。
 using HttpHeaders = std::vector<std::pair<std::string, std::string>>;
 
+/// 下载进度以本次尝试已读取的响应体字节数计，重试时从零开始。
+struct DownloadProgress
+{
+    uint64_t received = 0;
+    uint64_t total = 0;  ///< 未知长度或无法按解压后字节数计算时为零。
+};
+
+/// 在 HTTP 工作线程上报告读取进度。操作是否成功仍以完成回调为准。
+using DownloadProgressCallback = std::function<void(DownloadProgress)>;
+
 /// \brief 一次 HTTP 请求的描述。
 struct HttpRequest
 {
@@ -48,6 +58,7 @@ struct HttpRequest
     std::string contentType = "application/json";  ///< 请求体非空时写入的 Content-Type
     HttpHeaders headers;                           ///< 附加请求头（如 X-Auth-Token / X-User-Id，B1 使用）
     int timeoutMs = 0;                             ///< 本次请求总超时（毫秒）；<=0 表示用客户端默认值
+    DownloadProgressCallback downloadProgress;     ///< 可选，仅报告 HTTP 200 的响应体读取进度
 };
 
 /// \brief 一次 HTTP 请求的结果。

@@ -530,8 +530,34 @@ HttpResponse CHttpClient::ExecuteOnce(QueueItem& item)
         if (auto mime = content.Headers().ContentType())
             result.contentType = winrt::to_string(mime.ToString());
         const auto length = content.Headers().ContentLength();
-        if (length && length.Value() > MAX_RESPONSE_BODY_BYTES)
+        const uint64_t size = length ? length.Value() : 0;
+        if (size > MAX_RESPONSE_BODY_BYTES)
             return MakeFailure(HttpResult::Transport, "响应超过 64 MiB");
+        // 自动解压后的字节数可能与传输长度不同。各次尝试分别计数，避免重试时累加。
+        bool tracking = req.downloadProgress && result.statusCode == 200;
+        const uint64_t total = tracking && !content.Headers().HasKey(L"Content-Encoding") ? size : 0;
+        uint64_t nextReport = 0, reported = 0;
+        const auto report = [&](bool finished) {
+            if (!tracking || (finished && reported == result.body.size()))
+                return;
+            const auto now = GetTickCount64();
+            if (!finished && now < nextReport)
+                return;
+            if (stop())
+                throw Cancelled{};
+            nextReport = now + 100;
+            reported = result.body.size();
+            try
+            {
+                req.downloadProgress({reported, reported <= total ? total : 0});
+            }
+            catch (...)
+            {
+                tracking = false;
+                CLogger::Instance().Warn("下载进度回调异常");
+            }
+        };
+        report(false);
         auto stream = Await(content.ReadAsInputStreamAsync(), deadline, stop);
         streams::Buffer block(65536);
         for (;;)
@@ -544,7 +570,9 @@ HttpResponse CHttpClient::ExecuteOnce(QueueItem& item)
             if (data.Length() > MAX_RESPONSE_BODY_BYTES - result.body.size())
                 return MakeFailure(HttpResult::Transport, "响应超过 64 MiB");
             result.body.append(reinterpret_cast<const char*>(data.data()), data.Length());
+            report(false);
         }
+        report(true);
         return result;
     }
     catch (Cancelled&)

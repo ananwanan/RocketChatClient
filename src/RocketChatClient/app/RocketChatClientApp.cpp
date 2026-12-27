@@ -99,7 +99,7 @@ BOOL CRocketChatClientApp::InitInstance()
         if (first)
         {
             first = false;
-            // 迁移早期版本与当前配置一致的单条凭据。只在尚无 profile 时迁移。
+            // 迁移早期版本与当前配置一 致的单条凭据。只在尚无 profile 时迁移。
             auto cfg = CConfig::Instance().GetSettings();
             if (cfg.profiles.empty() && !cfg.serverUrl.empty())
             {

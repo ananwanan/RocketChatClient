@@ -25,7 +25,9 @@ std::wstring Trim(std::wstring text)
     return text.substr(first, text.find_last_not_of(L" \t\r\n") - first + 1);
 }
 
-bool CopyText(HWND owner, const std::wstring& text)
+}
+
+bool CMainDlg::CopyText(HWND owner, const std::wstring& text)
 {
     if (text.empty() || !::OpenClipboard(owner))
         return false;
@@ -44,7 +46,6 @@ bool CopyText(HWND owner, const std::wstring& text)
     CloseClipboard();
     return ok;
 }
-}
 
 CMainDlg::CMainDlg(Api* api, CWnd* parent) : CDialogEx(IDD, parent), m_api(api) {}
 
@@ -57,6 +58,13 @@ void CMainDlg::DoDataExchange(CDataExchange* dx)
 
 BEGIN_MESSAGE_MAP(CMainDlg, CDialogEx)
     ON_WM_CLOSE()
+    ON_WM_PAINT()
+    ON_WM_ERASEBKGND()
+    ON_WM_NCCALCSIZE()
+    ON_WM_NCHITTEST()
+    ON_STN_CLICKED(IDC_CURRENT_CHANNEL, &CMainDlg::OnRoomTitle)
+    ON_NOTIFY_RANGE(NM_CUSTOMDRAW, IDC_CHATS, IDC_CLEAR_FILTER, &CMainDlg::OnDrawButton)
+    ON_CONTROL_RANGE(BN_CLICKED, IDC_CHATS, IDC_CLEAR_FILTER, &CMainDlg::OnButton)
     ON_MESSAGE(WM_APP + 0x251, &CMainDlg::OnTray)
     ON_REGISTERED_MESSAGE(TaskbarCreated, &CMainDlg::OnTaskbarCreated)
     ON_NOTIFY_RANGE(NM_CUSTOMDRAW, IDC_DIRECT, IDC_MENTION, &CMainDlg::OnDrawButton)
@@ -92,15 +100,17 @@ void CMainDlg::Mailbox::Post(Task task)
 
 LRESULT CMainDlg::OnWork(WPARAM, LPARAM)
 {
-    std::deque<Task> tasks;
+    // 预览会进入嵌套消息循环。逐个取出任务，避免后续文件的完成回调越过尚未显示的进度。
+    for (unsigned i = 0; i < 64 && m_ready && !m_closing; ++i)
     {
-        std::lock_guard<std::mutex> lock(m_box->mutex);
-        tasks.swap(m_box->queue);
-    }
-    for (auto& task : tasks)
-    {
-        if (m_closing || !m_ready)
-            break;
+        Task task;
+        {
+            std::lock_guard<std::mutex> lock(m_box->mutex);
+            if (m_box->queue.empty())
+                return 0;
+            task = std::move(m_box->queue.front());
+            m_box->queue.pop_front();
+        }
         try
         {
             task(*this);
@@ -115,6 +125,8 @@ LRESULT CMainDlg::OnWork(WPARAM, LPARAM)
             Status(L"无法处理服务器返回的数据", true);
         }
     }
+    if (m_ready && !m_closing)
+        PostMessage(WorkMessage);
     return 0;
 }
 
@@ -134,7 +146,7 @@ BOOL CMainDlg::OnInitDialog()
         0, AfxRegisterWndClass(CS_DBLCLKS, ::LoadCursor(nullptr, IDC_ARROW)), L"",
         WS_CHILD | WS_VISIBLE | WS_VSCROLL | WS_TABSTOP | WS_CLIPSIBLINGS, CRect(0, 0, 10, 10), this, IDC_MESSAGE_LIST);
     m_view.SetFont(GetFont());
-    m_view.SetEmptyHint(L"选择左侧会话，或输入用户名发起私聊");
+    m_view.SetEmptyHint(L"");
     m_view.SetLoadMoreCallback([this] {
         if (m_search)
         {
@@ -146,11 +158,26 @@ BOOL CMainDlg::OnInitDialog()
         else
             HistoryPage(true);
     });
+    m_view.SetAvatarCallback([this](const std::string& id) {
+        if (id == m_self.userId)
+            return EditProfile();
+        if (SingleDirect())
+            return OnRoomTitle();
+        const auto& messages = m_search ? m_results : (IsSnapshot() ? m_preview : m_pager.Messages());
+        const auto from = std::find_if(messages.rbegin(), messages.rend(), [&](const Message& message) {
+            return !message.removed && !message.encrypted && message.sender.userId == id;
+        });
+        if (from != messages.rend())
+            ShowContactCard(from->sender);
+    });
     m_view.SetActivateCallback([this](const std::string& id, bool links) { ActivateMessage(id, links); });
-    if (m_spacing.Create(1, 36, ILC_COLOR32, 1, 1))
+    if (m_spacing.Create(1, Theme::ChatPx(64) - 1, ILC_COLOR32, 1, 1))
         m_list.SetImageList(&m_spacing, LVSIL_SMALL);
-    SendDlgItemMessage(IDC_FILTER, EM_SETCUEBANNER, TRUE, reinterpret_cast<LPARAM>(L"筛选会话或输入用户名"));
-    SendDlgItemMessage(IDC_SEARCH_TERM, EM_SETCUEBANNER, TRUE, reinterpret_cast<LPARAM>(L"在当前会话搜索"));
+    m_list.SetAvatarLookup([this](const std::string& id) { return m_view.FindAvatar(id); });
+    SetupShell();
+    SendDlgItemMessage(IDC_FILTER, EM_SETCUEBANNER, TRUE, reinterpret_cast<LPARAM>(L"搜索"));
+    SendDlgItemMessage(IDC_SEARCH_TERM, EM_SETCUEBANNER, TRUE, reinterpret_cast<LPARAM>(L"搜索聊天记录"));
+
     SendDlgItemMessage(IDC_COMPOSE, EM_SETLIMITTEXT, 65535);
     const auto settings = CConfig::Instance().GetSettings();
     m_pollSec = settings.messagePollIntervalSec;
@@ -174,12 +201,13 @@ BOOL CMainDlg::OnInitDialog()
                   }));
     m_self.userId = session.userId;
     m_self.username = session.username;
-    m_view.SetSelfUserId(session.userId);
+    m_view.SetSelfUser(session.userId, session.username);
     m_ready = true;
     CRect area;
     SystemParametersInfo(SPI_GETWORKAREA, 0, &area, 0);
     SetWindowPos(
-        nullptr, 0, 0, (std::min)(1090, area.Width()), (std::min)(735, area.Height()), SWP_NOMOVE | SWP_NOZORDER);
+        nullptr, 0, 0, (std::min)(Theme::ChatPx(1056), area.Width()), (std::min)(Theme::ChatPx(760), area.Height()),
+        SWP_NOMOVE | SWP_NOZORDER | SWP_FRAMECHANGED);
     Layout();
     CenterWindow();
     DragAcceptFiles(TRUE);
@@ -187,11 +215,25 @@ BOOL CMainDlg::OnInitDialog()
     Set(IDC_CONNECTION, L"正在连接实时服务…");
     Controls();
     Status(L"正在同步会话…");
+    m_inboxStatus = true;
     m_api->GetMe(Bind([](CMainDlg& ui, const MeOutcome& me) {
         if (ui.Invalid(me.sessionInvalid) || me.status != MeStatus::Success)
             return;
         if (!me.user.userId.empty())
+        {
+            const auto loginName = ui.m_self.username;
             ui.m_self = me.user;
+            ui.ReconcileFlashes();
+            if (ui.m_self.username.empty())
+                ui.m_self.username = loginName;
+            ui.m_view.SetSelfUser(ui.m_self.userId, ui.m_self.username);
+            ui.GetDlgItem(IDC_PROFILE)->Invalidate(FALSE);
+            Message item;
+            item.sender = ui.m_self;
+            ui.Avatars({item});
+            if (ui.m_self.username != loginName && ui.m_view.GetRowCount())
+                ui.Render(ui.m_view.AtEnd());
+        }
         ui.SetWindowText(
             Utf8ToWide("Rocket.Chat  ·  " + ui.m_self.displayName + "  @  " + ui.m_api->GetServerUrl()).c_str());
     }));
@@ -205,6 +247,8 @@ BOOL CMainDlg::OnInitDialog()
 void CMainDlg::OnDestroy()
 {
     m_closing = true;
+    m_emojiPicker.Close();
+    m_drawer.Close();
     if (AfxGetApp()->m_pMainWnd == this)
         AfxGetApp()->m_pMainWnd = nullptr;
     m_ready = false;
@@ -231,13 +275,14 @@ void CMainDlg::OnDestroy()
     if (m_list.GetSafeHwnd())
         m_list.SetImageList(nullptr, LVSIL_SMALL);
     CDialogEx::OnDestroy();
+    ReleaseChatLayout();
     Theme::SetDark(false);
 }
 
 void CMainDlg::OnGetMinMaxInfo(MINMAXINFO* info)
 {
     CDialogEx::OnGetMinMaxInfo(info);
-    info->ptMinTrackSize.x = 820;
+    info->ptMinTrackSize.x = m_mini ? 454 : 820;
     info->ptMinTrackSize.y = 500;
 }
 
@@ -246,62 +291,6 @@ void CMainDlg::OnSize(UINT type, int cx, int cy)
     CDialogEx::OnSize(type, cx, cy);
     if (m_ready && type != SIZE_MINIMIZED)
         Layout();
-}
-
-void CMainDlg::Layout()
-{
-    CRect rc;
-    GetClientRect(&rc);
-    const int w = rc.Width(), h = rc.Height();
-    if (w < 550 || h < 300)
-        return;
-    const int left = std::clamp(w / 4, 228, 310), x = left + 24, right = w - 12;
-    const int bottom = h - 42;
-    // 逐个移动时，新位置可能覆盖尚未移动的控件。等全部就位后再统一重绘。
-    auto place = [this](int id, int l, int t, int width, int height) {
-        if (auto wnd = GetDlgItem(id))
-            wnd->MoveWindow(l, t, (std::max)(width, 1), height, FALSE);
-    };
-    place(IDC_FILTER, 12, 12, left - 77, 29);
-    place(IDC_DIRECT, left - 58, 12, 70, 29);
-    place(IDC_CHANNEL_LIST, 12, 49, left, bottom - 125);
-    place(IDC_PROFILE, 12, bottom - 68, left / 2 - 3, 32);
-    place(IDC_CREATE_GROUP, 16 + left / 2, bottom - 68, left / 2 - 4, 32);
-    place(IDC_SERVER, 12, bottom - 30, left / 2 - 3, 30);
-    place(IDC_CATALOG, 16 + left / 2, bottom - 30, left / 2 - 4, 30);
-    const int searchWidth = std::clamp((right - x) / 4, 116, 225);
-    place(IDC_CURRENT_CHANNEL, x, 17, right - x - 246 - searchWidth, 23);
-    place(IDC_SEARCH_TERM, right - 240 - searchWidth, 12, searchWidth, 29);
-    place(IDC_SEARCH, right - 234, 12, 54, 29);
-    place(IDC_LOCAL_SEARCH, right - 174, 12, 54, 29);
-    place(IDC_NEXT_PAGE, right - 114, 12, 54, 29);
-    place(IDC_RETURN_CHAT, right - 54, 12, 54, 29);
-    place(IDC_MESSAGE_LIST, x, 49, right - x, bottom - 185);
-    place(IDC_EMOJI, x, bottom - 130, 66, 28);
-    place(IDC_MENTION, x + 72, bottom - 130, 66, 28);
-    place(IDC_MODE, x + 148, bottom - 125, right - x - 312, 22);
-    place(IDC_CANCEL_MODE, right - 158, bottom - 130, 62, 28);
-    place(IDC_LATEST, right - 90, bottom - 130, 90, 28);
-    place(IDC_COMPOSE, x, bottom - 96, right - x - 90, 96);
-    place(IDC_ATTACH, right - 82, bottom - 96, 82, 28);
-    place(IDC_RETRY, right - 82, bottom - 63, 82, 28);
-    place(IDC_SEND, right - 82, bottom - 30, 82, 30);
-    place(IDC_CONNECTION, 14, h - 30, left - 2, 21);
-    place(IDC_MAIN_STATUS, x, h - 30, right - x - 86, 21);
-    place(IDC_DIAGNOSTICS, right - 76, h - 36, 76, 29);
-    CRect list;
-    m_list.GetClientRect(&list);
-    const int columnWidth = (std::max)(1, list.Width() - 1);
-    if (m_list.GetColumnWidth(0) != columnWidth)
-        m_list.SetColumnWidth(0, columnWidth);
-    if (m_members.IsWindowVisible())
-        PositionMembers();
-    RedrawWindow(nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_FRAME | RDW_ALLCHILDREN);
-}
-
-void CMainDlg::OnDrawButton(UINT, NMHDR* header, LRESULT* result)
-{
-    *result = Theme::DrawButton(*reinterpret_cast<NMCUSTOMDRAW*>(header));
 }
 
 void CMainDlg::Set(int id, const std::wstring& value)
@@ -318,26 +307,10 @@ std::wstring CMainDlg::Text(int id) const
 
 void CMainDlg::Status(const std::wstring& text, bool error)
 {
+    m_inboxStatus = false;
     m_error = error;
     Set(IDC_MAIN_STATUS, text);
-}
-
-HBRUSH CMainDlg::OnCtlColor(CDC* dc, CWnd* wnd, UINT type)
-{
-    auto brush = Theme::ControlColor(dc, type, CDialogEx::OnCtlColor(dc, wnd, type));
-    if (wnd && type == CTLCOLOR_STATIC)
-    {
-        auto id = wnd->GetDlgCtrlID();
-        if (id == IDC_MAIN_STATUS)
-            dc->SetTextColor(m_error ? (Theme::Dark ? RGB(255, 138, 138) : RGB(183, 45, 49)) : Theme::Secondary);
-        if (id == IDC_CONNECTION)
-            dc->SetTextColor(
-                Theme::Dark ? (m_live ? RGB(97, 221, 172) : RGB(251, 196, 126))
-                            : (m_live ? RGB(8, 110, 76) : RGB(142, 86, 10)));
-        if (id == IDC_CURRENT_CHANNEL)
-            dc->SetTextColor(Theme::Ink);
-    }
-    return brush;
+    GetDlgItem(IDC_MAIN_STATUS)->Invalidate(FALSE);
 }
 
 bool CMainDlg::Invalid(bool invalid)
@@ -363,6 +336,8 @@ void CMainDlg::OnTimer(UINT_PTR id)
     if (m_closing)
         return;
     const auto now = GetTickCount64();
+    if (m_flashIcon && now >= m_nextFlash)
+        ShowFlashFrame(!m_flashVisible);
     if (IsWindowVisible() && !IsIconic())
         LoadThumbnail();
     if (m_memberDue && now >= m_memberDue)
@@ -416,6 +391,7 @@ void CMainDlg::Refresh()
         if (!out.success)
         {
             ui.Status(L"会话同步失败，将自动重试。按 F5 立即刷新。", true);
+            ui.m_inboxStatus = true;
             ui.m_nextRefresh = GetTickCount64() + 5000;
             return;
         }
@@ -428,10 +404,14 @@ void CMainDlg::Refresh()
                 auto old = std::find_if(ui.m_rooms.begin(), ui.m_rooms.end(), [&](const Channel& item) {
                     return c.roomId == item.roomId;
                 });
-                if (old == ui.m_rooms.end() || old->unreadCount < c.unreadCount)
+                // 未读提及可能来自更早的消息。启用联系人免打扰时，不能把它归给最后一位发言人。
+                const bool newMention =
+                    c.userMentions > (old == ui.m_rooms.end() ? 0 : old->userMentions) &&
+                    (c.lastMentionsSelf || ui.m_preferences.mutedUsers.empty());
+                if (old == ui.m_rooms.end() || old->unreadCount < c.unreadCount || newMention)
                     ui.Alert(
                         c.roomId, c.lastSenderId.empty() ? c.peerId : c.lastSenderId, c.lastMessageId,
-                        CChannelListCtrl::FormatName(c), L"收到新消息");
+                        CChannelListCtrl::FormatName(c), L"收到新消息", newMention);
             }
         }
         if (out.completeSubscriptions)
@@ -448,7 +428,10 @@ void CMainDlg::Refresh()
                 ui.m_store.KeepRooms(std::move(allowed));
             }
         }
+        if (ui.m_inboxStatus)
+            ui.Status(L"");
         ui.m_rooms = out.channels;
+        ui.ReconcileFlashes(out.completeSubscriptions);
         ui.m_hasInbox = true;
         auto current = std::find_if(ui.m_rooms.begin(), ui.m_rooms.end(), [&](const Channel& c) {
             return c.roomId == ui.m_room.roomId;
@@ -472,7 +455,7 @@ void CMainDlg::Refresh()
             ui.m_room = *current;
             if (!wasSubscribed && ui.CanCache() && ui.m_initial)
                 ui.m_store.Save(ui.m_room.roomId, ui.m_pager.Messages());
-            ui.Set(IDC_CURRENT_CHANNEL, CChannelListCtrl::FormatName(*current));
+            ui.UpdateRoomTitle();
             ui.Controls();
             if (current->unreadCount && ui.m_initial)
                 ui.m_needRead = true;
@@ -497,11 +480,23 @@ void CMainDlg::Refresh()
 
 void CMainDlg::ShowRooms(const std::string& select, bool resetTop)
 {
+    if (!select.empty() && !m_browsing)
+    {
+        ++m_catalogRequest;
+        m_catalogLoading = false;
+        if (m_section == IDC_CONTACTS)
+            m_section = IDC_CHATS;
+    }
     CString needle(Trim(Text(IDC_FILTER)).c_str());
     needle.MakeLower();
     std::vector<Channel> rows;
     for (auto c : (m_browsing ? m_catalog : m_rooms))
     {
+        if (!m_browsing && m_section == IDC_CONTACTS && c.type != Channel::TYPE_DIRECT)
+            continue;
+        c.pinned = !m_browsing && m_preferences.pinnedRooms.contains(c.roomId);
+        if (m_browsing || !m_preferences.previews || (m_denied && m_room.roomId == c.roomId))
+            c.lastPreview.clear();
         CString haystack(Utf8ToWide(c.DisplayName() + " " + c.name + " " + c.peerUsername).c_str());
         haystack.MakeLower();
         if (!needle.IsEmpty() && haystack.Find(needle) < 0)
@@ -517,7 +512,11 @@ void CMainDlg::ShowRooms(const std::string& select, bool resetTop)
     const bool normal = !m_browsing && needle.IsEmpty();
     const auto& collapsed = normal ? m_preferences.collapsed : m_filteredCollapse;
     const auto& desired = select.empty() ? m_room.roomId : select;
-    const int row = m_list.SetChannels(std::move(rows), collapsed, desired, !select.empty(), resetTop, normal);
+    const int row = m_list.SetChannels(
+        std::move(rows), collapsed, desired, !select.empty(), resetTop, false, !m_browsing && m_section == IDC_GROUPED);
+    for (int id : {IDC_CHATS, IDC_CONTACTS, IDC_GROUPED, IDC_CATALOG})
+        GetDlgItem(id)->Invalidate(FALSE);
+    m_drawer.Refresh();
     m_filling = false;
     Channel chosen;
     if ((normal || !select.empty()) && m_list.GetChannelAtRow(row, &chosen) && chosen.roomId != m_room.roomId)
@@ -532,7 +531,11 @@ void CMainDlg::ShowRooms(const std::string& select, bool resetTop)
 
 void CMainDlg::OnFilter()
 {
-    if (!m_ready || m_filling)
+    if (!m_ready)
+        return;
+    GetDlgItem(IDC_CLEAR_FILTER)
+        ->ShowWindow((m_mini && !m_room.roomId.empty()) || Text(IDC_FILTER).empty() ? SW_HIDE : SW_SHOWNA);
+    if (m_filling)
         return;
     m_filteredCollapse.clear();
     ShowRooms({}, true);
@@ -581,9 +584,24 @@ void CMainDlg::OnDrawChannel(NMHDR* header, LRESULT* result)
     *result = m_list.CustomDrawRow(reinterpret_cast<LPNMLVCUSTOMDRAW>(header));
 }
 
+void CMainDlg::UpdateRoomTitle()
+{
+    auto title = Utf8ToWide(m_room.DisplayName());
+    if (!SingleDirect() && m_room.memberCount >= 0)
+        title += L"  (" + std::to_wstring(m_room.memberCount) + L")";
+    Set(IDC_CURRENT_CHANNEL, title);
+    const auto settings = m_room.type == Channel::TYPE_DIRECT ? L"私聊设置" : L"群聊设置";
+    Set(IDC_ROOM_DRAWER, settings);
+    m_tooltips.UpdateTipText(settings, GetDlgItem(IDC_ROOM_DRAWER));
+    m_tooltips.UpdateTipText(SingleDirect() ? L"查看联系人名片" : settings, GetDlgItem(IDC_CURRENT_CHANNEL));
+}
+
 void CMainDlg::Switch(const Channel& next)
 {
     m_pendingToast.clear();
+    m_emojiPicker.Close();
+    ShowDrawer(false);
+    m_searchBar = false;
     if (!m_room.roomId.empty())
         m_drafts[m_room.roomId].text = Text(IDC_COMPOSE);
     m_export.reset();
@@ -603,11 +621,11 @@ void CMainDlg::Switch(const Channel& next)
     Set(IDC_SEARCH_TERM, L"");
     Set(IDC_COMPOSE, m_drafts[next.roomId].text);
     CloseMembers();
-    Set(IDC_CURRENT_CHANNEL, CChannelListCtrl::FormatName(next));
-    Set(IDC_CONNECTION, L"轮询同步 · 正在订阅");
+    UpdateRoomTitle();
+    Set(IDC_CONNECTION, next.roomId.empty() ? L"未选择会话" : L"轮询同步 · 正在订阅");
     m_view.SetMessages({});
     m_returnPosition = {};
-    m_view.SetEmptyHint(next.roomId.empty() ? L"请选择会话" : L"正在加载历史消息…");
+    m_view.SetEmptyHint(next.roomId.empty() ? L"" : L"正在加载历史消息…");
     Controls();
     m_ddp.Select(m_api->GetSession(), next.roomId);
     if (next.roomId.empty())
@@ -617,6 +635,8 @@ void CMainDlg::Switch(const Channel& next)
     HistoryPage(false);
     if (next.type == Channel::TYPE_DIRECT)
         Profile(next);
+    if (m_mini && m_compose.IsWindowEnabled())
+        m_compose.SetFocus();
 }
 
 void CMainDlg::Browse()
@@ -633,10 +653,10 @@ void CMainDlg::Browse()
     }
     m_catalogLoading = true;
     Status(L"正在读取频道目录…");
-    m_api->GetPublicChannels(Bind([](CMainDlg& ui, const ChannelListOutcome& out) {
-        ui.m_catalogLoading = false;
-        if (ui.Invalid(out.sessionInvalid))
+    m_api->GetPublicChannels(Bind([request = ++m_catalogRequest](CMainDlg& ui, const ChannelListOutcome& out) {
+        if (ui.Invalid(out.sessionInvalid) || request != ui.m_catalogRequest)
             return;
+        ui.m_catalogLoading = false;
         if (!out.success)
             return ui.Status(L"无法获取频道目录", true);
         ui.m_catalog.clear();
@@ -646,19 +666,20 @@ void CMainDlg::Browse()
         ui.m_browsing = true;
         ui.Set(IDC_CATALOG, L"我的会话");
         ui.ShowRooms();
-        ui.Status(L"公开频道目录。点击“我的会话”返回。");
+        ui.Status(L"公开频道目录。点击左侧气泡图标返回全部会话。");
     }));
 }
 
-void CMainDlg::StartDirect()
+void CMainDlg::StartDirect(std::wstring name)
 {
-    auto name = Trim(Text(IDC_FILTER));
+    if (name.empty())
+        name = Trim(Text(IDC_FILTER));
     if (!name.empty() && name.front() == L'@')
         name.erase(0, 1);
     if (name.empty())
     {
         GetDlgItem(IDC_FILTER)->SetFocus();
-        return Status(L"请在左上角输入对方的登录用户名，再点击“新私聊”");
+        return Status(L"请在左上角输入对方的登录用户名，再点击 + → 发起私聊");
     }
     if (m_starting)
         return;
@@ -689,6 +710,27 @@ void CMainDlg::StartDirect()
 
 BOOL CMainDlg::PreTranslateMessage(MSG* msg)
 {
+    if (const auto cmd = TrayMenu::Shortcut(*msg); m_ready && !m_closing && cmd != TrayMenu::Command::None)
+    {
+        if (!(msg->lParam & (1L << 30)))
+            RunTrayCommand(cmd);
+        return TRUE;
+    }
+    if (m_ready && m_tooltips.GetSafeHwnd())
+        m_tooltips.RelayEvent(msg);
+    if (m_ready && m_drawer.IsOpen() &&
+        (msg->message == WM_LBUTTONDOWN || msg->message == WM_RBUTTONDOWN || msg->message == WM_NCLBUTTONDOWN) &&
+        msg->hwnd != m_drawer.m_hWnd && !m_drawer.IsChild(CWnd::FromHandle(msg->hwnd)) &&
+        msg->hwnd != GetDlgItem(IDC_ROOM_DRAWER)->m_hWnd &&
+        (!m_hoverCard || (msg->hwnd != m_hoverCard->m_hWnd && !::IsChild(m_hoverCard->m_hWnd, msg->hwnd))))
+        ShowDrawer(false);
+    if (m_ready && m_drawer.IsOpen() && msg->message == WM_KEYDOWN)
+    {
+        if (m_drawer.Key(msg))
+            return TRUE;
+        if (::IsChild(m_drawer.m_hWnd, msg->hwnd) && (msg->wParam == VK_ESCAPE || msg->wParam == VK_RETURN))
+            return FALSE;
+    }
     if (m_ready && (msg->message == WM_LBUTTONDOWN || msg->message == WM_RBUTTONDOWN) && msg->hwnd != m_members.m_hWnd)
         CloseMembers();
     if (m_ready && !m_closing && msg->hwnd == m_list.m_hWnd &&
@@ -753,19 +795,26 @@ BOOL CMainDlg::PreTranslateMessage(MSG* msg)
         }
         if (ctrl && msg->wParam == 'F')
         {
-            GetDlgItem(IDC_SEARCH_TERM)->SetFocus();
+            OpenSearch();
             return TRUE;
         }
         if (msg->wParam == VK_ESCAPE)
         {
             if (m_memberDue || m_memberFetching)
                 CloseMembers();
-            else if (m_search)
-                CancelSearch();
+            else if (m_search || m_searchBar)
+                OnButton(IDC_RETURN_CHAT);
             else if (!m_drafts[m_room.roomId].mode.empty())
                 OnButton(IDC_CANCEL_MODE);
             else if (!Text(IDC_FILTER).empty())
                 Set(IDC_FILTER, L"");
+            else if (!m_room.roomId.empty())
+            {
+                Switch({});
+                ShowRooms();
+                Status(L"");
+                m_list.SetFocus();
+            }
             return TRUE;
         }
         if (msg->wParam == VK_RETURN || (ctrl && msg->wParam == 'A'))
@@ -827,15 +876,22 @@ void CMainDlg::Controls()
     enable(IDC_EMOJI, canWrite);
     enable(IDC_MENTION, canWrite && (m_room.type != Channel::TYPE_DIRECT || m_room.usernames.size() > 2));
     if (!canWrite)
+    {
+        m_emojiPicker.Close();
         CloseMembers();
+    }
     enable(IDC_ATTACH, canWrite);
+    enable(IDC_IMAGE_PICK, canWrite);
+    enable(IDC_ROOM_FILES, m_initial && !m_denied && !m_room.encrypted);
+    enable(IDC_ROOM_INFO, SingleDirect() && !m_denied);
+    enable(IDC_ROOM_DRAWER, !m_denied);
     enable(IDC_SEND, canWrite);
     enable(IDC_COMPOSE, canWrite);
     enable(IDC_RETRY, canWrite && failed > 0);
     enable(IDC_SEARCH, m_initial && !m_searching && !m_room.encrypted);
     enable(IDC_LOCAL_SEARCH, CanCache() && !m_searching && !m_cacheBusy);
     enable(IDC_NEXT_PAGE, m_search && m_more && !m_searching);
-    enable(IDC_RETURN_CHAT, m_search);
+    enable(IDC_RETURN_CHAT, true);
     enable(IDC_LATEST, !id.empty());
     enable(IDC_CANCEL_MODE, canWrite && !draft.mode.empty());
     Set(IDC_LATEST, m_unseen ? std::to_wstring(m_unseen) + L" 条新消息" : L"回到最新");
@@ -854,21 +910,66 @@ void CMainDlg::Controls()
         mode = L"会话暂不可访问，按 F5 重试";
     if (m_room.encrypted)
         mode = L"加密会话不支持收发，请使用支持端到端加密的客户端";
+    if (m_unseen && !m_search)
+        mode = std::to_wstring(m_unseen) + L" 条新消息";
     if (sending)
         mode = L"正在发送 " + std::to_wstring(sending) + L" 条  ·  " + mode;
     if (failed)
         mode = L"有 " + std::to_wstring(failed) + L" 条发送失败  ·  " + mode;
     Set(IDC_MODE, mode);
+    if (m_ready && m_panes != Panes())
+        Layout();
+    if (m_denied)
+        ShowDrawer(false);
+    m_drawer.Refresh();
 }
 
 void CMainDlg::OnButton(UINT id)
 {
-    if (id == IDC_CREATE_GROUP)
-        return GroupDialog();
     if (!m_ready || m_closing)
         return;
+    if (id == IDC_CREATE_GROUP)
+        return CreateGroup();
+    if (m_mini && !m_room.roomId.empty() &&
+        (id == IDC_CHATS || id == IDC_CONTACTS || id == IDC_GROUPED || id == IDC_CATALOG))
+        Switch({});
     switch (id)
     {
+    case IDC_CHATS:
+    case IDC_GROUPED:
+    case IDC_CONTACTS:
+        return SelectSection(id);
+    case IDC_ADD_ROOM:
+        return PickNewRoom();
+    case IDC_CLEAR_FILTER:
+        Set(IDC_FILTER, L"");
+        GetDlgItem(IDC_FILTER)->SetFocus();
+        return;
+    case IDC_THEME:
+        m_preferences.dark = !m_preferences.dark;
+        ApplyTheme();
+        SavePreferences();
+        return;
+    case IDC_MINIMIZE:
+        ShowWindow(SW_MINIMIZE);
+        return;
+    case IDC_MAXIMIZE:
+        if (m_mini)
+            return ToggleMini();
+        ShowWindow(IsZoomed() ? SW_RESTORE : SW_MAXIMIZE);
+        return;
+    case IDC_CLOSE_WINDOW:
+        return HideToTray();
+    case IDC_TOGGLE_SEARCH:
+        return OpenSearch();
+    case IDC_ROOM_FILES:
+        return Attachments(false);
+    case IDC_ROOM_INFO:
+        return OnRoomTitle();
+    case IDC_ROOM_DRAWER:
+        return ShowDrawer(!m_drawer.IsOpen());
+    case IDC_IMAGE_PICK:
+        return Choose(false, true);
     case IDC_SERVER:
         if (MessageBox(
                 L"将结束当前会话。未发送的草稿、失败队列及正在传输的文件不会保留。继续吗？", L"切换服务器或账号",
@@ -906,7 +1007,13 @@ void CMainDlg::OnButton(UINT id)
             Search(true);
         break;
     case IDC_RETURN_CHAT:
-        CancelSearch();
+        m_searchBar = false;
+        if (m_search)
+            CancelSearch();
+        else
+            Layout();
+        if (m_compose.IsWindowEnabled())
+            m_compose.SetFocus();
         break;
     case IDC_SEND:
         Send();
@@ -940,15 +1047,20 @@ void CMainDlg::OnButton(UINT id)
         if (queue.empty())
             break;
         const auto p = queue.front();
-        const auto preview = p.file.empty() ? Utf8ToWide(p.text).substr(0, 140) : p.file;
+        const auto epoch = m_epoch;
+        auto preview = Utf8ToWide(p.text).substr(0, 140);
+        if (!p.file.empty())
+            preview = p.file + (preview.empty() ? L"" : L"\n" + preview);
         std::wstring question =
             L"重试发送到 " + p.label + L"？\n\n" + preview +
             L"\n\n若上次超时，请先确认对方没有收到。选择“否”会丢弃此项，“取消”保留待重试。";
         auto choice = MessageBox(question.c_str(), L"重试发送", MB_YESNOCANCEL | MB_DEFBUTTON3);
-        if (choice == IDCANCEL || queue.empty())
+        if (queue.empty() || m_closing || epoch != m_epoch || p.room != m_room.roomId)
+            break;
+        if (choice != IDNO && (choice != IDYES || m_denied || m_room.encrypted || m_search))
             break;
         queue.pop_front();
-        if (choice == IDYES && !m_denied && !m_room.encrypted && p.room == m_room.roomId)
+        if (choice == IDYES)
             Submit(p);
         Controls();
         break;
@@ -985,9 +1097,9 @@ void CMainDlg::Submit(Pending p)
     Status(p.file.empty() ? L"正在发送…" : L"正在上传文件…");
     Controls();
     if (p.clipboard)
-        m_files.UploadImage(m_api->GetSession(), p.room, p.clipboard, done);
+        m_files.UploadImage(m_api->GetSession(), p.room, p.clipboard, done, p.text);
     else if (!p.file.empty())
-        m_files.Upload(m_api->GetSession(), p.room, p.file, done);
+        m_files.Upload(m_api->GetSession(), p.room, p.file, done, p.text);
     else if (!p.edit.empty())
         m_api->Edit(p.room, p.edit, p.text, done);
     else
@@ -1117,7 +1229,7 @@ void CMainDlg::OnContextMenu(CWnd* window, CPoint point)
     }
     else if (action == Copy)
     {
-        if (!CopyText(m_hWnd, Utf8ToWide(m.text.empty() ? m.attachment : m.text)))
+        if (!CopyText(m_hWnd, Utf8ToWide(m.text.empty() && m.caption.empty() ? m.attachment : m.Content())))
             Status(L"无法复制到剪贴板", true);
     }
     else if (action == At)
@@ -1145,7 +1257,7 @@ void CMainDlg::OnContextMenu(CWnd* window, CPoint point)
             if (!draft.edit.empty())
                 Set(IDC_COMPOSE, L"");
             draft = {};
-            auto excerpt = Utf8ToWide(m.text.empty() ? m.attachment : m.text);
+            auto excerpt = Utf8ToWide(m.text.empty() && m.caption.empty() ? m.attachment : m.Content());
             if (excerpt.size() > 220)
             {
                 excerpt.resize(220);
@@ -1171,7 +1283,7 @@ void CMainDlg::OnContextMenu(CWnd* window, CPoint point)
                 Set(IDC_COMPOSE, L"");
             draft = {};
             draft.reply = m.threadId.empty() ? id : m.threadId;
-            draft.mode = L"回复 " + Utf8ToWide(m.sender.displayName) + L"  ·  " + Utf8ToWide(m.text);
+            draft.mode = L"回复 " + Utf8ToWide(m.sender.displayName) + L"  ·  " + Utf8ToWide(m.Content());
         }
         else
         {
@@ -1209,7 +1321,7 @@ void CMainDlg::OnContextMenu(CWnd* window, CPoint point)
     }
 }
 
-void CMainDlg::Choose(bool dump)
+void CMainDlg::Choose(bool dump, bool images)
 {
     const auto epoch = m_epoch;
     const auto folder = Desktop::DumpDirectory();
@@ -1232,7 +1344,11 @@ void CMainDlg::Choose(bool dump)
     if (!dump)
         flags |= OFN_ALLOWMULTISELECT | OFN_EXPLORER;
     CFileDialog dialog(
-        TRUE, nullptr, nullptr, flags, dump ? L"小型转储 (*.dmp)|*.dmp||" : L"所有文件 (*.*)|*.*||", this);
+        TRUE, nullptr, nullptr, flags,
+        dump     ? L"小型转储 (*.dmp)|*.dmp||"
+        : images ? L"图片|*.png;*.jpg;*.jpeg;*.gif;*.bmp;*.webp||"
+                 : L"所有文件 (*.*)|*.*||",
+        this);
     if (dump)
         dialog.m_ofn.lpstrInitialDir = folder.c_str();
     else
@@ -1264,6 +1380,10 @@ void CMainDlg::Upload(const std::wstring& path, bool dump)
     p.room = m_room.roomId;
     p.label = CChannelListCtrl::FormatName(m_room);
     p.file = path;
+    Message file;
+    file.attachment = WideToUtf8(std::filesystem::path(path).filename().wstring());
+    if (!dump && file.MediaType() == Message::Media::Image)
+        return ConfirmImage(std::move(p));
     auto text = L"将文件发送到 " + p.label + L"？\n\n" + path;
     if (dump || !_wcsicmp(std::filesystem::path(path).extension().c_str(), L".dmp"))
         text += L"\n\n转储可能包含敏感数据，会话内的成员均可访问。";
@@ -1294,6 +1414,38 @@ void CMainDlg::OnDropFiles(HDROP files)
     }
 }
 
+DownloadProgressCallback CMainDlg::DownloadStatus(const Message& msg, bool preview)
+{
+    const auto type = msg.MediaType();
+    const auto label =
+        type == Message::Media::Video ? L"正在下载视频"
+        : type == Message::Media::Image
+            ? L"正在下载图片"
+            : L"正在下载附件";
+    return Bind([preview, epoch = m_epoch, query = m_query, label,
+                 name = Utf8ToWide(msg.attachment)](CMainDlg& ui, DownloadProgress progress) {
+        if (preview && (epoch != ui.m_epoch || query != ui.m_query || ui.m_denied || ui.m_room.encrypted))
+            return;
+        auto size = [](uint64_t bytes) {
+            CString text;
+            if (bytes >= 1024 * 1024)
+                text.Format(L"%.2f MiB", bytes / 1048576.0);
+            else if (bytes >= 1024)
+                text.Format(L"%.1f KiB", bytes / 1024.0);
+            else
+                text.Format(L"%u B", static_cast<unsigned>(bytes));
+            return std::wstring(text.GetString());
+        };
+        std::wstring text = label;
+        if (progress.total)
+            text += L" " + std::to_wstring(progress.received * 100 / progress.total) + L"%";
+        text += L"  ·  " + size(progress.received);
+        if (progress.total)
+            text += L" / " + size(progress.total);
+        ui.Status(text + L"  ·  " + name);
+    });
+}
+
 void CMainDlg::Save(const Message& msg)
 {
     std::wstring safe = Utf8ToWide(msg.attachment);
@@ -1316,5 +1468,6 @@ void CMainDlg::Save(const Message& msg)
     m_files.Download(
         session, path, std::wstring(dialog.GetPathName().GetString()), Bind([](CMainDlg& ui, const Action& a) {
             ui.Status(a.success ? std::wstring(L"附件已保存") : Utf8ToWide(a.error), !a.success);
-        }));
+        }),
+        DownloadStatus(msg, false));
 }

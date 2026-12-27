@@ -1,194 +1,278 @@
-#include "pch.h"
+#pragma warning(push, 0)
+#include <latex.h>
+#include <core/formula.h>
+#include <core/macro.h>
+#include <fonts/fonts.h>
+#include <platform/gdi_win/graphic_win32.h>
+#undef TRANSPARENT
+#pragma warning(pop)
+
 #include "MathLayout.h"
-#include <algorithm>
-#include <map>
+#include <gdiplus.h>
 #include <wrl/implements.h>
+#include <cmath>
+#include <string_view>
+
+#pragma comment(lib, "gdiplus.lib")
 
 namespace
 {
-using Microsoft::WRL::ComPtr;
-using Latex::Kind;
+using View = std::wstring_view;
 
-struct Piece
+// 仅在 UI 线程第一次排版时创建。使用绝对字体路径，不搜索工作目录、环境变量或外部 XML 字库。
+class Engine
 {
-    ComPtr<IDWriteTextLayout> text;
-    float x, y, ruleWidth;
-};
-
-// 所有子项使用相对基线的坐标。合并时同时计算升部和降部，供整行布局使用。
-struct Box
-{
-    float width = 0, above = 0, below = 0;
-    std::vector<Piece> pieces;
-
-    void Add(Box part, float x, float y)
-    {
-        if (part.pieces.empty())
-            return;
-        above = (std::max)(above, part.above - y);
-        below = (std::max)(below, part.below + y);
-        width = (std::max)(width, x + part.width);
-        for (auto& piece : part.pieces)
-        {
-            piece.x += x;
-            piece.y += y;
-            pieces.emplace_back(std::move(piece));
-        }
-    }
-
-    void Rule(float x, float y, float length)
-    {
-        above = (std::max)(above, 1.f - y);
-        below = (std::max)(below, y + 1.f);
-        width = (std::max)(width, x + length);
-        pieces.push_back({{}, x, y, length});
-    }
-};
-
-class Builder
-{
-    IDWriteFactory* m_factory;
-    std::map<float, ComPtr<IDWriteTextFormat>> m_formats;
-    bool m_ok = true;
-
-    Box Text(const std::wstring& value, float size)
-    {
-        if (value.empty() || !m_ok)
-            return {};
-        auto& format = m_formats[size];
-        if (!format &&
-            FAILED(m_factory->CreateTextFormat(
-                L"Cambria Math", nullptr, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STYLE_NORMAL,
-                DWRITE_FONT_STRETCH_NORMAL, size, L"zh-CN", &format)))
-        {
-            m_ok = false;
-            return {};
-        }
-        ComPtr<IDWriteTextLayout> run;
-        DWRITE_TEXT_METRICS metrics{};
-        DWRITE_LINE_METRICS line{};
-        UINT32 count{};
-        if (FAILED(m_factory->CreateTextLayout(
-                value.data(), static_cast<UINT32>(value.size()), format.Get(), 65536.f, 65536.f, &run)) ||
-            FAILED(run->GetMetrics(&metrics)) || FAILED(run->GetLineMetrics(&line, 1, &count)) || count != 1)
-        {
-            m_ok = false;
-            return {};
-        }
-        Box result;
-        result.width = metrics.widthIncludingTrailingWhitespace;
-        result.above = line.baseline;
-        result.below = line.height - line.baseline;
-        result.pieces.push_back({std::move(run), 0, -line.baseline, 0});
-        return result;
-    }
+    ULONG_PTR m_token{};
 
 public:
-    explicit Builder(IDWriteFactory* factory) : m_factory(factory) {}
-
-    bool Ready() const { return m_ok; }
-
-    Box Build(const Latex::Node& node, float em)
+    Engine()
     {
-        if (node.kind == Kind::Text)
-            return Text(node.text, em);
-        Box result;
-        const auto& children = node.children;
-        if (node.kind == Kind::Row)
+        std::wstring path(32768, L'\0');
+        const auto length = GetModuleFileNameW(nullptr, path.data(), static_cast<DWORD>(path.size()));
+        if (!length || length >= path.size())
+            return;
+        path.resize(length);
+        path.replace(path.rfind(L'\\') + 1, View::npos, L"microtex");
+        tex::RES_BASE = tex::wide2utf8(path);
+        Gdiplus::GdiplusStartupInput startup;
+        if (Gdiplus::GdiplusStartup(&m_token, &startup, nullptr) != Gdiplus::Ok)
+            return;
+
+        // 沿用 LaTeX::init 的内建注册过程，省略可选希腊语、斯拉夫语 XML 扩展。
+        tex::NewCommandMacro::_init_();
+        tex::DefaultTeXFont::_init_();
+        tex::TextRenderingBox::_init_();
+    }
+
+    bool Ready() const { return m_token != 0; }
+
+    ~Engine()
+    {
+        if (m_token)
         {
-            for (const auto& child : children)
-                result.Add(Build(child, em), result.width, 0);
+            tex::LaTeX::release();
+            Gdiplus::GdiplusShutdown(m_token);
         }
-        else if (node.kind == Kind::Scripts)
+    }
+};
+
+constexpr View SPACE = L" \t\n\r";
+
+bool Letter(wchar_t c)
+{
+    return (c >= L'a' && c <= L'z') || (c >= L'A' && c <= L'Z');
+}
+
+// 消息不是可信 TeX 文件。只放行无副作用的排版宏，普通符号由 MicroTeX 的严格模式识别。
+bool Allowed(View input)
+{
+    if (input.empty() || input.size() > 1024)
+        return false;
+    constexpr View MACROS =
+        L" frac dfrac tfrac binom sqrt text mathrm mathbf mathit mathcal mathbb mathsf mathtt operatorname "
+        L" overline underline hat widehat tilde widetilde bar vec dot ddot boxed displaystyle textstyle "
+        L" left right vdots ddots ";
+    constexpr View MATRICES = L" matrix pmatrix bmatrix Bmatrix vmatrix Vmatrix smallmatrix cases aligned ";
+    View matrix;
+    size_t cellStart = 0;
+    int columns = 0, expectedColumns = 0;
+    bool ascii = true, usesDelimiters = false;
+    std::vector<std::pair<size_t, const tex::MacroInfo*>> arguments;
+    // 只接受完整的矩形表格。空行和不等长的行在不同环境中会得到不同的补齐结果。
+    auto finishCell = [&](size_t end, bool last) {
+        if (matrix.empty() || input.find_first_not_of(SPACE, cellStart) >= end || ++columns > 16)
+            return false;
+        if (!last)
+            return true;
+        if (expectedColumns && expectedColumns != columns)
+            return false;
+        expectedColumns = columns;
+        columns = 0;
+        return true;
+    };
+    int depth = 0, fences = 0, commands = 0, atoms = 0, cells = 0;
+    for (size_t i = 0; i < input.size();)
+    {
+        const auto c = input[i++];
+        if (SPACE.find(c) != View::npos)
+            continue;
+        ascii = ascii && c < 128;
+        if (c < 32 || c == L'%' || c == L'$' || c == L'#' || c == L'@' || ++atoms > 256)
+            return false;
+        if (c == L'{' && ++depth > 16)
+            return false;
+        if (c == L'}' && --depth < 0)
+            return false;
+        if (c == L'&')
         {
-            const float scriptSize = (std::max)(8.f, em * .73f);
-            result = Build(children[0], em);
-            const float x = result.width + .5f;
-            const float up = (std::max)(em * .49f, result.above - .4f * em);
-            const float down = (std::max)(em * .33f, result.below + .09f * em);
-            result.Add(Build(children[1], scriptSize), x, -up);
-            result.Add(Build(children[2], scriptSize), x, down);
+            if (!finishCell(i - 1, false) || ++cells > 64)
+                return false;
+            cellStart = i;
         }
-        else if (node.kind == Kind::Fraction)
+        if (c != L'\\')
+            continue;
+        if (i == input.size() || ++commands > 64)
+            return false;
+        const auto start = i;
+        if (!Letter(input[i]))
         {
-            const float fractionSize = (std::max)(9.f, em * .88f);
-            auto top = Build(children[0], fractionSize);
-            auto bottom = Build(children[1], fractionSize);
-            const float width = (std::max)(top.width, bottom.width) + 5.f;
-            const float axis = -.26f * em;
-            const float leftTop = (width - top.width) / 2.f, leftBottom = (width - bottom.width) / 2.f;
-            const float topY = axis - top.below - 1.f, bottomY = axis + bottom.above + 1.f;
-            result.Add(std::move(top), leftTop, topY);
-            result.Add(std::move(bottom), leftBottom, bottomY);
-            result.Rule(0, axis, width);
-        }
-        else
-        {
-            auto inside = Build(children[0], em);
-            if (node.kind == Kind::Radical)
+            const auto escape = input[i++];
+            if (escape == L'\\')
             {
-                const float height = inside.above + inside.below;
-                auto root = Text(L"√", (std::max)(em, height * .95f));
-                const float left = root.width;
-                const float y = inside.below - root.below;
-                result.Add(std::move(root), 0, y);
-                result.Rule(left - 1.f, -inside.above + 1.f, inside.width + 2.f);
-                result.Add(std::move(inside), left, 0);
+                if (!finishCell(start - 1, true) || ++cells > 64)
+                    return false;
+                cellStart = i;
+            }
+            else if (View(L" {}%$_#&|!,;:").find(escape) == View::npos)
+                return false;
+            continue;
+        }
+        while (i < input.size() && Letter(input[i]))
+            ++i;
+        const auto name = input.substr(start, i - start);
+        if (name == L"begin" || name == L"end")
+        {
+            const size_t end = input.find(L'}', i);
+            if (end == View::npos || input[i] != L'{' || end <= i + 1)
+                return false;
+            const std::wstring env(input.substr(i + 1, end - i - 1));
+            if (name == L"begin")
+            {
+                if (!matrix.empty() || !std::all_of(env.begin(), env.end(), Letter) ||
+                    MATRICES.find(L" " + env + L" ") == View::npos)
+                    return false;
+                matrix = input.substr(i + 1, env.size());
+                cellStart = end + 1;
+                expectedColumns = 0;
+                usesDelimiters = true;
             }
             else
             {
-                const float y = node.kind == Kind::Underline ? inside.below : -inside.above;
-                result.Rule(0, y, inside.width);
-                result.Add(std::move(inside), 0, 0);
+                if (matrix != env || !finishCell(start - 1, true) || ++cells > 64)
+                    return false;
+                matrix = {};
             }
+            i = end + 1;
+            continue;
         }
-        return result;
+        if (name == L"right")
+        {
+            if (--fences < 0 || input.find_first_not_of(SPACE, i) == View::npos)
+                return false;
+            usesDelimiters = true;
+        }
+        auto macro = tex::MacroInfo::get(std::wstring(name));
+        if (!macro)
+            continue;
+        if (MACROS.find(L" " + std::wstring(name) + L" ") == View::npos)
+            return false;
+        if (name == L"left" && ++fences > 16)
+            return false;
+        if (macro->_argc)
+            arguments.emplace_back(i, macro);
     }
+    // 上游对环境和伸缩定界符用窄字符 isalpha 判别边界，非 ASCII 内容留给原文显示。
+    if (depth || fences || !matrix.empty() || !atoms || (usesDelimiters && !ascii))
+        return false;
+    // MicroTeX 会补空参数，消息预览应保留残缺命令的源码。复用其参数读取器，不做宏展开。
+    for (const auto& [pos, macro] : arguments)
+    {
+        tex::Formula scratch;
+        tex::TeXParser reader(false, std::wstring(input.substr(pos)), &scratch, false);
+        tex::Args args;
+        reader.getOptsArgs(macro->_argc, macro->_posOpts, args);
+        for (int n = 1; n <= macro->_argc; ++n)
+            if (args[n].find_first_not_of(SPACE) == View::npos || args[n] == L"}" || args[n] == L"&")
+                return false;
+        if (size_t(reader.getPos()) > input.size() - pos)
+            return false;
+    }
+    return true;
+}
+
+// Direct2D 不向内嵌对象公开绘制目标。仅在同步 DrawTextLayout 回调期间借用当前目标和主题画刷。
+struct Paint
+{
+    ID2D1RenderTarget* target;
+    ID2D1Brush* ink;
 };
 
-class Formula final
+thread_local Paint paint{};
+
+class InlineFormula final
     : public Microsoft::WRL::
           RuntimeClass<Microsoft::WRL::RuntimeClassFlags<Microsoft::WRL::ClassicCom>, IDWriteInlineObject>
 {
-public:
-    Box box;
+    std::vector<BYTE> m_mask;
+    DWRITE_INLINE_OBJECT_METRICS m_metrics{};
 
-    HRESULT STDMETHODCALLTYPE
-    Draw(void* context, IDWriteTextRenderer* renderer, FLOAT x, FLOAT y, BOOL, BOOL rtl, IUnknown* effect) override
+public:
+    bool Render(const std::wstring& expression, bool block, float em, float available)
     {
-        if (!renderer)
-            return E_POINTER;
-        if (rtl)
-            x -= box.width + 4.f;
-        x += 2.f;
-        y += box.above + 2.f;
-        for (const auto& piece : box.pieces)
+        static Engine engine;
+        if (!engine.Ready() || !Allowed(expression))
+            return false;
+
+        tex::Formula formula;
+        tex::TeXParser parser(false, expression, &formula);
+        parser.parse();
+        tex::TeXRenderBuilder builder;
+        builder.setStyle(block ? tex::TexStyle::display : tex::TexStyle::text);
+        builder.setTextSize(em * (block ? 1.3f : 1.08f));
+        std::unique_ptr<tex::TeXRender> render(builder.build(formula));
+
+        const auto width = render->getWidth(), height = render->getHeight();
+        if (width <= 0 || height <= 0 || width > available || width > 2048 || height > 384 || width * height > 131072)
+            return false;
+
+        // 只缓存透明度。缩放时重新排版，切换深浅主题和选择文本时沿用同一份像素。
+        std::vector<UINT32> pixels(width * height);
         {
-            HRESULT hr;
-            if (piece.text)
-                hr = piece.text->Draw(context, renderer, x + piece.x, y + piece.y);
-            else
-            {
-                DWRITE_UNDERLINE rule{
-                    piece.ruleWidth,
-                    1.f,
-                    0.f,
-                    1.f,
-                    DWRITE_READING_DIRECTION_LEFT_TO_RIGHT,
-                    DWRITE_FLOW_DIRECTION_TOP_TO_BOTTOM,
-                    L"zh-CN",
-                    DWRITE_MEASURING_MODE_NATURAL};
-                hr = renderer->DrawUnderline(context, x + piece.x, y + piece.y, &rule, effect);
-            }
-            if (FAILED(hr))
-                return hr;
+            Gdiplus::Bitmap bitmap(
+                width, height, width * 4, PixelFormat32bppPARGB, reinterpret_cast<BYTE*>(pixels.data()));
+            if (bitmap.GetLastStatus() != Gdiplus::Ok)
+                return false;
+            Gdiplus::Graphics graphics(&bitmap);
+            tex::Graphics2D_win32 canvas(&graphics);
+            render->draw(canvas, 0, 0);
+            if (graphics.GetLastStatus() != Gdiplus::Ok)
+                return false;
         }
+        m_mask.resize(pixels.size());
+        std::transform(pixels.begin(), pixels.end(), m_mask.begin(), [](UINT32 pixel) { return BYTE(pixel >> 24); });
+        if (std::none_of(m_mask.begin(), m_mask.end(), [](BYTE pixel) { return pixel != 0; }))
+            return false;
+        m_metrics = {float(width), float(height), float(height - render->getDepth()), FALSE};
+        return true;
+    }
+
+    HRESULT STDMETHODCALLTYPE Draw(void*, IDWriteTextRenderer*, FLOAT x, FLOAT y, BOOL, BOOL rtl, IUnknown*) override
+    {
+        if (!paint.target || !paint.ink)
+            return E_UNEXPECTED;
+        const auto size = D2D1::SizeU(UINT32(m_metrics.width), UINT32(m_metrics.height));
+        const auto props =
+            D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED));
+        Microsoft::WRL::ComPtr<ID2D1Bitmap> mask;
+        const auto hr = paint.target->CreateBitmap(size, m_mask.data(), size.width, props, &mask);
+        if (FAILED(hr))
+            return hr;
+        if (rtl)
+            x -= m_metrics.width;
+        // 与目标像素网格对齐，避免小字号字形被二次线性插值。
+        x = std::round(x);
+        y = std::round(y);
+        const auto area = D2D1::RectF(x, y, x + m_metrics.width, y + m_metrics.height);
+        const auto mode = paint.target->GetAntialiasMode();
+        paint.target->SetAntialiasMode(D2D1_ANTIALIAS_MODE_ALIASED);
+        paint.target->FillOpacityMask(mask.Get(), paint.ink, D2D1_OPACITY_MASK_CONTENT_GRAPHICS, &area);
+        paint.target->SetAntialiasMode(mode);
         return S_OK;
     }
 
     HRESULT STDMETHODCALLTYPE GetMetrics(DWRITE_INLINE_OBJECT_METRICS* metrics) override
     {
-        *metrics = {box.width + 4.f, box.above + box.below + 4.f, box.above + 2.f, FALSE};
+        *metrics = m_metrics;
         return S_OK;
     }
 
@@ -206,19 +290,67 @@ public:
 };
 }
 
-void MathLayout::Attach(
+HRESULT MathLayout::CreateLayout(
     IDWriteFactory* factory,
-    IDWriteTextLayout* layout,
-    const Latex::Span& span,
-    float fontSize,
-    float available)
+    IDWriteTextFormat* format,
+    const std::wstring& text,
+    const std::vector<Latex::Span>& spans,
+    float width,
+    IDWriteTextLayout** result) noexcept
 {
-    auto object = Microsoft::WRL::Make<Formula>();
-    if (!object)
-        return;
-    Builder builder(factory);
-    object->box = builder.Build(span.root, fontSize * (span.block ? 1.3f : 1.08f));
-    if (!builder.Ready() || object->box.width <= 0 || object->box.width + 4.f > available)
-        return;
-    layout->SetInlineObject(object.Get(), {static_cast<UINT32>(span.start), static_cast<UINT32>(span.length)});
+    auto create = [&](const std::wstring& body) {
+        return factory->CreateTextLayout(body.data(), UINT32(body.size()), format, width, 10000000.f, result);
+    };
+    if (spans.empty())
+        return create(text);
+
+    try
+    {
+        std::wstring body(text);
+        std::vector<std::pair<DWRITE_TEXT_RANGE, Microsoft::WRL::ComPtr<InlineFormula>>> objects;
+        for (const auto& span : spans)
+        {
+            const auto [start, length, block, delimiter] = span;
+            if (start > body.size() || length > body.size() - start || delimiter > 2 || length <= 2 * delimiter)
+                continue;
+            try
+            {
+                auto object = Microsoft::WRL::Make<InlineFormula>();
+                auto expression = text.substr(start + delimiter, length - 2 * delimiter);
+                if (!object || !object->Render(expression, block, format->GetFontSize(), width))
+                    continue;
+                objects.emplace_back(DWRITE_TEXT_RANGE{UINT32(start), UINT32(length)}, std::move(object));
+                // 内嵌对象不能跨段落。只在成功排版的显示副本中替换换行，保留复制用的原文和 UTF-16 偏移。
+                for (size_t i = start; i < start + length; ++i)
+                    if (body[i] == L'\r' || body[i] == L'\n')
+                        body[i] = L' ';
+            }
+            catch (...)
+            {
+                // 缺失字体或语法错误仅影响这一段。
+            }
+        }
+
+        const auto hr = create(body);
+        if (SUCCEEDED(hr))
+            for (const auto& [range, object] : objects)
+                (*result)->SetInlineObject(object.Get(), range);
+        return hr;
+    }
+    catch (...)
+    {
+        return create(text);
+    }
+}
+
+void MathLayout::DrawTextLayout(
+    ID2D1RenderTarget* target,
+    D2D1_POINT_2F origin,
+    IDWriteTextLayout* layout,
+    ID2D1Brush* ink)
+{
+    const auto saved = paint;
+    paint = {target, ink};
+    target->DrawTextLayout(origin, layout, ink, D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT);
+    paint = saved;
 }

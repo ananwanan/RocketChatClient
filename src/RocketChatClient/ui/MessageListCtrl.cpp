@@ -21,6 +21,8 @@
 #include <fmt/xchar.h>
 
 #include <algorithm>
+#include <cstdlib>
+#include <gdiplus.h>
 
 #ifdef _DEBUG
 #define new DEBUG_NEW
@@ -30,16 +32,17 @@ namespace
 {
 
 // ---- 布局常量（像素）----
-constexpr int kRowSideMargin = 12;                   ///< 行内容距控件左右边缘
-constexpr int kAvatarSize = 34;                      ///< 头像占位圆形直径
-constexpr int kAvatarGap = 8;                        ///< 头像与气泡/头行的水平间距
-constexpr int kBubbleMaxWidth = 480;                 ///< 气泡最大宽度（换行宽度与控件宽度解耦的上限）
+const int kRowSideMargin = Theme::ChatPx(19);        ///< 行内容距控件左右边缘
+const int kAvatarSize = Theme::ChatPx(32);           ///< 头像占位圆形直径
+const int kAvatarGap = Theme::ChatPx(8);             ///< 头像与气泡/头行的水平间距
+const int kBubbleMaxWidth = Theme::ChatPx(480);      ///< 气泡最大宽度（换行宽度与控件宽度解耦的上限）
 constexpr int kBubbleMinAvailable = 80;              ///< 极窄窗口时气泡可用宽度兜底
-constexpr int kBubblePadX = 12;                      ///< 气泡内边距（水平）
-constexpr int kBubblePadY = 8;                       ///< 气泡内边距（垂直）
-constexpr int kBubbleRadius = 12;                    ///< 气泡圆角半径
-constexpr int kHeaderHeight = 22;                    ///< 昵称/时间头行高度
-constexpr int kHeaderGap = 2;                        ///< 头行与气泡的垂直间距
+const int kBubblePadX = Theme::ChatPx(10);           ///< 气泡内边距（水平）
+const int kBubblePadY = Theme::ChatPx(7);            ///< 气泡内边距（垂直）
+const int kBubbleRadius = Theme::ChatPx(11);         ///< 气泡圆角半径
+const int kHeaderHeight = Theme::ChatPx(18);         ///< 昵称/时间头行高度
+constexpr int kHeaderGap = 3;                        ///< 头行与气泡的垂直间距
+constexpr int kTimeBand = 44;                        ///< 居中时间标签及上下留白
 constexpr int kRowGap = 8;                           ///< 行与行的垂直间距
 constexpr long long kGroupWindowMs = 5 * 60 * 1000;  ///< 同发送者连续消息合并窗口（5 分钟）
 constexpr int kSystemRowHeight = 28;                 ///< 系统消息行高（单行居中）
@@ -52,32 +55,19 @@ constexpr int kLoadMoreTopThreshold = 160;  ///< 距顶部该像素内视为"到
 constexpr int kDefaultClientWidth = 640;    ///< 句柄未就绪时布局兜底宽度
 constexpr int kDefaultClientHeight = 480;   ///< 句柄未就绪时可见区兜底高度
 
-// ---- 配色 ----
-
-/// \brief 头像占位配色（8 色；昵称同色。白字粗体首字母在全部色上可读）。
-const COLORREF kAvatarColors[] = {
-    RGB(91, 155, 213),  // 蓝
-    RGB(112, 173, 71),  // 绿
-    RGB(237, 125, 49),  // 橙
-    RGB(112, 48, 160),  // 紫
-    RGB(0, 176, 240),   // 青
-    RGB(192, 57, 43),   // 红
-    RGB(0, 150, 136),   // 蓝绿
-    RGB(63, 81, 181),   // 靛
-};
-
 const wchar_t kAttachmentPlaceholder[] = L"（附件）";  ///< 空文本消息的气泡占位（F2 前）
 const wchar_t kFallbackNickname[] = L"用户";           ///< 发送者无任何名字时的兜底昵称
 
 /// \brief 消息时间文本：同日 HH:mm / 同年 MM-dd HH:mm / 跨年 yyyy-MM-dd HH:mm。
 ///        时间未知（timestampMs <= 0）返回空串（头行不显示时间）。
-std::wstring FormatMessageTime(long long timestampMs)
+std::wstring FormatMessageTime(long long timestampMs, int& localDate)
 {
     if (timestampMs <= 0 || timestampMs > 32503679999000LL)
     {
         return std::wstring();
     }
     const CTime messageTime(static_cast<time_t>(timestampMs / 1000));
+    localDate = messageTime.GetYear() * 10000 + messageTime.GetMonth() * 100 + messageTime.GetDay();
     const CTime now = CTime::GetCurrentTime();
     const auto hour = messageTime.GetHour(), minute = messageTime.GetMinute();
     if (messageTime.GetYear() != now.GetYear())
@@ -87,19 +77,6 @@ std::wstring FormatMessageTime(long long timestampMs)
     if (messageTime.GetMonth() != now.GetMonth() || messageTime.GetDay() != now.GetDay())
         return fmt::format(L"{:02}-{:02} {:02}:{:02}", messageTime.GetMonth(), messageTime.GetDay(), hour, minute);
     return fmt::format(L"{:02}:{:02}", hour, minute);
-}
-
-/// \brief userId → 头像/昵称配色索引（FNV-1a 32 位哈希取模：同一用户恒定同色）。
-int HashColorIndex(const std::string& senderId)
-{
-    unsigned int hash = 2166136261u;
-    for (const char c : senderId)
-    {
-        hash ^= static_cast<unsigned char>(c);
-        hash *= 16777619u;
-    }
-    const size_t colorCount = sizeof(kAvatarColors) / sizeof(kAvatarColors[0]);
-    return static_cast<int>(hash % colorCount);
 }
 
 /// \brief 整数夹取到 [lo, hi]。
@@ -143,8 +120,9 @@ CMessageListCtrl::~CMessageListCtrl()
 // 公有接口
 // ---------------------------------------------------------------------------
 
-void CMessageListCtrl::SetSelfUserId(const std::string& userId)
+void CMessageListCtrl::SetSelfUser(const std::string& userId, const std::string& username)
 {
+    m_selfUsername = username;
     if (m_selfUserId == userId)
     {
         return;
@@ -216,6 +194,7 @@ void CMessageListCtrl::PrependMessages(const std::vector<Message>& oldestFirstOl
 
     // 2) 前插到序列头部
     const size_t freshCount = fresh.size();
+    const int oldBody = m_rows.empty() ? 0 : m_rows.front().bubbleY;
     ClearSelection();
     m_rows.insert(m_rows.begin(), fresh.begin(), fresh.end());
 
@@ -223,10 +202,9 @@ void CMessageListCtrl::PrependMessages(const std::vector<Message>& oldestFirstOl
     const int oldScrollPos = m_scrollPos;
     RecomputeAllRows();
 
-    // 4) 滚动偏移补偿：偏移 += 新插入行总高 → 原首行在视口中的位置不变
-    //    （RecomputeAllRows 已将旧偏移夹取到新范围；总高只增不减，无需再夹上界，
-    //    但防御性夹取无害）
-    const int addedHeight = m_prefix[freshCount];
+    // 4) 原首行的时间标签、头像可能并入上一页，按正文位置补偿偏移。
+    const int newBody = freshCount < m_rows.size() ? m_rows[freshCount].bubbleY : 0;
+    const int addedHeight = m_prefix[freshCount] + newBody - oldBody;
     m_scrollPos = ClampInt(oldScrollPos + addedHeight, 0, MaxScroll());
     UpdateScrollbar();
     if (::IsWindow(m_hWnd))
@@ -244,7 +222,7 @@ void CMessageListCtrl::SetLoadMoreCallback(std::function<void()> callback)
 // 布局与滚动
 // ---------------------------------------------------------------------------
 
-bool CMessageListCtrl::CanReuse(const RowLayout& row, const Message& m)
+bool CMessageListCtrl::CanReuse(const RowLayout& row, const Message& m) const
 {
     // Replies also depend on their parent, which may have been edited or paged in.
     return !row.wasReply && m.threadId.empty() && !m.removed && row.timestampMs == m.timestampMs &&
@@ -252,7 +230,8 @@ bool CMessageListCtrl::CanReuse(const RowLayout& row, const Message& m)
            row.replyCount == m.replyCount && row.attachment == m.attachment &&
            row.senderLabel == (m.sender.displayName.empty() ? m.sender.username : m.sender.displayName) &&
            row.sourceText == m.text && row.quotedText == m.quotedText && row.filePath == m.filePath &&
-           row.encrypted == m.encrypted && row.media == m.MediaType();
+           row.encrypted == m.encrypted && row.media == m.MediaType() && row.caption == m.caption &&
+           row.mentioned == m.Mentions(m_selfUserId, m_selfUsername);
 }
 
 CMessageListCtrl::RowLayout CMessageListCtrl::BuildRowLayout(const Message& message) const
@@ -267,6 +246,8 @@ CMessageListCtrl::RowLayout CMessageListCtrl::BuildRowLayout(const Message& mess
 
     // 绘制缓存：UTF-8 → UTF-16 一次性转换（绘制路径零转换）
     row.sourceText = message.text;
+    row.caption = message.caption;
+    row.mentioned = message.Mentions(m_selfUserId, m_selfUsername);
     row.attachment = message.attachment;
     row.quotedText = message.quotedText;
     row.thumbnails = m_showThumbnails;
@@ -296,13 +277,21 @@ CMessageListCtrl::RowLayout CMessageListCtrl::BuildRowLayout(const Message& mess
                 display = Utf8ToWide(MarkdownPreview(WideToUtf8(display)));
         });
     }
-    if (!message.quotedText.empty())
+    if (!message.removed && !message.quotedText.empty())
     {
         auto quoted = Utf8ToWide(message.quotedText);
         Emoji::Expand(quoted);
         if (quoted.size() > 160)
             quoted = quoted.substr(0, 160) + L"…";
         row.PrependQuote(L"▎ " + quoted + L"\r\n");
+    }
+    if (!message.caption.empty())
+    {
+        if (!row.text.empty())
+            row.text += L"\r\n";
+        auto caption = Utf8ToWide(message.caption);
+        Emoji::Expand(caption);
+        row.text += caption;
     }
     if (!message.attachment.empty())
     {
@@ -329,45 +318,36 @@ CMessageListCtrl::RowLayout CMessageListCtrl::BuildRowLayout(const Message& mess
         nickname = kFallbackNickname;
     }
     row.nickname = std::move(nickname);
-    row.timeText = FormatMessageTime(row.timestampMs);
+    row.timeText = FormatMessageTime(row.timestampMs, row.localDate);
 
     // 头像占位字母：昵称首字符（ASCII 转大写；CJK 原样）
-    wchar_t initial = row.nickname.empty() ? L'?' : row.nickname.front();
-    if (initial >= L'a' && initial <= L'z')
+    row.initial = row.nickname.substr(0, IS_HIGH_SURROGATE(row.nickname.front()) ? 2 : 1);
+    if (row.initial[0] >= L'a' && row.initial[0] <= L'z')
     {
-        initial = static_cast<wchar_t>(initial - L'a' + L'A');
+        row.initial[0] = static_cast<wchar_t>(row.initial[0] - L'a' + L'A');
     }
-    row.initial = initial;
-    row.colorIndex = HashColorIndex(row.senderId);
     return row;
 }
 
 bool CMessageListCtrl::Grouped(const RowLayout& row, const RowLayout* prev)
 {
-    return prev && !row.edited && !prev->isSystem && !row.isSystem && !row.senderId.empty() &&
-           prev->senderId == row.senderId && prev->timestampMs > 0 && row.timestampMs >= prev->timestampMs &&
-           row.timestampMs - prev->timestampMs <= kGroupWindowMs;
+    return prev && !row.edited && !row.mentioned && !prev->isSystem && !row.isSystem && !row.senderId.empty() &&
+           prev->senderId == row.senderId && row.localDate == prev->localDate && prev->timestampMs > 0 &&
+           row.timestampMs >= prev->timestampMs && row.timestampMs - prev->timestampMs <= kGroupWindowMs;
 }
 
-void CMessageListCtrl::ComputeRowGeometry(RowLayout& row, const RowLayout* prev, int clientWidth)
+void CMessageListCtrl::ComputeRowGeometry(RowLayout& row, int clientWidth)
 {
-    row.grouped = Grouped(row, prev);
-
     if (row.isSystem)
     {
-        row.height = kSystemRowHeight;
         row.bubbleX = 0;
         row.bubbleW = 0;
         row.bubbleH = 0;
         return;
     }
 
-    // 气泡可用宽度 = 客户区宽 - 双边距（他人再减头像列）；正文按此换行测量
-    int available = clientWidth - 2 * kRowSideMargin;
-    if (!row.isSelf)
-    {
-        available -= (kAvatarSize + kAvatarGap);
-    }
+    // 两侧分别为自己的或对方的头像预留一列；连续发言与首条消息的正文对齐。
+    int available = clientWidth - 2 * kRowSideMargin - kAvatarSize - kAvatarGap;
     if (available < kBubbleMinAvailable)
     {
         available = kBubbleMinAvailable;
@@ -382,7 +362,7 @@ void CMessageListCtrl::ComputeRowGeometry(RowLayout& row, const RowLayout* prev,
     const std::wstring body = row.text.empty() ? std::wstring(kAttachmentPlaceholder) : row.text;
     int measuredW = 0;
     int measuredH = 0;
-    row.emoji = Emoji::Measure(body, wrapWidth, measuredW, measuredH, row.formulas);
+    row.emoji = Emoji::Measure(body, wrapWidth, measuredW, measuredH, row.formulas, row.quoteLength);
     if (!row.emoji)
         MeasureText(body, wrapWidth, &measuredW, &measuredH);
 
@@ -395,22 +375,8 @@ void CMessageListCtrl::ComputeRowGeometry(RowLayout& row, const RowLayout* prev,
     if (row.PreviewHeight())
         row.bubbleW = (std::min)(available, (std::max)(264, row.bubbleW));
     row.bubbleH = measuredH + 2 * kBubblePadY + row.ActionHeight() + row.PreviewHeight();
-    const int headerBlock = row.grouped ? 0 : (kHeaderHeight + kHeaderGap);
-    row.height = headerBlock + row.bubbleH + kRowGap;
-
-    if (row.isSelf)
-    {
-        // 本人消息：气泡右对齐（bubbleW 已夹取 ≤ available，不会越过左边距）
-        row.bubbleX = clientWidth - kRowSideMargin - row.bubbleW;
-        if (row.bubbleX < kRowSideMargin)
-        {
-            row.bubbleX = kRowSideMargin;
-        }
-    }
-    else
-    {
-        row.bubbleX = kRowSideMargin + kAvatarSize + kAvatarGap;
-    }
+    const int inset = kRowSideMargin + kAvatarSize + kAvatarGap;
+    row.bubbleX = row.isSelf ? (std::max)(kRowSideMargin, clientWidth - inset - row.bubbleW) : inset;
 }
 
 void CMessageListCtrl::RecomputeAllRows()
@@ -428,11 +394,8 @@ void CMessageListCtrl::RecomputeAllRows()
     }
     m_lastClientWidth = clientWidth;
 
-    for (size_t i = 0; i < m_rows.size(); ++i)
-    {
-        const RowLayout* prev = (i == 0) ? nullptr : &m_rows[i - 1];
-        ComputeRowGeometry(m_rows[i], prev, clientWidth);
-    }
+    for (auto& row : m_rows)
+        ComputeRowGeometry(row, clientWidth);
     RebuildPrefixSums();
 
     m_scrollPos = ClampInt(m_scrollPos, 0, MaxScroll());
@@ -446,19 +409,31 @@ void CMessageListCtrl::RebuildPrefixSums()
     {
         auto& head = m_rows[i];
         size_t end = i + 1;
-        while (end < m_rows.size() && m_rows[end].grouped)
+        while (end < m_rows.size() && Grouped(m_rows[end], &m_rows[end - 1]))
             ++end;
         head.groupSize = end - i;
         head.folded = head.groupSize > 1 && m_folded.count(head.id);
+        // 翻页、删除或编辑会改变相邻关系，即使复用了正文布局也须重算时间标签。
+        head.showTime =
+            !head.timeText.empty() &&
+            (!i || m_rows[i - 1].localDate != head.localDate ||
+             std::abs(head.timestampMs - m_rows[i - 1].timestampMs) > kGroupWindowMs);
         for (size_t j = i; j < end; ++j)
         {
             auto& row = m_rows[j];
-            row.hidden = j != i && head.folded;
-            if (j != i)
+            row.grouped = j != i;
+            row.hidden = row.grouped && head.folded;
+            if (row.grouped)
             {
                 row.groupSize = 1;
                 row.folded = false;
+                row.showTime = false;
             }
+            row.headerY = row.showTime ? kTimeBand : row.grouped ? 0 : 6;
+            const bool header =
+                !row.grouped && !row.isSystem && (!row.isSelf || row.edited || row.groupSize > 1 || !row.showTime);
+            row.bubbleY = row.headerY + (header ? kHeaderHeight + kHeaderGap : 0);
+            row.height = row.bubbleY + (row.isSystem ? kSystemRowHeight : row.bubbleH + kRowGap);
             m_prefix[j + 1] = m_prefix[j] + (row.hidden ? 0 : row.height);
         }
         i = end;
@@ -468,12 +443,13 @@ void CMessageListCtrl::RebuildPrefixSums()
 void CMessageListCtrl::RevealNewTail(const std::string& previousTail)
 {
     // 返回会话或收到新消息时，不要把新增的同组发言折叠成已读。
-    if (m_folded.empty() || m_rows.empty() || m_rows.back().id == previousTail || !m_rows.back().grouped)
+    if (m_folded.empty() || m_rows.empty() || m_rows.back().id == previousTail)
         return;
     size_t head = m_rows.size() - 1;
-    while (head && m_rows[head].grouped)
+    while (head && Grouped(m_rows[head], &m_rows[head - 1]))
         --head;
-    m_folded.erase(m_rows[head].id);
+    if (head + 1 < m_rows.size())
+        m_folded.erase(m_rows[head].id);
 }
 
 void CMessageListCtrl::ToggleMessages(const std::string& id)
@@ -612,23 +588,8 @@ void CMessageListCtrl::OnPaint()
         return;
     }
 
-    // 双缓冲：内存 DC 绘制后一次 BitBlt（配合 OnEraseBkgnd 返回 TRUE 消除闪烁）
-    CDC memDC;
-    if (!memDC.CreateCompatibleDC(&dc))
-    {
-        DrawContent(&dc);  // 兜底：直接在绘画 DC 上绘制
-        return;
-    }
-    CBitmap memBmp;
-    if (!memBmp.CreateCompatibleBitmap(&dc, client.Width(), client.Height()))
-    {
-        DrawContent(&dc);
-        return;
-    }
-    CBitmap* pOldBmp = memDC.SelectObject(&memBmp);
-    DrawContent(&memDC);
-    dc.BitBlt(0, 0, client.Width(), client.Height(), &memDC, 0, 0, SRCCOPY);
-    memDC.SelectObject(pOldBmp);
+    CMemDC frame(dc, client);
+    DrawContent(&frame.GetDC());
 }
 
 BOOL CMessageListCtrl::OnEraseBkgnd(CDC* /*pDC*/)
@@ -895,12 +856,32 @@ void CMessageListCtrl::DrawContent(CDC* pDC) const
 
 void CMessageListCtrl::DrawEmptyHint(CDC* pDC) const
 {
-    if (m_emptyHint.empty())
-    {
-        return;
-    }
     CRect client;
     GetClientRect(&client);
+    if (m_emptyHint.empty())
+    {
+        // 未选择会话时只绘制低对比度的聊天气泡。状态提示和错误消息始终优先。
+        Gdiplus::Graphics graphics(pDC->GetSafeHdc());
+        graphics.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
+        const CPoint center = client.CenterPoint();
+        graphics.TranslateTransform(static_cast<float>(center.x), static_cast<float>(center.y));
+        Gdiplus::GraphicsPath bubble;
+        bubble.AddBezier(-42, -4, -42, -24, -24, -38, 0, -38);
+        bubble.AddBezier(0, -38, 24, -38, 42, -24, 42, -4);
+        bubble.AddBezier(42, -4, 42, 16, 24, 30, 0, 30);
+        bubble.AddBezier(0, 30, -2, 30, -6, 30, -10, 29);
+        bubble.AddBezier(-10, 29, -16, 34, -23, 37, -32, 38);
+        bubble.AddBezier(-32, 38, -27, 31, -25, 25, -26, 22);
+        bubble.AddBezier(-26, 22, -36, 16, -42, 7, -42, -4);
+        bubble.CloseFigure();
+        for (int x : {-16, 0, 16})
+            bubble.AddEllipse(x - 4, -8, 8, 8);
+        Gdiplus::Color color;
+        color.SetFromCOLORREF(Theme::Border);
+        Gdiplus::SolidBrush fill(color);
+        graphics.FillPath(&fill, &bubble);
+        return;
+    }
     pDC->SetBkMode(TRANSPARENT);
     pDC->SetTextColor(Theme::Secondary);
     CFont* pBaseFont = Theme::GetBodyFont();
@@ -908,184 +889,156 @@ void CMessageListCtrl::DrawEmptyHint(CDC* pDC) const
     pDC->DrawText(
         m_emptyHint.c_str(), -1, &client, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
     if (pOldFont != nullptr)
-    {
         pDC->SelectObject(pOldFont);
+}
+
+CRect CMessageListCtrl::AvatarRect(const RowLayout& row, int top, int width) const
+{
+    const int x = row.isSelf ? width - kRowSideMargin - kAvatarSize : kRowSideMargin;
+    return CRect(CPoint(x, top + row.headerY), CSize(kAvatarSize, kAvatarSize));
+}
+
+void CMessageListCtrl::DrawHeader(CDC* dc, const RowLayout& row, int top, int width) const
+{
+    const auto hdc = dc->GetSafeHdc();
+    CRect avatar = AvatarRect(row, top, width);
+    if (const auto image = FindAvatar(row.senderId))
+        Theme::Avatar(hdc, avatar, *image);
+    else
+    {
+        Theme::Round(hdc, avatar, kAvatarSize / 2, Theme::AvatarColor(row.senderId));
+        CFont* previous = m_messageFont.GetSafeHandle() ? dc->SelectObject(&m_messageFont) : nullptr;
+        dc->SetTextColor(RGB(255, 255, 255));
+        dc->DrawText(row.initial.c_str(), -1, &avatar, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+        if (previous)
+            dc->SelectObject(previous);
+    }
+
+    CRect header(kRowSideMargin, avatar.top, width - kRowSideMargin, avatar.top + kHeaderHeight);
+    const UINT flags = DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS;
+    if (row.groupSize > 1)
+    {
+        CRect region = GroupRect(row, top, width);
+        const auto caption = std::wstring(row.folded ? L"展开 " : L"收起 ") + std::to_wstring(row.groupSize) + L" 条";
+        dc->SetTextColor(Theme::Accent);
+        dc->DrawText(caption.c_str(), -1, region, flags | DT_CENTER);
+        if (row.isSelf)
+            header.left = region.right;
+        else
+            header.right = region.left;
+    }
+
+    // 时间分段首条已在中间显示日期与时间，段内仅保留短时间。
+    std::wstring detail;
+    if (!row.showTime && row.timeText.size() >= 5)
+        detail = row.timeText.substr(row.timeText.size() - 5);
+    if (row.edited)
+        detail += detail.empty() ? L"已编辑" : L" · 已编辑";
+    dc->SetTextColor(Theme::Secondary);
+    if (row.isSelf)
+    {
+        header.right = avatar.left - kAvatarGap;
+        if (!detail.empty() && !header.IsRectEmpty())
+            dc->DrawText(detail.c_str(), -1, &header, flags | DT_RIGHT);
+        return;
+    }
+
+    header.left = avatar.right + kAvatarGap;
+    const int badgeWidth = row.mentioned ? dc->GetTextExtent(L"@ 你", 3).cx + 12 : 0;
+    const int suffix = detail.empty() ? 0 : dc->GetTextExtent(detail.c_str(), static_cast<int>(detail.size())).cx + 10;
+    CRect name = header;
+    name.right =
+        (std::min)(name.right - badgeWidth - (badgeWidth ? 6 : 0) - suffix,
+                   name.left + dc->GetTextExtent(row.nickname.c_str(), static_cast<int>(row.nickname.size())).cx + 1);
+    name.right = (std::max)(name.left + 20, name.right);
+    dc->DrawText(row.nickname.c_str(), -1, &name, flags);
+    header.left = name.right + 7;
+    if (row.mentioned)
+    {
+        CRect badge(header.left, header.top, header.left + badgeWidth, header.bottom);
+        Theme::Round(hdc, badge, 6, Theme::Dark ? RGB(109, 66, 16) : RGB(255, 231, 185));
+        dc->SetTextColor(Theme::Dark ? RGB(255, 231, 185) : RGB(130, 62, 0));
+        dc->DrawText(L"@ 你", -1, &badge, flags | DT_CENTER);
+        header.left = badge.right + 7;
+    }
+    if (!detail.empty() && !header.IsRectEmpty())
+    {
+        dc->SetTextColor(Theme::Secondary);
+        dc->DrawText(detail.c_str(), -1, &header, flags);
     }
 }
 
 void CMessageListCtrl::DrawRow(CDC* pDC, size_t index, int rowTop, int clientWidth) const
 {
     const RowLayout& row = m_rows[index];
-    CFont* pBaseFont = Theme::GetBodyFont();
-    CFont* pOldFont = (pBaseFont != nullptr) ? pDC->SelectObject(pBaseFont) : nullptr;
-
-    // ---- 系统消息：居中灰色单行 ----
+    const auto hdc = pDC->GetSafeHdc();
+    const int saved = pDC->SaveDC();
+    pDC->SetBkMode(TRANSPARENT);
+    pDC->SetTextColor(Theme::Secondary);
+    if (m_captionFont.GetSafeHandle())
+        pDC->SelectObject(&m_captionFont);
+    if (row.showTime)
+    {
+        const int half = pDC->GetTextExtent(row.timeText.c_str(), static_cast<int>(row.timeText.size())).cx / 2 + 10;
+        const int center = rowTop + kTimeBand / 2;
+        CRect stamp(clientWidth / 2 - half, center - 11, clientWidth / 2 + half, center + 11);
+        Theme::Round(hdc, stamp, 11, Theme::Dark ? Theme::Caption : Theme::Border);
+        pDC->DrawText(row.timeText.c_str(), -1, stamp, DT_SINGLELINE | DT_CENTER | DT_VCENTER | DT_NOPREFIX);
+    }
+    const int bubbleTop = rowTop + row.bubbleY;
     if (row.isSystem)
     {
-        pDC->SetBkMode(TRANSPARENT);
-        pDC->SetTextColor(Theme::Secondary);
-        if (!row.text.empty())
-        {
-            CRect rc(0, rowTop, clientWidth, rowTop + row.height);
-            pDC->DrawText(
-                row.text.c_str(), -1, &rc, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
-        }
-        if (pOldFont != nullptr)
-        {
-            pDC->SelectObject(pOldFont);
-        }
+        CRect rc(kRowSideMargin, bubbleTop, clientWidth - kRowSideMargin, bubbleTop + kSystemRowHeight);
+        pDC->DrawText(
+            row.text.c_str(), -1, &rc, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
+        pDC->RestoreDC(saved);
         return;
     }
 
-    // ---- 头行（昵称 + 时间 + 已编辑标记；grouped 行省略）----
     if (!row.grouped)
-    {
-        const int headerTop = rowTop;
-        if (!row.isSelf)
-        {
-            // 头像占位：圆形（userId 哈希配色）+ 白色粗体首字母
-            const int ax = kRowSideMargin;
-            const int ay = headerTop + 1;
-            auto image = m_images.find(row.senderId);
-            if (image != m_images.end())
-            {
-                BITMAPINFO bi{};
-                bi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
-                bi.bmiHeader.biWidth = kAvatarSize;
-                bi.bmiHeader.biHeight = -kAvatarSize;
-                bi.bmiHeader.biPlanes = 1;
-                bi.bmiHeader.biBitCount = 32;
-                const int saved = pDC->SaveDC();
-                CRgn circle;
-                circle.CreateEllipticRgn(ax, ay, ax + kAvatarSize, ay + kAvatarSize);
-                pDC->SelectClipRgn(&circle, RGN_AND);
-                ::SetDIBitsToDevice(
-                    pDC->GetSafeHdc(), ax, ay, kAvatarSize, kAvatarSize, 0, 0, 0, kAvatarSize, image->second.data(),
-                    &bi, DIB_RGB_COLORS);
-                pDC->RestoreDC(saved);
-            }
-            else
-            {
-                CBrush* oldBrush = pDC->SelectObject(&m_avatarBrushes[static_cast<size_t>(row.colorIndex)]);
-                CPen* pOldPen = pDC->SelectObject(&m_nullPen);
-                pDC->Ellipse(ax, ay, ax + kAvatarSize, ay + kAvatarSize);
-                pDC->SelectObject(pOldPen);
-
-                CRect avatarRect(ax, ay, ax + kAvatarSize, ay + kAvatarSize);
-                pDC->SetBkMode(TRANSPARENT);
-                pDC->SetTextColor(RGB(255, 255, 255));
-                CFont* pAvatarFont = (m_nicknameFont.GetSafeHandle() != nullptr) ? &m_nicknameFont : pBaseFont;
-                CFont* pOldAvatarFont = (pAvatarFont != nullptr) ? pDC->SelectObject(pAvatarFont) : nullptr;
-                pDC->DrawText(&row.initial, 1, &avatarRect, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
-                if (pOldAvatarFont != nullptr)
-                {
-                    pDC->SelectObject(pOldAvatarFont);
-                }
-                pDC->SelectObject(oldBrush);
-            }
-        }
-
-        pDC->SetBkMode(TRANSPARENT);
-        int timeX = 0;
-        if (!row.isSelf)
-        {
-            // 昵称（粗体，与头像同色系）
-            timeX = kRowSideMargin + kAvatarSize + kAvatarGap;
-            CFont* pNickFont = (m_nicknameFont.GetSafeHandle() != nullptr) ? &m_nicknameFont : pBaseFont;
-            CFont* pOldNickFont = (pNickFont != nullptr) ? pDC->SelectObject(pNickFont) : nullptr;
-            pDC->SetTextColor(Theme::Dark ? Theme::Accent : kAvatarColors[static_cast<size_t>(row.colorIndex)]);
-            const CSize nickExtent = pDC->GetTextExtent(row.nickname.c_str(), static_cast<int>(row.nickname.size()));
-            const int right = clientWidth - kRowSideMargin - (row.groupSize > 1 ? 96 : 0);
-            const int nickWidth = (std::min)(static_cast<int>(nickExtent.cx) + 2, (std::max)(24, right - timeX - 160));
-            CRect nickRect(timeX, headerTop, timeX + nickWidth, headerTop + kHeaderHeight);
-            pDC->DrawText(
-                row.nickname.c_str(), -1, &nickRect,
-                DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
-            if (pOldNickFont != nullptr)
-            {
-                pDC->SelectObject(pOldNickFont);
-            }
-            timeX += nickWidth + 6;
-        }
-
-        // 时间（+ 已编辑标记）：他人接昵称后左对齐；本人右对齐至气泡右缘
-        std::wstring timeText = row.timeText;
-        if (row.edited)
-        {
-            if (!timeText.empty())
-            {
-                timeText += L" · ";
-            }
-            timeText += L"已编辑";
-        }
-        if (!timeText.empty())
-        {
-            if (pBaseFont)
-                pDC->SelectObject(pBaseFont);
-            pDC->SetTextColor(Theme::Secondary);
-            if (row.isSelf)
-            {
-                CRect rc(kRowSideMargin, headerTop, clientWidth - kRowSideMargin, headerTop + kHeaderHeight);
-                pDC->DrawText(timeText.c_str(), -1, &rc, DT_RIGHT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
-            }
-            else
-            {
-                CRect rc(
-                    timeX, headerTop, clientWidth - kRowSideMargin - (row.groupSize > 1 ? 96 : 0),
-                    headerTop + kHeaderHeight);
-                pDC->DrawText(timeText.c_str(), -1, &rc, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
-            }
-        }
-    }
-
-    if (row.groupSize > 1)
-    {
-        CRect region = GroupRect(row, rowTop, clientWidth);
-        pDC->FillSolidRect(region, Theme::Surface);
-        pDC->SetTextColor(Theme::Accent);
-        const auto caption = std::wstring(row.folded ? L"展开 " : L"收起 ") + std::to_wstring(row.groupSize) + L" 条";
-        pDC->DrawText(caption.c_str(), -1, region, DT_SINGLELINE | DT_CENTER | DT_VCENTER | DT_NOPREFIX);
-    }
-
-    // ---- 气泡（圆角矩形 + 自动换行正文）----
-    const int bubbleTop = rowTop + (row.grouped ? 0 : (kHeaderHeight + kHeaderGap));
+        DrawHeader(pDC, row, rowTop, clientWidth);
+    const COLORREF background = row.isSelf ? Theme::Self : Theme::Bubble;
+    const COLORREF foreground = row.isSelf ? Theme::SelfInk : Theme::Ink;
     CRect bubbleRect(row.bubbleX, bubbleTop, row.bubbleX + row.bubbleW, bubbleTop + row.bubbleH);
-    CBrush* oldBubbleBrush = pDC->SelectObject(row.isSelf ? &m_bubbleBrushSelf : &m_bubbleBrushOther);
-    CPen* pOldBubblePen = pDC->SelectObject(row.isSelf ? &m_bubblePenSelf : &m_bubblePenOther);
-    pDC->RoundRect(bubbleRect.left, bubbleRect.top, bubbleRect.right, bubbleRect.bottom, kBubbleRadius, kBubbleRadius);
-    pDC->SelectObject(pOldBubblePen);
-    if (oldBubbleBrush)
-        pDC->SelectObject(oldBubbleBrush);
-
-    if (pBaseFont)
-        pDC->SelectObject(pBaseFont);
-    pDC->SetBkMode(TRANSPARENT);
+    if (!Theme::Dark && !row.isSelf)
+    {
+        CRect inner(bubbleRect);
+        inner.DeflateRect(1, 1);
+        Theme::Round(hdc, bubbleRect, kBubbleRadius, Theme::Border);
+        Theme::Round(hdc, inner, kBubbleRadius - 1, background);
+    }
+    else
+        Theme::Round(hdc, bubbleRect, kBubbleRadius, background);
     CRect textRect(
         bubbleRect.left + kBubblePadX, bubbleRect.top + kBubblePadY, bubbleRect.right - kBubblePadX,
         bubbleRect.bottom - kBubblePadY - row.ActionHeight() - row.PreviewHeight());
     const auto [first, count] = Selection(index);
-    if (row.text.empty())
+    if (row.text.empty() || !row.emoji || !Emoji::Draw(*row.emoji, hdc, textRect, background, foreground, first, count))
     {
-        // 空文本（纯附件消息，F2 渲染附件前）：灰色占位
-        pDC->SetTextColor(Theme::Secondary);
-        pDC->DrawText(kAttachmentPlaceholder, -1, &textRect, DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
-    }
-    else if (
-        !row.emoji ||
-        !Emoji::Draw(*row.emoji, pDC->GetSafeHdc(), textRect, row.isSelf ? Theme::Self : Theme::Panel, first, count))
-    {
-        pDC->SetTextColor(Theme::Ink);
-        pDC->DrawText(row.text.c_str(), -1, &textRect, DT_WORDBREAK | DT_NOPREFIX);
+        if (m_messageFont.GetSafeHandle())
+            pDC->SelectObject(&m_messageFont);
+        pDC->SetTextColor(foreground);
+        pDC->DrawText(
+            row.text.empty() ? kAttachmentPlaceholder : row.text.c_str(), -1, &textRect, DT_WORDBREAK | DT_NOPREFIX);
+        if (m_captionFont.GetSafeHandle())
+            pDC->SelectObject(&m_captionFont);
     }
 
     if (row.PreviewHeight())
     {
         CRect box(textRect.left, textRect.bottom + 6, textRect.right, textRect.bottom + row.PreviewHeight());
-        pDC->FillSolidRect(box, Theme::Surface);
+        Theme::Round(hdc, box, 6, Theme::Surface);
         const auto it = m_thumbnails.find(row.filePath);
         const bool ready = it != m_thumbnails.end() && it->second && !it->second->pixels.empty();
         if (ready)
+        {
+            CRgn corners;
+            const int clip = pDC->SaveDC();
+            if (corners.CreateRoundRectRgn(box.left, box.top, box.right + 1, box.bottom + 1, 12, 12))
+                pDC->SelectClipRgn(&corners, RGN_AND);
             FitImage(pDC, box, *it->second, false);
+            pDC->RestoreDC(clip);
+        }
         if (!ready || row.media == Message::Media::Video)
         {
             pDC->SetTextColor(ready ? RGB(255, 255, 255) : Theme::Secondary);
@@ -1093,7 +1046,7 @@ void CMessageListCtrl::DrawRow(CDC* pDC, size_t index, int rowTop, int clientWid
             if (ready)
             {
                 box.DeflateRect((std::max)(0, (box.Width() - 76) / 2), 56);
-                pDC->FillSolidRect(box, RGB(30, 46, 71));
+                Theme::Round(hdc, box, 16, RGB(30, 30, 30));
             }
             pDC->DrawText(label, -1, box, DT_SINGLELINE | DT_CENTER | DT_VCENTER | DT_NOPREFIX);
         }
@@ -1102,7 +1055,7 @@ void CMessageListCtrl::DrawRow(CDC* pDC, size_t index, int rowTop, int clientWid
     {
         CRect action(textRect.left, textRect.bottom + row.PreviewHeight() + 4, textRect.right, bubbleRect.bottom - 3);
         const int mid = bubbleRect.CenterPoint().x;
-        pDC->SetTextColor(Theme::Accent);
+        pDC->SetTextColor(row.isSelf && Theme::Dark ? Theme::SelfInk : Theme::Accent);
         if (!row.fileAction.empty())
         {
             CRect file(action);
@@ -1117,53 +1070,32 @@ void CMessageListCtrl::DrawRow(CDC* pDC, size_t index, int rowTop, int clientWid
             pDC->DrawText(row.linkAction.c_str(), -1, action, DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX);
         }
     }
-    if (pOldFont != nullptr)
-        pDC->SelectObject(pOldFont);
+    pDC->RestoreDC(saved);
 }
 
 void CMessageListCtrl::RefreshTheme()
 {
-    m_bubbleBrushOther.DeleteObject();
-    m_bubbleBrushSelf.DeleteObject();
-    m_bubblePenOther.DeleteObject();
-    m_bubblePenSelf.DeleteObject();
-    m_nullPen.DeleteObject();
-    m_nicknameFont.DeleteObject();
-    for (auto& brush : m_avatarBrushes)
-        brush.DeleteObject();
+    m_captionFont.DeleteObject();
+    m_messageFont.DeleteObject();
     Invalidate(FALSE);
 }
 
 void CMessageListCtrl::EnsureDrawResources() const
 {
-    if (m_bubbleBrushOther.GetSafeHandle() != nullptr)
+    if (m_captionFont.GetSafeHandle() && m_messageFont.GetSafeHandle())
+        return;
+    LOGFONT lf{};
+    if (auto base = Theme::GetBodyFont(); base && base->GetLogFont(&lf))
     {
-        return;  // 已创建
-    }
-
-    m_bubbleBrushOther.CreateSolidBrush(Theme::Panel);
-    m_bubbleBrushSelf.CreateSolidBrush(Theme::Self);
-    m_bubblePenOther.CreatePen(PS_SOLID, 1, Theme::Border);
-    m_bubblePenSelf.CreatePen(PS_SOLID, 1, Theme::Border);
-    m_nullPen.CreatePen(PS_NULL, 0, RGB(0, 0, 0));
-
-    static_assert(
-        sizeof(kAvatarColors) / sizeof(kAvatarColors[0]) == kAvatarColorCount,
-        "kAvatarColors 条目数必须与 kAvatarColorCount 一致");
-    for (std::size_t i = 0; i < kAvatarColorCount; ++i)
-    {
-        m_avatarBrushes[i].CreateSolidBrush(kAvatarColors[i]);
-    }
-
-    // 昵称/头像首字母字体：主题正文字体的粗体版本
-    CFont* pBase = Theme::GetBodyFont();
-    if (pBase != nullptr && pBase->GetSafeHandle() != nullptr)
-    {
-        LOGFONT lf = {};
-        if (::GetObject(pBase->GetSafeHandle(), sizeof(lf), &lf) > 0)
+        if (!m_captionFont.GetSafeHandle())
         {
-            lf.lfWeight = FW_BOLD;
-            m_nicknameFont.CreateFontIndirect(&lf);
+            lf.lfHeight = -Theme::ChatPx(12);
+            m_captionFont.CreateFontIndirect(&lf);
+        }
+        if (!m_messageFont.GetSafeHandle())
+        {
+            lf.lfHeight = -Theme::ChatPx(Emoji::MESSAGE_FONT_SIZE);
+            m_messageFont.CreateFontIndirect(&lf);
         }
     }
 }
@@ -1190,7 +1122,8 @@ void CMessageListCtrl::MeasureText(const std::wstring& text, int wrapWidth, int*
         return;
     }
 
-    CFont* pFont = Theme::GetBodyFont();
+    EnsureDrawResources();
+    CFont* pFont = m_messageFont.GetSafeHandle() ? &m_messageFont : Theme::GetBodyFont();
     CFont* pOldFont = (pFont != nullptr) ? pDC->SelectObject(pFont) : nullptr;
     CRect rc(0, 0, wrapWidth, 0);
     pDC->DrawText(text.c_str(), -1, &rc, DT_CALCRECT | DT_WORDBREAK | DT_NOPREFIX);
@@ -1211,26 +1144,34 @@ void CMessageListCtrl::MeasureText(const std::wstring& text, int wrapWidth, int*
     *outHeight = h;
 }
 
-void CMessageListCtrl::Avatar(const std::string& id, std::vector<unsigned char> pixels)
+void CMessageListCtrl::Avatar(const std::string& id, MediaQueue::Pixels pixels)
 {
-    if (pixels.size() != 4 * kAvatarSize * kAvatarSize)
+    if (pixels.size() != 4 * 34 * 34)
         return;
-    if (m_images.size() >= 768)
+    if (m_images.size() >= 768 && !m_images.contains(id))
         m_images.erase(m_images.begin());
     m_images[id] = std::move(pixels);
     Invalidate(FALSE);
 }
 
-CRect CMessageListCtrl::GroupRect(const RowLayout& row, int top, int width) const
+const MediaQueue::Pixels* CMessageListCtrl::FindAvatar(const std::string& id) const
 {
-    int x = row.isSelf ? kRowSideMargin : width - kRowSideMargin - 96;
-    return CRect(x, top, x + 96, top + kHeaderHeight);
+    const auto image = m_images.find(id);
+    return image == m_images.end() ? nullptr : &image->second;
 }
 
-std::string CMessageListCtrl::Hit(CPoint screen, Part* part) const
+CRect CMessageListCtrl::GroupRect(const RowLayout& row, int top, int width) const
+{
+    const int x = row.isSelf ? kRowSideMargin : width - kRowSideMargin - 80;
+    return CRect(CPoint(x, top + row.headerY), CSize(80, kHeaderHeight));
+}
+
+std::string CMessageListCtrl::Hit(CPoint screen, Part* part, std::string* avatarUserId) const
 {
     if (part)
         *part = Part::None;
+    if (avatarUserId)
+        avatarUserId->clear();
     ScreenToClient(&screen);
     CRect bounds;
     GetClientRect(&bounds);
@@ -1242,14 +1183,18 @@ std::string CMessageListCtrl::Hit(CPoint screen, Part* part) const
     const auto i = std::upper_bound(m_prefix.begin(), m_prefix.end(), y) - m_prefix.begin() - 1;
     const auto& row = m_rows[i];
     const int top = m_prefix[i] - m_scrollPos;
-    const int bottom = top + row.height - kRowGap;
+    if (screen.y < top + row.headerY)
+        return {};
+    const int bottom = top + row.bubbleY + row.bubbleH;
     Part result = Part::Body;
     if (row.groupSize > 1 && GroupRect(row, top, bounds.Width()).PtInRect(screen))
         result = Part::Group;
-    else if (
-        !row.grouped && !row.isSystem && !row.isSelf &&
-        CRect(kRowSideMargin, top, kRowSideMargin + kAvatarSize, top + kAvatarSize + 1).PtInRect(screen))
+    else if (!row.grouped && !row.isSystem && AvatarRect(row, top, bounds.Width()).PtInRect(screen))
+    {
         result = Part::Avatar;
+        if (avatarUserId)
+            *avatarUserId = row.senderId;
+    }
     else if (
         row.PreviewHeight() && screen.x >= row.bubbleX && screen.x < row.bubbleX + row.bubbleW &&
         screen.y >= bottom - kBubblePadY - row.ActionHeight() - row.PreviewHeight() &&
@@ -1314,7 +1259,7 @@ bool CMessageListCtrl::TextCursor(CPoint pt, Cursor& cursor, bool start) const
     const size_t i = std::upper_bound(m_prefix.begin(), m_prefix.end(), y) - m_prefix.begin() - 1;
     const auto& r = m_rows[i];
     int x = pt.x - r.bubbleX - kBubblePadX;
-    int dy = pt.y + m_scrollPos - m_prefix[i] - (r.grouped ? 0 : kHeaderHeight + kHeaderGap) - kBubblePadY;
+    int dy = pt.y + m_scrollPos - m_prefix[i] - r.bubbleY - kBubblePadY;
     const int h = r.bubbleH - 2 * kBubblePadY - r.ActionHeight() - r.PreviewHeight();
     if (start && (r.text.empty() || !r.emoji || x < 0 || x >= r.bubbleW - 2 * kBubblePadX || dy < 0 || dy >= h))
         return false;
@@ -1370,9 +1315,12 @@ void CMessageListCtrl::OnLButtonUp(UINT flags, CPoint point)
     }
     ClientToScreen(&point);
     Part part;
-    const auto id = Hit(point, &part);
+    std::string avatarUserId;
+    const auto id = Hit(point, &part, &avatarUserId);
     if (part == Part::Group)
         ToggleMessages(id);
+    else if (m_activateAvatar && !avatarUserId.empty())
+        m_activateAvatar(avatarUserId);
     else if (m_activate && (part == Part::Attachment || part == Part::Links))
         m_activate(id, part == Part::Links);
 }
@@ -1392,7 +1340,8 @@ BOOL CMessageListCtrl::OnSetCursor(CWnd* window, UINT hit, UINT message)
             ::SetCursor(::LoadCursor(nullptr, IDC_IBEAM));
             return TRUE;
         }
-        if (part == Part::Group || part == Part::Links || part == Part::Attachment)
+        if (part == Part::Group || part == Part::Links || part == Part::Attachment ||
+            (part == Part::Avatar && m_activateAvatar))
         {
             ::SetCursor(::LoadCursor(nullptr, IDC_HAND));
             return TRUE;
@@ -1412,7 +1361,7 @@ CMessageListCtrl::ReadingPosition CMessageListCtrl::Remember() const
     if (first < last && !AtEnd())
     {
         position.id = m_rows[first].id;
-        position.inset = m_scrollPos - m_prefix[first];
+        position.inset = m_scrollPos - m_prefix[first] - m_rows[first].bubbleY;
     }
     return position;
 }
@@ -1429,7 +1378,7 @@ void CMessageListCtrl::Restore(const ReadingPosition& position)
         {
             if (m_rows[i].id != position.id)
                 continue;
-            m_scrollPos = ClampInt(m_prefix[i] + position.inset, 0, MaxScroll());
+            m_scrollPos = ClampInt(m_prefix[i] + m_rows[i].bubbleY + position.inset, 0, MaxScroll());
             break;
         }
     }
@@ -1454,7 +1403,7 @@ void CMessageListCtrl::Update(const std::vector<Message>& messages, bool follow)
     if (!follow && first < last)
     {
         anchor = m_rows[first].id;
-        inset = m_scrollPos - m_prefix[first];
+        inset = m_scrollPos - m_prefix[first] - m_rows[first].bubbleY;
     }
     const auto previousTail = m_rows.empty() ? std::string() : m_rows.back().id;
     std::unordered_map<std::string, const Message*> index;
@@ -1475,7 +1424,6 @@ void CMessageListCtrl::Update(const std::vector<Message>& messages, bool follow)
     rows.reserve(messages.size());
     for (const auto& m : messages)
     {
-        const auto pos = rows.size();
         const auto old = oldRows.find(m.messageId);
         const bool reuse = old != oldRows.end() && CanReuse(m_rows[old->second], m);
         auto row = reuse ? std::move(m_rows[old->second]) : BuildRowLayout(m);
@@ -1488,7 +1436,7 @@ void CMessageListCtrl::Update(const std::vector<Message>& messages, bool follow)
             if (parent != index.end())
             {
                 const Message& p = *parent->second;
-                auto excerpt = Utf8ToWide(p.text.empty() ? p.attachment : p.text);
+                auto excerpt = Utf8ToWide(p.text.empty() && p.caption.empty() ? p.attachment : p.Content());
                 Emoji::Expand(excerpt);
                 std::replace(excerpt.begin(), excerpt.end(), L'\n', L' ');
                 std::replace(excerpt.begin(), excerpt.end(), L'\r', L' ');
@@ -1498,9 +1446,8 @@ void CMessageListCtrl::Update(const std::vector<Message>& messages, bool follow)
             }
             row.PrependQuote(quote + L"\r\n");
         }
-        const RowLayout* prev = pos ? &rows.back() : nullptr;
-        if (!reuse || row.grouped != Grouped(row, prev))
-            ComputeRowGeometry(row, prev, m_lastClientWidth > 0 ? m_lastClientWidth : kDefaultClientWidth);
+        if (!reuse)
+            ComputeRowGeometry(row, m_lastClientWidth > 0 ? m_lastClientWidth : kDefaultClientWidth);
         rows.emplace_back(std::move(row));
     }
     // 实时追加及前插不应破坏选区。内容或顺序变化时放弃失效的 UTF-16 偏移。
@@ -1528,7 +1475,7 @@ void CMessageListCtrl::Update(const std::vector<Message>& messages, bool follow)
         for (size_t i = 0; i < m_rows.size(); ++i)
             if (!anchor.empty() && m_rows[i].id == anchor)
             {
-                m_scrollPos = m_prefix[i] + inset;
+                m_scrollPos = m_prefix[i] + m_rows[i].bubbleY + inset;
                 break;
             }
         m_scrollPos = ClampInt(m_scrollPos, 0, MaxScroll());
@@ -1546,7 +1493,7 @@ void CMessageListCtrl::RefreshDate()
         return;
     m_displayDate = date;
     for (auto& row : m_rows)
-        row.timeText = FormatMessageTime(row.timestampMs);
+        row.timeText = FormatMessageTime(row.timestampMs, row.localDate);
     if (!m_rows.empty())
         Invalidate(FALSE);
 }

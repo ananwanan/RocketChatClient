@@ -9,9 +9,14 @@
 #define IDD_MEDIA                      104
 #define IDD_ATTACHMENT                 106
 #define IDD_CREATE_GROUP               107
-#define IDD_GROUP_INFO                 108
+#define IDD_SEND_IMAGE                 109
+#define IDD_TRAY_LOCK                  110
+#define IDD_TRAY_UNLOCK                111
+#define IDD_TRAY_CAPTURE               112
+#define IDC_IMAGE_TARGET               1083
+#define IDC_IMAGE_FILENAME             1084
+#define IDC_IMAGE_CAPTION              1085
 #define IDC_ATTACHMENT_BODY            1064
-#define IDD_EMOJI                      105
 #define IDR_MISANS                     126
 #define IDR_FA_SOLID                   127
 #define IDR_MAINFRAME                  128
@@ -58,13 +63,8 @@
 #define IDC_GROUP_HINT        1073
 #define IDC_GROUP_DETAILS     1074
 #define IDC_GROUP_FILTER      1075
-#define IDC_GROUP_SEARCH      1076
-#define IDC_GROUP_MORE        1077
-#define IDC_GROUP_REFRESH     1078
-#define IDC_GROUP_INVITE      1079
-#define IDC_GROUP_REMOVE      1080
+#define IDC_ROOM_NOTE         1079
 #define IDC_GROUP_LIST        1081
-#define IDC_GROUP_COUNT       1082
 #define IDC_PROFILE_NAME      1050
 #define IDC_PROFILE_STATUS    1051
 #define IDC_PROFILE_SIGNATURE 1052
@@ -75,14 +75,30 @@
 #define IDC_MEDIA_PLAY        1061
 #define IDC_MEDIA_SEEK        1062
 #define IDC_MEDIA_INFO        1063
-#define IDC_EMOJI_FIRST       1100
-#define IDC_EMOJI_LAST        1159
+
+#define IDC_CHATS         1160
+#define IDC_CONTACTS      1161
+#define IDC_GROUPED       1162
+#define IDC_TOGGLE_SEARCH 1163
+#define IDC_ROOM_FILES    1164
+#define IDC_ROOM_INFO     1165
+#define IDC_ROOM_DRAWER   1166
+#define IDC_THEME         1167
+#define IDC_MINIMIZE      1168
+#define IDC_MAXIMIZE      1169
+#define IDC_CLOSE_WINDOW  1170
+#define IDC_ADD_ROOM      1171
+#define IDC_IMAGE_PICK    1172
+#define IDC_CLEAR_FILTER  1173
+#define IDC_LOCK_CODE     1174
+#define IDC_LOCK_CONFIRM  1175
+#define IDC_LOCK_HINT     1176
 
 #ifdef APSTUDIO_INVOKED
 #ifndef APSTUDIO_READONLY_SYMBOLS
 #define _APS_NEXT_RESOURCE_VALUE 132
 #define _APS_NEXT_COMMAND_VALUE  32771
-#define _APS_NEXT_CONTROL_VALUE  1160
+#define _APS_NEXT_CONTROL_VALUE  1177
 #define _APS_NEXT_SYMED_VALUE    101
 #endif
 #endif

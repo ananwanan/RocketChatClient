@@ -11,6 +11,7 @@
     </ProjectConfiguration>
   </ItemGroup>
   <PropertyGroup Label="Globals">
+    <VcpkgEnabled>false</VcpkgEnabled>
     <VCProjectVersion>17.0</VCProjectVersion>
     <ProjectGuid>{C5D8E2F3-1A2B-4C6D-9E8F-0A1B2C3D4E5F}</ProjectGuid>
     <RootNamespace>RocketChatClientTests</RootNamespace>
@@ -95,7 +96,27 @@
   <ItemGroup>
     <ClCompile Include="test_main.cpp" />
     <ClCompile Include="test_latex.cpp" />
-    <ClCompile Include="..\RocketChatClient\core\util\Latex.cpp" />
+    <ClCompile Include="..\RocketChatClient\core\util\Latex.cpp">
+      <ObjectFileName>$(IntDir)RocketLatex.obj</ObjectFileName>
+    </ClCompile>
+    <ClCompile Include="test_image.cpp" />
+    <ClCompile Include="test_layout.cpp" />
+    <ClCompile Include="..\RocketChatClient\ui\ChatLayout.c">
+      <CompileAs>CompileAsC</CompileAs>
+      <LanguageStandard_C>stdc17</LanguageStandard_C>
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
+    <ClInclude Include="..\RocketChatClient\core\util\ImageCodec.h" />
+    <ClCompile Include="..\RocketChatClient\core\util\ImageCodec.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <PreprocessorDefinitions>$(LodePngDefines);%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+    <ClCompile Include="..\RocketChatClient\ui\MathLayout.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <LanguageStandard>stdcpp17</LanguageStandard>
+      <AdditionalIncludeDirectories>$(MicroTeXIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <PreprocessorDefinitions>$(MicroTeXDefines);%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
     <ClCompile Include="test_json.cpp" />
     <ClCompile Include="test_logger.cpp" />
     <ClCompile Include="test_config.cpp" />
@@ -104,6 +125,9 @@
     <ClCompile Include="..\RocketChatClient\core\util\CConfig.cpp" />
     <ClCompile Include="..\RocketChatClient\core\util\CredentialStore.cpp" />
     <ClCompile Include="..\RocketChatClient\core\net\CHttpClient.cpp" />
+    <ClCompile Include="..\RocketChatClient\core\net\MediaQueue.cpp">
+      <LanguageStandard>stdcpp20</LanguageStandard>
+    </ClCompile>
     <ClCompile Include="..\RocketChatClient\core\model\Timestamp.cpp" />
     <ClCompile Include="..\RocketChatClient\core\model\User.cpp" />
     <ClCompile Include="..\RocketChatClient\core\model\Channel.cpp" />
@@ -115,6 +139,7 @@
     <ClCompile Include="test_api.cpp" />
     <ClCompile Include="test_credstore.cpp" />
     <ClCompile Include="test_messagepager.cpp" />
+    <ClCompile Include="test_tray.cpp" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">

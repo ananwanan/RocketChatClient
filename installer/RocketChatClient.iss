@@ -30,6 +30,7 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 
 [Files]
 Source: "{#Root}\build\x64\Release\{#ExeName}"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#Root}\build\x64\Release\microtex\fonts\*.ttf"; DestDir: "{app}\microtex\fonts"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "{#Root}\README.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Root}\third_party\NOTICE.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Root}\third_party\licenses\*"; DestDir: "{app}\licenses"; Flags: ignoreversion recursesubdirs createallsubdirs

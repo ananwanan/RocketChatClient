@@ -186,7 +186,7 @@ void CMainDlg::Render(bool follow)
 {
     if (m_search)
         return;
-    m_view.SetEmptyHint(m_initial ? L"本会话暂无消息" : L"正在加载…");
+    m_view.SetEmptyHint(m_room.roomId.empty() ? L"" : m_initial ? L"本会话暂无消息" : L"正在加载…");
     m_view.Update(!m_initial && !m_preview.empty() ? m_preview : m_pager.Messages(), follow);
     if (follow)
         m_unseen = 0;
@@ -268,9 +268,10 @@ void CMainDlg::Apply(const std::vector<Message>& items, const std::vector<std::s
                     continue;
                 if (m.removed || m.encrypted)
                     return true;
-                if (m_localSearch && (m.text != old.text || m.attachment != old.attachment))
+                if (m_localSearch && (m.text != old.text || m.caption != old.caption || m.attachment != old.attachment))
                     return true;
-                if (m.text != old.text || m.isEdited != old.isEdited)
+                if (m.text != old.text || m.caption != old.caption || m.mentions != old.mentions ||
+                    m.isEdited != old.isEdited)
                 {
                     old = m;
                     changed = true;
@@ -298,8 +299,27 @@ void CMainDlg::Apply(const std::vector<Message>& items, const std::vector<std::s
             auto title = CChannelListCtrl::FormatName(m_room);
             if (m_room.type != Channel::TYPE_DIRECT)
                 title += L"  ·  " + Utf8ToWide(m.sender.displayName);
-            Alert(m.roomId, m.sender.userId, m.messageId, title, Utf8ToWide(m.text.empty() ? m.attachment : m.text));
+            const bool mentioned = m.Mentions(m_self.userId, m_self.username);
+            const auto& body = !m.text.empty() ? m.text : !m.caption.empty() ? m.caption : m.attachment;
+            Alert(m.roomId, m.sender.userId, m.messageId, title, Utf8ToWide(body), mentioned, m.sender.username);
         }
+    }
+    if (m_initial && CanCache())
+    {
+        for (auto& room : m_rooms)
+            if (room.roomId == m_room.roomId)
+            {
+                if (!m_pager.Empty())
+                {
+                    const auto& latest = m_pager.Messages().back();
+                    room.SetLastPreview(latest);
+                    room.lastMessageTsSec = latest.timestampMs / 1000;
+                }
+                else
+                    room.lastPreview.clear();
+                ShowRooms();
+                break;
+            }
     }
     Avatars(diff.added);
     Render(follow);
@@ -309,8 +329,10 @@ void CMainDlg::Apply(const std::vector<Message>& items, const std::vector<std::s
 
 void CMainDlg::ReadIfVisible()
 {
-    if (!m_initial || m_reading || !m_needRead || m_search || !m_room.subscribed || !m_view.AtEnd() || !Focused() ||
-        GetTickCount64() < m_nextRead)
+    if (!m_initial || m_search || !m_view.AtEnd() || !Focused())
+        return;
+    DismissFlash(m_room.roomId);
+    if (m_reading || !m_needRead || !m_room.subscribed || GetTickCount64() < m_nextRead)
         return;
     m_needRead = false;
     m_reading = true;
@@ -329,10 +351,31 @@ void CMainDlg::ReadIfVisible()
                         return;
                     for (auto& c : ui.m_rooms)
                         if (c.roomId == ui.m_room.roomId)
-                            c.unreadCount = 0;
-                    ui.m_room.unreadCount = 0;
+                            c.unreadCount = c.userMentions = 0;
+                    ui.m_room.unreadCount = ui.m_room.userMentions = 0;
                     ui.ShowRooms();
                 }));
+}
+
+void CMainDlg::MarkMention(const std::string& room)
+{
+    if (room.empty() || (room == m_room.roomId && Focused() && !m_search && m_view.AtEnd()))
+        return;
+    // DDP 常比订阅刷新先到。只标记存在提及，实际数量以下一次 subscriptions.get 为准。
+    for (auto& c : m_rooms)
+    {
+        if (c.roomId != room || c.userMentions)
+            continue;
+        c.userMentions = 1;
+        c.unreadCount = (std::max)(1, c.unreadCount);
+        if (room == m_room.roomId)
+        {
+            m_room.userMentions = c.userMentions;
+            m_room.unreadCount = c.unreadCount;
+        }
+        ShowRooms();
+        break;
+    }
 }
 
 void CMainDlg::Receive(const Event& e)
@@ -358,14 +401,23 @@ void CMainDlg::Receive(const Event& e)
             Apply({e.message}, {}, true);
         break;
     case Event::Deleted:
+        if (!e.id.empty() &&
+            m_flashes.RemoveIf([&](const auto& entry) { return entry.room == e.room && entry.id == e.id; }))
+            UpdateFlashIcon();
         if (e.room == m_room.roomId && !e.id.empty())
             Apply({}, {e.id}, false);
         else if (!e.id.empty() && std::binary_search(m_authorized.begin(), m_authorized.end(), e.room))
             m_store.Save(e.room, {}, {e.id});
         break;
     case Event::Notification:
-        if ((e.room != m_room.roomId || !m_initial) && (!e.title.empty() || !e.body.empty()))
-            Alert(e.room, e.sender, e.id, Utf8ToWide(e.title), Utf8ToWide(e.body));
+        if (e.room != m_room.roomId || !m_initial)
+        {
+            const bool mentioned = e.message.Mentions(m_self.userId, m_self.username);
+            if (mentioned || !e.title.empty() || !e.body.empty())
+                Alert(
+                    e.room, e.sender, e.id, Utf8ToWide(e.title), Utf8ToWide(e.body), mentioned,
+                    e.message.sender.username);
+        }
         break;
     }
 }
@@ -377,13 +429,22 @@ void CMainDlg::Avatars(const std::vector<Message>& items)
     for (const auto& m : items)
     {
         const auto& u = m.sender;
-        if (u.userId.empty() || u.userId == m_self.userId || u.username.empty() || m_avatarDue[u.userId] > now)
+        if (u.userId.empty() || u.username.empty() || m_avatarDue[u.userId] > now)
             continue;
         m_avatarDue[u.userId] = now + 24 * 3600000ULL;
         m_images.Avatar(
             session, u.userId, u.username, Bind([id = u.userId](CMainDlg& ui, const MediaQueue::Pixels& data) {
                 if (!data.empty())
+                {
                     ui.m_view.Avatar(id, data);
+                    if (const auto latest = ui.m_flashes.Latest();
+                        latest && latest->sender == id && ui.m_preferences.previews)
+                        ui.UpdateFlashIcon();
+                    ui.m_list.Invalidate(FALSE);
+                    if (id == ui.m_self.userId)
+                        ui.GetDlgItem(IDC_PROFILE)->Invalidate(FALSE);
+                    ui.m_drawer.Refresh();
+                }
                 else
                     ui.m_avatarDue[id] = GetTickCount64() + 60000;
             }));
@@ -402,6 +463,16 @@ void CMainDlg::Profile(const Channel& room)
                        if (ui.Invalid(a.sessionInvalid) || !a.success || a.user.userId.empty())
                            return;
                        ui.m_presence[id] = a.user.status;
+                       for (auto& target : ui.m_rooms)
+                           if (target.roomId == id && target.peerId.empty() && !target.peerUsername.empty() &&
+                               target.peerUsername == a.user.username && target.usernames.size() <= 2)
+                           {
+                               target.peerId = a.user.userId;
+                               if (id == ui.m_room.roomId)
+                                   ui.m_room.peerId = target.peerId;
+                               ui.ShowRooms();
+                               break;
+                           }
                        if (!ui.m_browsing)
                            ui.m_list.SetPresence(id, a.user.status);
                        Message item;
@@ -514,6 +585,7 @@ void CMainDlg::SearchPage(const std::vector<Message>& page, bool more)
 
 void CMainDlg::CancelSearch()
 {
+    m_searchBar = false;
     ++m_query;
     m_attachmentList = m_searching = m_search = m_localSearch = m_more = false;
     m_results.clear();

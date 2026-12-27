@@ -282,6 +282,22 @@ void TestPrependEmptyMessageIdKept()
     TEST_ASSERT(pager.OldestTimestampSec() == 900);
 }
 
+void TestCaptionAndMentionUpdates()
+{
+    MessagePager pager;
+    auto photo = MakeMessage("photo", 1000, "原文");
+    photo.attachment = "picture.png";
+    pager.SetLatestPage({photo}, 50);
+    photo.caption = "图片说明";
+    TEST_ASSERT(pager.Merge({photo}, {}).changed);
+    TEST_ASSERT_EQ(pager.Messages().front().Content(), std::string("原文\n图片说明"));
+    photo.mentions.emplace_back("other", "ananwanan");
+    const auto diff = pager.Merge({photo}, {});
+    TEST_ASSERT(diff.changed && diff.added.empty());
+    TEST_ASSERT(pager.Messages().front().Mentions("other", "ananwanan"));
+    TEST_ASSERT(!pager.Merge({photo}, {}).changed);
+}
+
 void TestMultiplePrepends()
 {
     MessagePager pager;
@@ -330,6 +346,7 @@ int RunMessagePagerTests()
     TestPrependPartialPageStops();
     TestPrependGuards();
     TestPrependEmptyMessageIdKept();
+    TestCaptionAndMentionUpdates();
     TestMultiplePrepends();
     return testutil::FailureCount() - before;
 }

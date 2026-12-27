@@ -50,6 +50,8 @@ public:
     static constexpr int MAX_POLL_INTERVAL_SEC = 3600;
     /// \brief 服务器地址历史上限（登录对话框下拉，B2）
     static constexpr int MAX_SERVER_HISTORY = 8;
+    /// \brief 每条本地群聊备注的 UTF-16 码元上限，与编辑框长度一致。
+    static constexpr int MAX_ROOM_NOTE_LENGTH = 128;
     /// \brief 配置文件格式版本（写入时携带，读取时容忍任意版本）
     static constexpr int CONFIG_VERSION = 1;
 
@@ -63,10 +65,13 @@ public:
     /// 按服务器与用户 ID 隔离的本机偏好。免打扰不改变服务端订阅。
     struct ChatPreferences
     {
-        std::set<std::string> mutedRooms, mutedUsers;
+        std::set<std::string> mutedRooms, mutedUsers, pinnedRooms;
+        std::map<std::string, std::string> roomNotes;  ///< 房间 ID 对应的本机备注，不上传到服务器。
         std::string collapsed, background;
         bool thumbnails = true;
-        bool notifications = true, previews = true, directOnly = false, dark = false;
+        bool notifications = true, previews = true, directOnly = false, dark = true;
+        bool soundEnabled = true;  ///< 消息通知播放系统提示音。
+        bool flashEnabled = true;  ///< 新消息到达时闪动托盘头像。
     };
 
     struct Settings

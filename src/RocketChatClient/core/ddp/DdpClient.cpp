@@ -1,4 +1,5 @@
 #include "DdpClient.h"
+#include "DdpSubscriptions.h"
 #include <algorithm>
 #include <chrono>
 #include <memory>
@@ -151,20 +152,10 @@ void Dispatch(const Json& packet, const std::string& room, const DdpClient::Sink
             e.body = Field(arg, "text");
             if (arg.contains("payload"))
             {
-                const auto& payload = arg["payload"];
-                e.room = Field(payload, "rid");
-                e.id = Field(payload, "_id");
-                if (payload.contains("sender"))
-                    e.sender = Field(payload["sender"], "_id");
-                if (payload.contains("message"))
-                {
-                    if (e.room.empty())
-                        e.room = Field(payload["message"], "rid");
-                    if (e.id.empty())
-                        e.id = Field(payload["message"], "_id");
-                    if (e.sender.empty() && payload["message"].contains("u"))
-                        e.sender = Field(payload["message"]["u"], "_id");
-                }
+                e.message = Message::FromNotification(arg["payload"], e.body);
+                e.room = e.message.roomId;
+                e.id = e.message.messageId;
+                e.sender = e.message.sender.userId;
             }
         }
         else
@@ -307,10 +298,11 @@ void DdpClient::Connect(const Session& session, bool& ready)
         send({{"msg", "sub"}, {"id", id}, {"name", stream}, {"params", Json::array({topic, false})}});
     };
     send({{"msg", "connect"}, {"version", "1"}, {"support", Json::array({"1"})}});
-    std::string room, roomSub, deleteSub, buffer;
+    std::string room, deleteSub, buffer;
+    DdpSubscriptions subscriptions;
     bool authenticated = false, pending = false;
     auto last = Clock::now(), ping = last, switching = last;
-    unsigned number = 0;
+    unsigned number = 0, selectedVersion = 0;
     while (!m_stop)
     {
         std::string wanted;
@@ -319,24 +311,39 @@ void DdpClient::Connect(const Session& session, bool& ready)
             if (m_session.authToken != session.authToken)
                 return;
             wanted = m_room;
+            // 快速 A → B → A 时，工作线程可能只看到 A，界面仍需收到当前选择的在线状态。
+            if (selectedVersion != m_version.load())
+            {
+                selectedVersion = m_version.load();
+                ready = false;
+            }
         }
         if (authenticated && room != wanted)
         {
             if (!room.empty())
             {
-                send({{"msg", "unsub"}, {"id", roomSub}});
+                send({{"msg", "unsub"}, {"id", subscriptions.Messages()}});
                 send({{"msg", "unsub"}, {"id", deleteSub}});
+                subscriptions.Select({});
+                deleteSub.clear();
             }
             room = wanted;
             ready = false;
             switching = Clock::now();
             if (!room.empty())
             {
-                roomSub = "messages" + std::to_string(++number);
+                subscriptions.Select("messages" + std::to_string(++number));
                 deleteSub = "delete" + std::to_string(number);
-                subscribe(roomSub, "stream-room-messages", room);
+                subscribe(subscriptions.Messages(), "stream-room-messages", room);
                 subscribe(deleteSub, "stream-notify-room", room + "/deleteMessage");
             }
+        }
+        if (!ready && subscriptions.Online())
+        {
+            ready = true;
+            Event event{Event::Online};
+            event.room = room;
+            m_sink(std::move(event));
         }
         const auto now = Clock::now();
         Require(now - last < 65s && (ready || (authenticated && room.empty()) || now - switching < 20s));
@@ -390,18 +397,13 @@ void DdpClient::Connect(const Session& session, bool& ready)
             subscribe("alerts", "stream-notify-user", session.userId + "/notification");
             m_sink(Event{Event::Refresh});
         }
-        else if (op == "ready" && packet.contains("subs"))
+        else if (authenticated && op == "ready" && packet.contains("subs") && packet["subs"].is_array())
         {
             for (const auto& sid : packet["subs"])
-                if (!room.empty() && sid == roomSub)
-                {
-                    ready = true;
-                    Event event{Event::Online};
-                    event.room = room;
-                    m_sink(std::move(event));
-                }
+                if (sid.is_string())
+                    subscriptions.Ready(sid.get_ref<const std::string&>());
         }
-        else if (op == "failed" || op == "error" || (op == "nosub" && id == roomSub))
+        else if (op == "failed" || op == "error" || (op == "nosub" && subscriptions.IsCurrent(id)))
             return;
         else if (authenticated && (op == "changed" || op == "added"))
             Dispatch(packet, room, m_sink);

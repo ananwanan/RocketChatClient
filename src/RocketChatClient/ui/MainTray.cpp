@@ -25,7 +25,7 @@ bool CMainDlg::AddTray()
     icon.hWnd = m_hWnd;
     icon.uID = 1;
     icon.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP;
-    icon.hIcon = AfxGetApp()->LoadIcon(IDR_MAINFRAME);
+    icon.hIcon = m_flashVisible ? m_flashIcon.get() : AfxGetApp()->LoadIcon(IDR_MAINFRAME);
     icon.uCallbackMessage = WM_APP + 0x251;
     CopyLine(icon.szTip, _countof(icon.szTip), L"Rocket.Chat  ·  " + Utf8ToWide(m_self.username));
     m_tray = ::Shell_NotifyIcon(NIM_ADD, &icon) || ::Shell_NotifyIcon(NIM_MODIFY, &icon);
@@ -42,6 +42,8 @@ void CMainDlg::HideToTray()
         return;
     }
     CloseMembers();
+    ShowDrawer(false);
+    m_emojiPicker.Close();
     m_pendingToast.clear();
     ShowWindow(SW_HIDE);
 }
@@ -64,7 +66,7 @@ void CMainDlg::ExitClient()
     EndDialog(IDCANCEL);
 }
 
-void CMainDlg::RestoreWindow(const std::string& room)
+void CMainDlg::RestoreWindow(std::string room)
 {
     if (m_closing)
         return;
@@ -74,8 +76,15 @@ void CMainDlg::RestoreWindow(const std::string& room)
             popup->SetForegroundWindow();
         return;
     }
+    if (m_trayLock.Locked())
+    {
+        if (!m_trayLock.Unlock(this) || m_closing)
+            return;
+        UpdateFlashIcon();
+    }
     ShowWindow(IsIconic() ? SW_RESTORE : SW_SHOW);
     SetForegroundWindow();
+    DismissFlash(room);
     if (room.empty())
         return;  // 普通托盘恢复应保留筛选条件和阅读位置。
     if (std::none_of(m_rooms.begin(), m_rooms.end(), [&](const Channel& c) { return c.roomId == room; }))
@@ -105,10 +114,14 @@ LRESULT CMainDlg::OnTaskbarCreated(WPARAM, LPARAM)
 
 LRESULT CMainDlg::OnTray(WPARAM id, LPARAM event)
 {
-    if (!m_ready || m_closing || id != 1)
+    using Cmd = TrayMenu::Command;
+    if (!m_ready || m_closing || m_menuOpen || id != 1)
         return 0;
     if (event == WM_LBUTTONUP || event == NIN_KEYSELECT || event == NIN_SELECT)
-        RestoreWindow();
+    {
+        const auto latest = m_flashes.Latest();
+        RestoreWindow(latest ? latest->room : std::string{});
+    }
     else if (event == NIN_BALLOONUSERCLICK)
         RestoreWindow(m_balloonRoom);
     else if (event == WM_RBUTTONUP || event == WM_CONTEXTMENU)
@@ -118,23 +131,135 @@ LRESULT CMainDlg::OnTray(WPARAM id, LPARAM event)
             RestoreWindow();
             return 0;
         }
-        CMenu menu;
-        menu.CreatePopupMenu();
-        menu.AppendMenu(MF_STRING, 1, L"打开 Rocket.Chat");
-        menu.AppendMenu(MF_SEPARATOR);
-        menu.AppendMenu(MF_STRING, 2, L"退出程序");
-        menu.SetDefaultItem(1);
-        CPoint point;
+        const auto current =
+            m_self.status == "away"      ? Cmd::Away
+            : m_self.status == "offline" ? Cmd::Invisible
+            : m_self.status == "busy"    ? (m_statusAlias == Cmd::Dnd ? Cmd::Dnd : Cmd::Busy)
+            : m_self.status == "online"
+                ? (m_statusAlias == Cmd::Available ? Cmd::Available : Cmd::Online)
+                : Cmd::None;
+        POINT point{};
         ::GetCursorPos(&point);
-        SetForegroundWindow();
-        const auto cmd = menu.TrackPopupMenu(TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON, point.x, point.y, this);
-        PostMessage(WM_NULL);
-        if (cmd == 1)
-            RestoreWindow();
-        if (cmd == 2)
-            ExitClient();
+        m_menuOpen = true;
+        const auto cmd = TrayMenu::Show(
+            m_hWnd, point, current, m_preferences.soundEnabled, m_preferences.flashEnabled, m_mini,
+            m_trayLock.Locked());
+        m_menuOpen = false;
+        if (m_ready && !m_closing && IsWindowEnabled())
+            RunTrayCommand(cmd);
     }
     return 0;
+}
+
+void CMainDlg::SetTrayStatus(TrayMenu::Command cmd)
+{
+    using Cmd = TrayMenu::Command;
+    if (m_profileBusy)
+        return;
+    m_profileBusy = true;
+    Controls();
+    // 切换状态时保留服务器上最新的签名，尤其是首次 me 请求仍在途的情况。
+    m_api->GetMe(Bind([cmd](CMainDlg& ui, const MeOutcome& me) {
+        if (ui.Invalid(me.sessionInvalid))
+            return;
+        if (me.status != MeStatus::Success || me.user.userId != ui.m_self.userId)
+        {
+            ui.m_profileBusy = false;
+            ui.Controls();
+            ui.MessageBox(L"无法读取当前签名，请稍后重试。", L"切换状态", MB_OK | MB_ICONWARNING);
+            return;
+        }
+        const std::string status =
+            cmd == Cmd::Away                      ? "away"
+            : cmd == Cmd::Busy || cmd == Cmd::Dnd ? "busy"
+            : cmd == Cmd::Invisible
+                ? "offline"
+                : "online";
+        const auto signature = me.user.statusText;
+        ui.m_api->SetStatus(status, signature, ui.Bind([cmd, status, signature](CMainDlg& owner, const Action& result) {
+            if (owner.Invalid(result.sessionInvalid))
+                return;
+            owner.m_profileBusy = false;
+            owner.Controls();
+            if (!result.success)
+            {
+                owner.MessageBox(L"服务器未能保存状态，请稍后重试。", L"切换状态", MB_OK | MB_ICONWARNING);
+                return;
+            }
+            owner.m_self.status = status;
+            owner.m_self.statusText = signature;
+            owner.m_statusAlias = cmd;
+            owner.GetDlgItem(IDC_PROFILE)->Invalidate(FALSE);
+            owner.ReconcileFlashes();
+            owner.Status(status == "busy" ? L"已暂停消息提醒" : L"已更新在线状态");
+        }));
+    }));
+}
+
+void CMainDlg::RunTrayCommand(TrayMenu::Command cmd)
+{
+    using Cmd = TrayMenu::Command;
+    if (!m_ready || m_closing || !IsWindowEnabled() || (m_trayLock.Locked() && cmd != Cmd::Open && cmd != Cmd::Exit))
+        return;
+    switch (cmd)
+    {
+    case Cmd::Online:
+    case Cmd::Available:
+    case Cmd::Away:
+    case Cmd::Busy:
+    case Cmd::Dnd:
+    case Cmd::Invisible:
+        return SetTrayStatus(cmd);
+    case Cmd::Offline:
+        if (MessageBox(
+                L"离线会注销当前账号并返回登录页，未发送的草稿和传输任务将丢失。继续吗？", L"离线",
+                MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2) == IDYES &&
+            !m_closing)
+        {
+            m_closing = true;
+            EndDialog(ID_SWITCH);
+        }
+        return;
+    case Cmd::More:
+        RestoreWindow();
+        return EditProfile();
+    case Cmd::Sound:
+        m_preferences.soundEnabled = !m_preferences.soundEnabled;
+        return SavePreferences();
+    case Cmd::Flash:
+        m_preferences.flashEnabled = !m_preferences.flashEnabled;
+        ReconcileFlashes();
+        return SavePreferences();
+    case Cmd::Lock:
+        if (m_tray && m_trayLock.Lock(this) && !m_closing)
+        {
+            HideToTray();
+            UpdateFlashIcon();
+        }
+        return;
+    case Cmd::Screenshot:
+        return Screenshot();
+    case Cmd::Transfer:
+        RestoreWindow();
+        if (m_room.roomId.empty() || m_search || m_denied || m_room.encrypted)
+        {
+            Status(L"请先打开可发送文件的会话，再按 Ctrl+Alt+T 选择文件。", true);
+            return;
+        }
+        return Choose(false);
+    case Cmd::Mini:
+        RestoreWindow();
+        return ToggleMini();
+    case Cmd::Open:
+        RestoreWindow();
+        if (m_mini && !m_trayLock.Locked() && !m_closing)
+            ToggleMini();
+        return;
+    case Cmd::Exit:
+        return ExitClient();
+    case Cmd::None:
+        return;
+    }
 }
 
 void CMainDlg::SavePreferences()
@@ -163,6 +288,7 @@ void CMainDlg::Mute(const std::string& id, bool contact)
     const bool enable = !values.erase(id);
     if (enable)
         values.insert(id);
+    ReconcileFlashes();
     ShowRooms();
     Status(
         std::wstring(contact ? L"该联系人的消息" : L"该会话") +
@@ -193,8 +319,9 @@ void CMainDlg::ChannelMenu(CPoint point)
         return;
     CMenu menu;
     menu.CreatePopupMenu();
-    menu.AppendMenu(MF_STRING, 3, c.type == Channel::TYPE_DIRECT ? L"私聊信息与成员…" : L"群信息与成员…");
+    menu.AppendMenu(MF_STRING, 3, c.type == Channel::TYPE_DIRECT ? L"私聊设置" : L"群聊设置");
     menu.AppendMenu(MF_SEPARATOR);
+    menu.AppendMenu(MF_STRING | (m_preferences.pinnedRooms.count(c.roomId) ? MF_CHECKED : 0), 4, L"设为置顶");
     menu.AppendMenu(MF_STRING | (m_preferences.mutedRooms.count(c.roomId) ? MF_CHECKED : 0), 1, L"此会话免打扰");
     if (c.type == Channel::TYPE_DIRECT && !c.peerId.empty() && c.peerId != m_self.userId)
         menu.AppendMenu(
@@ -204,8 +331,43 @@ void CMainDlg::ChannelMenu(CPoint point)
         Mute(c.roomId, false);
     if (cmd == 2)
         Mute(c.peerId, true);
+    if (cmd == 4 && !m_closing)
+        Pin(c.roomId);
     if (cmd == 3 && !m_closing)
-        GroupDialog(c);
+    {
+        if (c.roomId != m_room.roomId)
+        {
+            const auto& source = m_browsing ? m_catalog : m_rooms;
+            const auto target =
+                std::find_if(source.begin(), source.end(), [&](const auto& r) { return r.roomId == c.roomId; });
+            if (target == source.end())
+                return;
+            Switch(*target);
+            ShowRooms(c.roomId);
+        }
+        if (c.roomId == m_room.roomId)
+            ShowDrawer(true);
+    }
+}
+
+bool CMainDlg::CanAlert(const std::string& room, const std::string& sender) const
+{
+    if (!m_preferences.notifications || m_closing || m_self.status == "busy" || sender == m_self.userId)
+        return false;
+    if (m_preferences.mutedRooms.count(room) || m_preferences.mutedUsers.count(sender))
+        return false;
+    auto it = std::find_if(m_rooms.begin(), m_rooms.end(), [&](const Channel& c) { return c.roomId == room; });
+    if (m_preferences.directOnly && (it == m_rooms.end() || it->type != Channel::TYPE_DIRECT))
+        return false;
+    if (it != m_rooms.end() && Muted(*it))
+        return false;
+    if (room == m_room.roomId && Muted(m_room))
+        return false;
+    if (room.empty() && (!m_preferences.mutedRooms.empty() || !m_preferences.mutedUsers.empty()))
+        return false;
+    if (sender.empty() && !m_preferences.mutedUsers.empty() && (it == m_rooms.end() || it->peerId.empty()))
+        return false;
+    return true;
 }
 
 void CMainDlg::Alert(
@@ -213,48 +375,46 @@ void CMainDlg::Alert(
     const std::string& sender,
     const std::string& id,
     std::wstring title,
-    std::wstring body)
+    std::wstring body,
+    bool mentioned,
+    const std::string& username)
 {
     // 当前会话增量、其他会话的 DDP 通知、断线后的未读变化都走同一出口。
-    if (!m_preferences.notifications || m_closing || m_self.status == "busy" || sender == m_self.userId ||
-        (Focused() && room == m_room.roomId && !m_search && m_view.AtEnd()))
-        return;
-    if (m_preferences.mutedRooms.count(room) || m_preferences.mutedUsers.count(sender))
-        return;
-    auto it = std::find_if(m_rooms.begin(), m_rooms.end(), [&](const Channel& c) { return c.roomId == room; });
-    if (m_preferences.directOnly && (it == m_rooms.end() || it->type != Channel::TYPE_DIRECT))
-        return;
-    if (it != m_rooms.end() && Muted(*it))
-        return;
-    if (room == m_room.roomId && Muted(m_room))
-        return;
-    if (room.empty() && (!m_preferences.mutedRooms.empty() || !m_preferences.mutedUsers.empty()))
-        return;
-    if (sender.empty() && !m_preferences.mutedUsers.empty() && (it == m_rooms.end() || it->peerId.empty()))
-        return;
+    // 先去重再更新角标，避免已读后收到同一条推送又重新点亮。免打扰不影响未读。
     if (m_notified.size() >= 1024)
         m_notified.clear();
     if (!id.empty() && !m_notified.insert(id).second)
         return;
+    if (mentioned && (m_live || room == m_room.roomId))
+        MarkMention(room);
+    if (!CanAlert(room, sender) || (Focused() && room == m_room.roomId && !m_search && m_view.AtEnd()))
+        return;
+    // Toast 合并时仍应定位最后一条消息的发送者。
+    FlashMessage(room, sender, id, username);
     const auto now = GetTickCount64();
-    auto& last = m_lastAlert[room];
-    if (last && now - last < 1500)
+    // 普通消息的限流窗口内允许一次个人提及，连续提及仍然合并。
+    auto& [last, wasMention] = m_lastAlert[room];
+    if (last && now - last < 1500 && (!mentioned || wasMention))
         return;
     last = now;
-    if (!m_preferences.previews)
+    wasMention = mentioned;
+    const bool preview = m_preferences.previews && !m_trayLock.Locked();
+    if (!preview)
     {
         title = L"Rocket.Chat";
         body = L"收到新消息";
     }
     if (title.empty())
         title = L"Rocket.Chat";
+    if (mentioned && preview)
+        title = L"有人 @ 你  ·  " + title;
     if (body.empty())
         body = L"收到新消息";
     auto open = [room, weak = std::weak_ptr<Mailbox>(m_box)] {
         if (auto box = weak.lock())
             box->Post([room](CMainDlg& ui) { ui.RestoreWindow(room); });
     };
-    if (Desktop::Toast(title, body, open))
+    if (Desktop::Toast(title, body, open, m_preferences.soundEnabled))
         return;
     if (m_tray)
     {
@@ -263,6 +423,8 @@ void CMainDlg::Alert(
         icon.uID = 1;
         icon.uFlags = NIF_INFO;
         icon.dwInfoFlags = NIIF_INFO | NIIF_RESPECT_QUIET_TIME;
+        if (!m_preferences.soundEnabled)
+            icon.dwInfoFlags |= NIIF_NOSOUND;
         CopyLine(icon.szInfoTitle, _countof(icon.szInfoTitle), title);
         CopyLine(icon.szInfo, _countof(icon.szInfo), body);
         if (::Shell_NotifyIcon(NIM_MODIFY, &icon))

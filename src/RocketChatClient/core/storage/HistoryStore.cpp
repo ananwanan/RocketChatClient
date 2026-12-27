@@ -155,14 +155,14 @@ Bytes Pack(const Message& m)
     // Never serialize a complete REST response, signed file URL or session credentials.
     Json record = Json::array(
         {m.text, m.sender.userId, m.sender.username, m.sender.displayName, m.isSystem, m.isEdited, m.threadId,
-         m.replyCount, m.attachment, m.quotedText});
+         m.replyCount, m.attachment, m.quotedText, m.caption, m.mentions});
     return Json::to_cbor(record);
 }
 
 bool Unpack(Message& m, const Bytes& bytes)
 {
     auto record = Json::from_cbor(bytes, true, false);
-    if (!record.is_array() || (record.size() != 9 && record.size() != 10))
+    if (!record.is_array() || (record.size() != 9 && record.size() != 10 && record.size() != 12))
         return false;
     record.at(0).get_to(m.text);
     record.at(1).get_to(m.sender.userId);
@@ -173,8 +173,13 @@ bool Unpack(Message& m, const Bytes& bytes)
     record.at(6).get_to(m.threadId);
     record.at(7).get_to(m.replyCount);
     record.at(8).get_to(m.attachment);
-    if (record.size() == 10)
+    if (record.size() >= 10)
         record.at(9).get_to(m.quotedText);
+    if (record.size() == 12)
+    {
+        record.at(10).get_to(m.caption);
+        record.at(11).get_to(m.mentions);
+    }
     return true;
 }
 
@@ -362,7 +367,7 @@ void AddTerm(Query& add, long long id, const Message& m)
 {
     add.Reset();
     add.Bind(1, id);
-    add.Bind(2, m.text + "\n" + m.attachment);
+    add.Bind(2, m.Content() + "\n" + m.attachment);
     add.Step();
 }
 

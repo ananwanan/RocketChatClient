@@ -5,6 +5,7 @@
 #include <nlohmann/json.hpp>
 
 #include <string>
+#include <utility>
 #include <vector>
 
 /// \brief Rocket.Chat 消息模型（core 层，C1）。
@@ -29,6 +30,7 @@ struct Message
     long long updatedMs = 0;
     std::string threadId;
     std::string attachment;
+    std::string caption;  ///< 文件说明，与可编辑的 msg 分开保存
     std::string filePath;
     std::string mime;
     std::string quotedText;  ///< 原生引用附件中的作者与内容
@@ -40,13 +42,21 @@ struct Message
     };
     /// 依据附件类型和扩展名决定可用操作，实际解码仍需检查文件内容。
     Media MediaType() const;
+    /// 消息正文与不重复的附件说明，保留原始 Markdown 文本。
+    std::string Content() const;
     /// 仅返回当前站点的上传路径，不保留查询凭据或片段。
     std::string UploadPath(const std::string& server) const;
     /// 提取可由用户主动打开的 HTTP(S) 链接，保留出现顺序。
     std::vector<std::string> WebLinks() const;
+    std::vector<std::pair<std::string, std::string>> mentions;  ///< 服务器提及对象的 _id 和 username
+    /// 判断他人消息是否提及当前用户。优先使用服务器标识，缺少提及信息时再检查正文。
+    bool Mentions(const std::string& userId, const std::string& username) const;
     bool removed = false;
     bool encrypted = false;
 
     /// \brief 宽容解析服务器消息对象；非对象时返回空消息（messageId 为空）。
     static Message FromJson(const nlohmann::json& messageJson);
+
+    /// 解析 DDP 用户通知的 payload，缺少消息正文时使用通知预览。
+    static Message FromNotification(const nlohmann::json& payload, const std::string& preview);
 };

@@ -35,6 +35,29 @@ namespace
 
 /// \brief 自定义消息：登录结果由 CHttpClient 工作线程 PostMessage 回 UI 线程。
 constexpr UINT WM_APP_LOGIN_RESULT = WM_APP + 0x200;
+constexpr int FIELD_TOP = 96, FIELD_STEP = 74;
+
+// 保留可编辑组合框原有的文本子窗口、历史下拉列表和键盘处理，只替换外围边框与下拉箭头。
+LRESULT CALLBACK PaintServerCombo(HWND combo, UINT message, WPARAM wp, LPARAM lp, UINT_PTR id, DWORD_PTR)
+{
+    if (message == WM_NCDESTROY)
+        ::RemoveWindowSubclass(combo, PaintServerCombo, id);
+    COMBOBOXINFO info{sizeof(info)};
+    if ((message != WM_PAINT && message != WM_PRINTCLIENT) || !::GetComboBoxInfo(combo, &info) || !info.hwndItem)
+        return ::DefSubclassProc(combo, message, wp, lp);
+    PAINTSTRUCT paint{};
+    const auto hdc = message == WM_PAINT ? ::BeginPaint(combo, &paint) : reinterpret_cast<HDC>(wp);
+    CRect bounds;
+    ::GetClientRect(combo, &bounds);
+    const auto saved = ::SaveDC(hdc);
+    ::ExcludeClipRect(hdc, info.rcItem.left, info.rcItem.top, info.rcItem.right, info.rcItem.bottom);
+    CDC::FromHandle(hdc)->FillSolidRect(bounds, Theme::Panel);
+    Theme::Icon(hdc, info.rcButton, L'\uf078', Theme::Secondary);
+    ::RestoreDC(hdc, saved);
+    if (message == WM_PAINT)
+        ::EndPaint(combo, &paint);
+    return 0;
+}
 
 /// \brief 堆载的登录结果：工作线程 new、UI 线程经消息取出后 delete。
 ///        PostMessage 失败（对话框已销毁）时由工作线程就地释放，无泄漏/悬空。
@@ -80,23 +103,122 @@ CLoginDlg::CLoginDlg(RocketChatClientApi* api, CWnd* pParent, const std::wstring
 
 BEGIN_MESSAGE_MAP(CLoginDlg, CDialogEx)
     ON_NOTIFY_RANGE(NM_CUSTOMDRAW, IDOK, IDCANCEL, &CLoginDlg::OnDrawButton)
+    ON_NOTIFY_RANGE(NM_CUSTOMDRAW, IDC_REMEMBER_CHECK, IDC_REMEMBER_CHECK, &CLoginDlg::OnDrawButton)
+    ON_CONTROL_RANGE(EN_SETFOCUS, IDC_USERNAME_EDIT, IDC_PASSWORD_EDIT, &CLoginDlg::OnFieldFocus)
+    ON_CONTROL_RANGE(EN_KILLFOCUS, IDC_USERNAME_EDIT, IDC_PASSWORD_EDIT, &CLoginDlg::OnFieldFocus)
+    ON_CONTROL_RANGE(CBN_SETFOCUS, IDC_SERVER_URL_COMBO, IDC_SERVER_URL_COMBO, &CLoginDlg::OnFieldFocus)
+    ON_CONTROL_RANGE(CBN_KILLFOCUS, IDC_SERVER_URL_COMBO, IDC_SERVER_URL_COMBO, &CLoginDlg::OnFieldFocus)
     ON_MESSAGE(WM_APP_LOGIN_RESULT, &CLoginDlg::OnLoginResult)
+    ON_WM_PAINT()
     ON_WM_CTLCOLOR()
     ON_CBN_SELCHANGE(IDC_SERVER_URL_COMBO, &CLoginDlg::OnServerSelect)
     ON_CBN_EDITCHANGE(IDC_SERVER_URL_COMBO, &CLoginDlg::OnServerEdit)
     ON_EN_CHANGE(IDC_USERNAME_EDIT, &CLoginDlg::OnUserEdit)
 END_MESSAGE_MAP()
 
-void CLoginDlg::OnDrawButton(UINT, NMHDR* header, LRESULT* result)
+void CLoginDlg::OnFieldFocus(UINT)
 {
-    *result = Theme::DrawButton(*reinterpret_cast<NMCUSTOMDRAW*>(header));
+    Invalidate(FALSE);
+}
+
+void CLoginDlg::OnPaint()
+{
+    CPaintDC dc(this);
+    const auto hdc = dc.GetSafeHdc();
+    CRect mark(28, 21, 66, 59);
+    Theme::Round(hdc, mark, 11, Theme::Primary);
+    mark.DeflateRect(7, 7);
+    Theme::Symbol(hdc, mark, IDC_CHATS, RGB(255, 255, 255));
+    const auto focus = ::GetFocus();
+    int top = FIELD_TOP;
+    for (int id : {IDC_SERVER_URL_COMBO, IDC_USERNAME_EDIT, IDC_PASSWORD_EDIT})
+    {
+        const auto field = GetDlgItem(id)->GetSafeHwnd();
+        const bool active = focus == field || ::IsChild(field, focus);
+        CRect bounds(28, top, 356, top + 40);
+        Theme::Round(hdc, bounds, 9, active ? Theme::Accent : Theme::Panel);
+        bounds.DeflateRect(1, 1);
+        Theme::Round(hdc, bounds, 8, Theme::Panel);
+        top += FIELD_STEP;
+    }
+}
+
+void CLoginDlg::OnDrawButton(UINT id, NMHDR* header, LRESULT* result)
+{
+    const auto& draw = *reinterpret_cast<NMCUSTOMDRAW*>(header);
+    if (id != IDC_REMEMBER_CHECK)
+    {
+        *result = Theme::DrawButton(draw);
+        return;
+    }
+    *result = CDRF_DODEFAULT;
+    if (!Theme::Dark || draw.dwDrawStage != CDDS_PREPAINT)
+        return;
+    const bool checked = IsDlgButtonChecked(id) == BST_CHECKED;
+    const bool enabled = !!::IsWindowEnabled(header->hwndFrom);
+    const auto ink = enabled ? Theme::Ink : Theme::Secondary;
+    const auto edge = draw.uItemState & (CDIS_HOT | CDIS_FOCUS) ? Theme::Accent : Theme::Secondary;
+    auto dc = CDC::FromHandle(draw.hdc);
+    const int saved = dc->SaveDC();
+    dc->FillSolidRect(&draw.rc, Theme::Surface);
+    CRect box(0, 5, 16, 21);
+    Theme::Round(draw.hdc, box, 5, checked && enabled ? Theme::Primary : edge);
+    if (checked)
+        Theme::Icon(draw.hdc, box, L'\uf00c', RGB(255, 255, 255));
+    else
+    {
+        box.DeflateRect(1, 1);
+        Theme::Round(draw.hdc, box, 4, Theme::Surface);
+    }
+    CRect text(draw.rc);
+    text.left += 24;
+    CString label;
+    GetDlgItemText(id, label);
+    dc->SetBkMode(TRANSPARENT);
+    dc->SelectObject(GetFont());
+    dc->SetTextColor(ink);
+    dc->DrawText(label, text, DT_SINGLELINE | DT_VCENTER);
+    dc->RestoreDC(saved);
+    *result = CDRF_SKIPDEFAULT;
 }
 
 BOOL CLoginDlg::OnInitDialog()
 {
     CDialogEx::OnInitDialog();
+    Theme::SetDark(true);
     Theme::Apply(*this);
     m_filling = true;
+    ModifyStyle(0, WS_CLIPCHILDREN);
+    CRect frame(0, 0, 384, 444);
+    ::AdjustWindowRectEx(&frame, GetStyle(), FALSE, GetExStyle());
+    SetWindowPos(nullptr, 0, 0, frame.Width(), frame.Height(), SWP_NOMOVE | SWP_NOZORDER);
+    GetDlgItem(IDC_STATIC_TITLE)->MoveWindow(78, 28, 278, 28);
+    int top = FIELD_TOP;
+    for (auto child = GetWindow(GW_CHILD); child; child = child->GetNextWindow())
+    {
+        if (LOWORD(child->GetDlgCtrlID()) == 0xffff)
+        {
+            child->MoveWindow(28, top - 23, 328, 20);
+            top += FIELD_STEP;
+        }
+    }
+    auto server = GetDlgItem(IDC_SERVER_URL_COMBO);
+    server->MoveWindow(38, FIELD_TOP + 8, 308, 188);
+    if (Theme::Dark)
+        ::SetWindowSubclass(server->GetSafeHwnd(), PaintServerCombo, 1, 0);
+    top = FIELD_TOP;
+    for (int id : {IDC_USERNAME_EDIT, IDC_PASSWORD_EDIT})
+    {
+        auto field = GetDlgItem(id);
+        field->ModifyStyleEx(WS_EX_CLIENTEDGE, 0, SWP_FRAMECHANGED);
+        field->ModifyStyle(WS_BORDER, 0, SWP_FRAMECHANGED);
+        top += FIELD_STEP;
+        field->MoveWindow(40, top + 10, 304, 22);
+    }
+    GetDlgItem(IDC_REMEMBER_CHECK)->MoveWindow(28, 296, 110, 26);
+    GetDlgItem(IDC_STATUS_TEXT)->MoveWindow(28, 330, 328, 46);
+    GetDlgItem(IDCANCEL)->MoveWindow(28, 378, 100, 40);
+    GetDlgItem(IDOK)->MoveWindow(138, 378, 218, 40);
 
     // 窗口图标与主窗口一致（任务栏显示）
     HICON hIcon = ::LoadIcon(AfxGetInstanceHandle(), MAKEINTRESOURCE(IDR_MAINFRAME));
@@ -441,13 +563,17 @@ void CLoginDlg::PersistSuccess(
 
 HBRUSH CLoginDlg::OnCtlColor(CDC* pDC, CWnd* pWnd, UINT nCtlColor)
 {
-    HBRUSH hbr = CDialogEx::OnCtlColor(pDC, pWnd, nCtlColor);
-    if (nCtlColor == CTLCOLOR_STATIC && pWnd != nullptr && pWnd->GetDlgCtrlID() == IDC_STATUS_TEXT)
+    const auto fallback = CDialogEx::OnCtlColor(pDC, pWnd, nCtlColor);
+    const int id = pWnd ? pWnd->GetDlgCtrlID() : 0;
+    const bool field = id == IDC_SERVER_URL_COMBO || id == IDC_USERNAME_EDIT || id == IDC_PASSWORD_EDIT;
+    const auto hbr = Theme::ControlColor(pDC, field ? CTLCOLOR_EDIT : nCtlColor, fallback);
+    if (id == IDC_STATUS_TEXT)
     {
-        // 状态栏：错误红色、信息灰色；背景透明（沿用对话框底色画刷）
-        pDC->SetTextColor(m_statusIsError ? RGB(192, 0, 0) : RGB(96, 96, 96));
-        pDC->SetBkMode(TRANSPARENT);
+        const auto error = Theme::Dark ? RGB(255, 131, 126) : RGB(179, 38, 38);
+        pDC->SetTextColor(m_statusIsError ? error : Theme::Secondary);
     }
+    else if (Theme::Dark && (LOWORD(id) == 0xffff || (field && !pWnd->IsWindowEnabled())))
+        pDC->SetTextColor(Theme::Secondary);
     return hbr;
 }
 

@@ -11,6 +11,7 @@
     </ProjectConfiguration>
   </ItemGroup>
   <PropertyGroup Label="Globals">
+    <VcpkgEnabled>false</VcpkgEnabled>
     <VCProjectVersion>17.0</VCProjectVersion>
     <Keyword>MFCProj</Keyword>
     <ProjectGuid>{7A3C9E12-4B6D-4F8A-9C2E-1D5F8A3B6C4E}</ProjectGuid>
@@ -332,6 +333,7 @@
       <PreprocessorDefinitions>CMARK_GFM_STATIC_DEFINE;CMARK_GFM_EXTENSIONS_STATIC_DEFINE;_CRT_SECURE_NO_WARNINGS;_CRT_NONSTDC_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
     <ClCompile Include="..\..\third_party\cmark-gfm-0.29.0.gfm.14\src\render.c">
+      <ObjectFileName>$(IntDir)CmarkRender.obj</ObjectFileName>
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <AdditionalIncludeDirectories>$(CmarkIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <CompileAs>CompileAsC</CompileAs>
@@ -430,6 +432,7 @@
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="core\ddp\DdpClient.h" />
+    <ClInclude Include="core\ddp\DdpSubscriptions.h" />
     <ClInclude Include="core\net\MediaQueue.h" />
     <ClInclude Include="app\Desktop.h" />
     <ClInclude Include="pch.h" />
@@ -446,8 +449,13 @@
     <ClInclude Include="core\model\Message.h" />
     <ClInclude Include="core\api\RocketChatClientApi.h" />
     <ClInclude Include="ui\Emoji.h" />
+    <ClInclude Include="ui\EmojiPicker.h" />
     <ClInclude Include="ui\Theme.h" />
+    <ClInclude Include="ui\ChatLayout.h" />
     <ClInclude Include="ui\MainDlg.h" />
+    <ClInclude Include="ui\TrayMenu.h" />
+    <ClInclude Include="ui\TrayLock.h" />
+    <ClInclude Include="ui\TrayAlerts.h" />
     <ClInclude Include="ui\LoginDlg.h" />
     <ClInclude Include="ui\AutoLoginDlg.h" />
     <ClInclude Include="ui\ChannelListCtrl.h" />
@@ -466,13 +474,33 @@
     <ClCompile Include="app\Desktop.cpp">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
     </ClCompile>
+    <ClCompile Include="ui\MainShell.cpp" />
+    <ClCompile Include="ui\MainDrawer.cpp" />
+    <ClCompile Include="ui\MainMembers.cpp" />
+    <ClCompile Include="ui\Symbols.cpp" />
+    <ClCompile Include="ui\ChatLayout.c"><PrecompiledHeader>NotUsing</PrecompiledHeader></ClCompile>
     <ClCompile Include="ui\MainCompose.cpp" />
     <ClCompile Include="ui\MainMedia.cpp" />
     <ClCompile Include="ui\MainProfile.cpp" />
     <ClCompile Include="ui\MainGroup.cpp" />
     <ClCompile Include="ui\MainTray.cpp" />
+    <ClCompile Include="ui\MainTrayFlash.cpp" />
+    <ClCompile Include="ui\TrayMenu.cpp" />
+    <ClCompile Include="ui\TrayLock.cpp" />
+    <ClCompile Include="ui\MainScreenshot.cpp" />
     <ClCompile Include="ui\Emoji.cpp" />
-    <ClCompile Include="ui\MathLayout.cpp" />
+    <ClCompile Include="ui\EmojiPicker.cpp" />
+    <ClInclude Include="core\util\ImageCodec.h" />
+    <ClCompile Include="core\util\ImageCodec.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <PreprocessorDefinitions>$(LodePngDefines);%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+    <ClCompile Include="ui\MathLayout.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <LanguageStandard>stdcpp17</LanguageStandard>
+      <AdditionalIncludeDirectories>$(MicroTeXIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <PreprocessorDefinitions>$(MicroTeXDefines);%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
     <ClInclude Include="ui\MathLayout.h" />
     <ClCompile Include="ui\Theme.cpp" />
     <ClCompile Include="ui\MainHistory.cpp" />

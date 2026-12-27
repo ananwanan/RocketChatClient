@@ -1,5 +1,5 @@
 ﻿// RocketChatClientTests：core 层单元测试入口。
-// 独立 exe，不依赖 MFC 与任何第三方库（断言宏见 test_assert.h）。
+// 独立 exe，不依赖 MFC，第三方源码随仓库编译（断言宏见 test_assert.h）。
 // 构建：msbuild src\RocketChatClient\RocketChatClient.sln /p:Configuration=Debug /p:Platform=x64
 // 运行：build\x64\Debug\RocketChatClientTests.exe（全部通过时退出码为 0）
 
@@ -38,7 +38,16 @@ int RunApiTests();
 ///        返回该套件的失败断言数。
 int RunMessagePagerTests();
 
-/// \brief 公式定界、排版树和回退用例。
+/// 验证托盘提醒的会话顺序与清除条件。
+int RunTrayTests();
+
+/// 图片编解码和缩放测试。
+int RunImageTests();
+
+/// 弹出控件布局测试。
+int RunLayoutTests();
+
+/// 公式定界、内嵌排版和回退用例。
 int RunLatexTests();
 
 namespace
@@ -120,10 +129,18 @@ int main()
 
     std::printf("[test_api]\n");
     const int apiFailures = RunApiTests();
+    std::printf("[test_image]\n");
+    const int imageFailures = RunImageTests();
     ::RoUninitialize();
+
+    std::printf("[test_layout]\n");
+    const int layoutFailures = RunLayoutTests();
 
     std::printf("[test_messagepager]\n");
     const int pagerFailures = RunMessagePagerTests();
+
+    std::printf("[test_tray]\n");
+    const int trayFailures = RunTrayTests();
 
     std::printf("[test_latex]\n");
     const int latexFailures = RunLatexTests();
@@ -131,9 +148,9 @@ int main()
     const int total = testutil::AssertionCount();
     const int failed = testutil::FailureCount();
     std::printf(
-        "\n汇总：%d 条断言，%d 条失败（json:%d logger:%d config:%d credstore:%d httpclient:%d api:%d pager:%d latex:%d）\n",
+        "\n汇总：%d 条断言，%d 条失败（json:%d logger:%d config:%d credstore:%d httpclient:%d api:%d pager:%d tray:%d latex:%d image:%d layout:%d）\n",
         total, failed, jsonFailures, loggerFailures, configFailures, credstoreFailures, httpFailures, apiFailures,
-        pagerFailures, latexFailures);
+        pagerFailures, trayFailures, latexFailures, imageFailures, layoutFailures);
 
     return failed == 0 ? 0 : 1;
 }

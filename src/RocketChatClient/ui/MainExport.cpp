@@ -75,7 +75,7 @@ struct CMainDlg::ExportJob
                     {"id", m.messageId},          {"roomId", room},         {"time", date},
                     {"userId", m.sender.userId},  {"sender", sender},       {"text", m.text},
                     {"quote", m.quotedText},      {"threadId", m.threadId}, {"edited", m.isEdited},
-                    {"attachment", m.attachment}, {"mime", m.mime}};
+                    {"attachment", m.attachment}, {"mime", m.mime},         {"caption", m.caption}};
                 line = record.dump() + "\r\n";
             }
             else
@@ -83,8 +83,8 @@ struct CMainDlg::ExportJob
                 line = "[" + date + "] " + sender + (m.isEdited ? "（已编辑）" : "") + "\r\n";
                 if (!m.quotedText.empty())
                     line += "> " + m.quotedText + "\r\n";
-                if (!m.text.empty())
-                    line += m.text + "\r\n";
+                if (!m.text.empty() || !m.caption.empty())
+                    line += m.Content() + "\r\n";
                 if (!m.attachment.empty())
                     line += "[附件] " + m.attachment + "\r\n";
                 line += "\r\n";

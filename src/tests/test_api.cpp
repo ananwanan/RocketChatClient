@@ -37,6 +37,7 @@
 
 #include "test_assert.h"
 #include "core/api/RocketChatClientApi.h"
+#include "core/ddp/DdpSubscriptions.h"
 #include "core/model/Channel.h"
 #include "core/model/Message.h"
 #include "core/model/Timestamp.h"
@@ -206,6 +207,9 @@ public:
         std::lock_guard<std::mutex> lock(m_stateMutex);
         m_currentToken.clear();
     }
+
+    /// 开启 4.8 的订阅快照。默认关闭以继续覆盖旧三列表回退。
+    void ControlEnableInbox() { m_enableInbox = true; }
 
     /// \brief 更改登录端点接受的密码（模拟管理员改密 → 用旧凭据自动重登将失败）。
     void ControlSetPassword(const std::string& newPassword)
@@ -519,6 +523,18 @@ private:
         {
             // 回显请求体（验证请求体透传）
             Respond(socket, 200, "application/json", body.empty() ? "{}" : body);
+        }
+        else if (m_enableInbox && (path == "/api/v1/subscriptions.get" || path == "/api/v1/rooms.get"))
+        {
+            const bool ok = method == "GET" && IsValidAuth(headers);
+            Respond(
+                socket, ok ? 200 : 403, "application/json",
+                !ok ? R"({"success":false})"
+                : path == "/api/v1/subscriptions.get"
+                    ? R"({"success":true,"update":[{"_id":"SUB","rid":"R1","t":"p","unread":5,"userMentions":2}]})"
+                    : R"({"success":true,"update":[{"_id":"R1","t":"p","name":"team",
+                         "lastMessage":{"_id":"M1","u":{"_id":"other","name":"小林"},"ts":1700000100,
+                         "msg":"周五\r\n 见","mentions":[{"_id":"U-tester"}]}}]})");
         }
         else if (path == "/api/v1/channels.list")
         {
@@ -936,6 +952,7 @@ private:
     std::atomic<int> m_meHits{0};
     std::atomic<int> m_logoutHits{0};
     std::atomic<int> m_historyHits{0};
+    std::atomic<bool> m_enableInbox{false};
 
     // ---- 业务状态（m_stateMutex 保护）----
     mutable std::mutex m_stateMutex;
@@ -1686,6 +1703,55 @@ void TestChannelModelParsing()
         TEST_ASSERT_EQ(Channel::FromJson(j).unreadCount, 0);
     }
 
+    // 未知人数不能误报为零。房间名称保持原样，只有标题栏附加人数。
+    {
+        const auto room = Channel::FromJson({{"name", "摄影社"}, {"usersCount", 65}});
+        TEST_ASSERT_EQ(room.memberCount, 65);
+        TEST_ASSERT_EQ(room.DisplayName(), std::string("摄影社"));
+        TEST_ASSERT_EQ(Channel::FromJson({{"usersCount", 0}}).memberCount, 0);
+        TEST_ASSERT_EQ(Channel::FromJson({{"usersCount", -1}}).memberCount, -1);
+        TEST_ASSERT_EQ(Channel::FromJson({{"usersCount", "3"}}).memberCount, -1);
+        TEST_ASSERT_EQ(Channel::FromJson({{"usersCount", 4294967296LL}}).memberCount, -1);
+        TEST_ASSERT_EQ(Channel::FromJson(nlohmann::json::object()).memberCount, -1);
+    }
+
+    // 只有当前账号已订阅的非加密房间可以显示摘要。撤回、房间错配等情况要清除旧值。
+    {
+        auto room = Channel::FromJson(
+            nlohmann::json::parse(
+                R"({"_id":"DM","t":"d","lm":1700000200,"lastMessage":{"ts":1700000100,"msg":"hello"}})"));
+        TEST_ASSERT_EQ(room.lastMessageTsSec, 1700000200LL);
+        TEST_ASSERT(room.lastPreview.empty());
+        Message last = Message::FromJson(
+            nlohmann::json::parse(
+                R"({"rid":"DM","u":{"_id":"A","name":"Alice"},"file":{"name":"picture.jpg","description":"风景"}})"));
+        room.SetLastPreview(last);
+        TEST_ASSERT(room.lastPreview.empty());
+        room.subscribed = true;
+        room.SetLastPreview(last);
+        TEST_ASSERT_EQ(room.lastPreview, std::string("[图片]风景"));
+        room.encrypted = true;
+        room.SetLastPreview(last);
+        TEST_ASSERT(room.lastPreview.empty());
+        room.encrypted = false;
+        last.encrypted = true;
+        room.SetLastPreview(last);
+        TEST_ASSERT(room.lastPreview.empty());
+        last.encrypted = false;
+        last.removed = true;
+        room.SetLastPreview(last);
+        TEST_ASSERT(room.lastPreview.empty());
+        last.removed = false;
+        last.roomId = "elsewhere";
+        room.SetLastPreview(last);
+        TEST_ASSERT(room.lastPreview.empty());
+        last.roomId = "DM";
+        last.attachment.clear();
+        last.text = std::string(239, 'a') + "完成";
+        room.SetLastPreview(last);
+        TEST_ASSERT_EQ(room.lastPreview, std::string(239, 'a') + "完");
+    }
+
     // 非对象 / 空对象 → 空频道（roomId 为空）
     {
         TEST_ASSERT(Channel::FromJson(nlohmann::json(nullptr)).roomId.empty());
@@ -1800,6 +1866,156 @@ void TestMessageModelParsing()
     {
         TEST_ASSERT(Message::FromJson(nlohmann::json(nullptr)).messageId.empty());
         TEST_ASSERT(Message::FromJson(nlohmann::json("str")).messageId.empty());
+    }
+}
+
+void TestImageCaption()
+{
+    auto data = nlohmann::json::parse(R"({
+        "_id":"photo1", "u":{"_id":"author"}, "msg":"请看原图",
+        "file":{"name":"pic.png","type":"image/png"},
+        "attachments":[
+            {"message_link":"https://example.org/msg","text":"被引用的消息"},
+            {"image_url":"/file-upload/id/pic.png","description":"第一行\n第二行"}
+        ]
+    })");
+    auto m = Message::FromJson(data);
+    TEST_ASSERT(m.MediaType() == Message::Media::Image);
+    TEST_ASSERT_EQ(m.attachment, std::string("pic.png"));
+    TEST_ASSERT_EQ(m.quotedText, std::string("被引用的消息"));
+    TEST_ASSERT_EQ(m.text, std::string("请看原图"));
+    TEST_ASSERT_EQ(m.Content(), std::string("请看原图\n第一行\n第二行"));
+    data["msg"] = "";
+    auto& image = data["attachments"][1];
+    image["text"] = image["description"];
+    TEST_ASSERT_EQ(Message::FromJson(data).Content(), std::string("第一行\n第二行"));
+    image.erase("description");
+    TEST_ASSERT_EQ(Message::FromJson(data).Content(), std::string("第一行\n第二行"));
+    data["msg"] = image["text"];
+    TEST_ASSERT(Message::FromJson(data).caption.empty());
+    image.erase("image_url");
+    image["description"] = "没有下载链接";
+    TEST_ASSERT_EQ(Message::FromJson(data).caption, std::string("没有下载链接"));
+    data["attachments"] = nullptr;
+    data["file"]["description"] = "文件说明";
+    TEST_ASSERT_EQ(Message::FromJson(data).caption, std::string("文件说明"));
+    for (const auto type : {"rm", "e2e"})
+    {
+        data["t"] = type;
+        TEST_ASSERT(Message::FromJson(data).caption.empty());
+    }
+}
+
+void TestNotificationPayload()
+{
+    auto payload = nlohmann::json::parse(R"({
+        "rid":"R", "_id":"M", "sender":{"_id":"alice-id","username":"alice"},
+        "message":{"msg":"消息正文","mentions":[{"_id":"self"}]}
+    })");
+    auto m = Message::FromNotification(payload, "通知预览");
+    TEST_ASSERT(m.roomId == "R" && m.messageId == "M");
+    TEST_ASSERT(m.sender.userId == "alice-id" && m.sender.username == "alice");
+    TEST_ASSERT(m.text == "消息正文" && m.Mentions("self", "me"));
+
+    payload.erase("message");
+    m = Message::FromNotification(payload, "@me 你好");
+    TEST_ASSERT(m.sender.username == "alice" && !m.isSystem);
+    TEST_ASSERT(m.text == "@me 你好" && m.Mentions("self", "me"));
+
+    payload = nlohmann::json::parse(R"({
+        "sender":{"_id":"bob-id"},
+        "message":{"rid":"R2","_id":"M2","u":{"_id":"bob-id","username":"bob"}}
+    })");
+    m = Message::FromNotification(payload, "");
+    TEST_ASSERT(m.roomId == "R2" && m.messageId == "M2");
+    TEST_ASSERT(m.sender.userId == "bob-id" && m.sender.username == "bob");
+
+    payload["sender"]["_id"] = "alice-id";
+    m = Message::FromNotification(payload, "");
+    TEST_ASSERT(m.sender.userId == "alice-id" && m.sender.username.empty());
+    payload["sender"]["username"] = "alice";
+    m = Message::FromNotification(payload, "");
+    TEST_ASSERT(m.sender.userId == "alice-id" && m.sender.username == "alice");
+    payload["sender"].erase("_id");
+    m = Message::FromNotification(payload, "");
+    TEST_ASSERT(m.sender.userId == "bob-id" && m.sender.username == "bob");
+    payload["sender"] = nullptr;
+    m = Message::FromNotification(payload, "");
+    TEST_ASSERT(m.sender.userId == "bob-id" && m.sender.username == "bob");
+    m = Message::FromNotification(nullptr, "@me");
+    TEST_ASSERT(m.isSystem && m.sender.username.empty() && !m.Mentions("self", "me"));
+}
+
+void TestPersonalMentions()
+{
+    // ID 优先，避免用户改名后把其他人的消息当作个人提及。
+    auto json = nlohmann::json::parse(R"({
+        "u":{"_id":"other"}, "msg":"@ananwanan",
+        "mentions":[null, {}, {"_id":"self","username":"oldname"}, {"username":"alice"}]
+    })");
+    auto m = Message::FromJson(json);
+    TEST_ASSERT_EQ(m.mentions.size(), size_t(2));
+    TEST_ASSERT(m.Mentions("self", "newname"));
+    TEST_ASSERT(m.Mentions("alice-id", "Alice"));
+    TEST_ASSERT(!m.Mentions("another-id", "oldname"));
+    TEST_ASSERT(!m.Mentions("another-id", "ananwanan"));
+    TEST_ASSERT(!m.Mentions("other", "alice"));
+    TEST_ASSERT(!m.Mentions("", ""));
+    json["mentions"] = nlohmann::json::array();
+    m = Message::FromJson(json);
+    for (const auto text :
+         {"@ananwanan", "请 @AnanWanan，看下", "(@ananwanan)", "@ananwanan.", "> @ananwanan\n@ananwanan 你好",
+          "`code` @ananwanan"})
+    {
+        m.text = text;
+        TEST_ASSERT(m.Mentions("self", "ananwanan"));
+    }
+    for (const auto text :
+         {"@ananwanan2", "@ananwanan.other", "@ananwanan-2", "@ananwanan_test", "me@ananwanan",
+          "https://host/@ananwanan", "@@ananwanan", "\\@ananwanan", "> @ananwanan", "`@ananwanan`",
+          "```txt\n@ananwanan\n```", "@all @here"})
+    {
+        m.text = text;
+        TEST_ASSERT(!m.Mentions("self", "ananwanan"));
+    }
+    m.text = "@an.an-01 你好";
+    TEST_ASSERT(m.Mentions("self", "an.an-01"));
+    m.text.clear();
+    m.caption = m.quotedText = "@ananwanan";
+    TEST_ASSERT(!m.Mentions("self", "ananwanan"));
+    for (const auto type : {"rm", "e2e"})
+    {
+        json["t"] = type;
+        TEST_ASSERT(!Message::FromJson(json).Mentions("self", "ananwanan"));
+    }
+    json.erase("t");
+    json.erase("u");
+    TEST_ASSERT(!Message::FromJson(json).Mentions("self", "ananwanan"));
+
+    const auto onlyMention = Channel::FromJson({{"userMentions", 2}, {"unread", 0}});
+    TEST_ASSERT_EQ(onlyMention.userMentions, 2);
+    TEST_ASSERT_EQ(onlyMention.unreadCount, 2);
+    TEST_ASSERT(Channel::FromJson({{"groupMentions", 1}}).userMentions == 0);
+    TEST_ASSERT(Channel::FromJson({{"userMentions", -1}}).userMentions == 0);
+    TEST_ASSERT(Channel::FromJson({{"userMentions", "invalid"}}).userMentions == 0);
+
+    TestEnv env;
+    if (!env.Start())
+        return;
+    env.server.ControlEnableInbox();
+    DoLogin(env.api, "tester", "secret");
+    const auto inbox = DoGetChannelList(env.api);
+    TEST_ASSERT(inbox.success && inbox.completeSubscriptions);
+    TEST_ASSERT_EQ(inbox.channels.size(), size_t(1));
+    if (!inbox.channels.empty())
+    {
+        const auto& room = inbox.channels.front();
+        TEST_ASSERT(room.roomId == "R1" && room.lastMessageId == "M1");
+        TEST_ASSERT(room.lastMentionsSelf && room.lastSenderId == "other");
+        TEST_ASSERT_EQ(room.lastMessageTsSec, 1700000100LL);
+        TEST_ASSERT_EQ(room.lastPreview, std::string("小林：周五 见"));
+        TEST_ASSERT_EQ(room.userMentions, 2);
+        TEST_ASSERT_EQ(room.unreadCount, 5);
     }
 }
 
@@ -2136,6 +2352,35 @@ void TestGetChannelHistory()
 /// 真实服务器验收套件（环境变量门控；定义于本文件后部，凭据绝不入库）
 int RunLiveServerTests();
 
+static void TestDdpSubscriptions()
+{
+    DdpSubscriptions state;
+    state.Ready("rooms");
+    TEST_ASSERT(!state.Online());
+    state.Ready("alerts");
+    TEST_ASSERT(state.Online());
+
+    state.Select("messages1");
+    TEST_ASSERT(!state.Online());
+    state.Ready("messages1");
+    TEST_ASSERT(state.Online());
+    TEST_ASSERT(state.IsCurrent("messages1"));
+    state.Select({});
+    TEST_ASSERT(state.Online());
+    TEST_ASSERT(!state.IsCurrent("messages1"));  // 正常退订的 nosub 不能触发重连。
+    TEST_ASSERT(!state.IsCurrent(""));
+
+    DdpSubscriptions reconnect;
+    reconnect.Select("messages2");
+    reconnect.Ready("alerts");
+    reconnect.Ready("messages1");
+    TEST_ASSERT(!reconnect.Online());
+    reconnect.Ready("messages2");
+    TEST_ASSERT(reconnect.Online());
+    reconnect.Select({});
+    TEST_ASSERT(reconnect.Online());
+}
+
 int RunApiTests()
 {
     const int before = testutil::FailureCount();
@@ -2156,6 +2401,10 @@ int RunApiTests()
     // C1：数据模型解析 + 频道列表/历史 API
     TestChannelModelParsing();
     TestMessageModelParsing();
+    TestImageCaption();
+    TestNotificationPayload();
+    TestPersonalMentions();
+    TestDdpSubscriptions();
     TestRocketTimestampParsing();
     TestGetChannelList();
     TestGetChannelListFailure();

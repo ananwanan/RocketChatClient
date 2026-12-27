@@ -2,7 +2,10 @@
 
 #include "core/model/Channel.h"
 
+#include "core/model/Message.h"
 #include "core/model/Timestamp.h"
+#include <algorithm>
+#include <limits>
 
 namespace
 {
@@ -44,6 +47,10 @@ Channel Channel::FromJson(const nlohmann::json& channelJson)
     channel.name = GetStringField(channelJson, "name");
     channel.title = GetStringField(channelJson, "fname");
     channel.peerUsername = GetStringField(channelJson, "username");
+    if (auto count = channelJson.find("usersCount");
+        count != channelJson.end() && count->is_number_integer() && *count >= 0 &&
+        *count <= (std::numeric_limits<int>::max)())
+        channel.memberCount = count->get<int>();
 
     // 房间类型 t：仅 c/p/d 有效；缺失或未知值 → 默认 'c'（公开频道）
     const auto typeIt = channelJson.find("t");
@@ -104,17 +111,71 @@ Channel Channel::FromJson(const nlohmann::json& channelJson)
         if (n > 0)
             channel.unreadCount = n;
     }
+    // 订阅可能仅返回个人提及数，不让缺失的 unread 遮住 @ 角标。
+    const auto mentions = channelJson.find("userMentions");
+    if (mentions != channelJson.end() && mentions->is_number_integer() && *mentions > 0 &&
+        *mentions <= (std::numeric_limits<int>::max)())
+    {
+        channel.userMentions = mentions->get<int>();
+        channel.unreadCount = (std::max)(channel.unreadCount, channel.userMentions);
+    }
     const auto lm = GetTimestampFieldSec(channelJson, "lm");
     if (lm > 0)
         channel.lastMessageTsSec = lm;
     if (channelJson.contains("lastMessage"))
     {
         const auto& last = channelJson["lastMessage"];
+        if (const auto sent = GetTimestampFieldSec(last, "ts"); lm <= 0 && sent > 0)
+            channel.lastMessageTsSec = sent;
         channel.lastMessageId = GetStringField(last, "_id");
         if (last.contains("u"))
             channel.lastSenderId = GetStringField(last["u"], "_id");
     }
     return channel;
+}
+
+void Channel::SetLastPreview(const Message& message)
+{
+    lastPreview.clear();
+    if (!subscribed || encrypted || message.encrypted || message.removed ||
+        (!message.roomId.empty() && message.roomId != roomId))
+        return;
+
+    std::string label;
+    if (!message.attachment.empty() || !message.filePath.empty())
+    {
+        const auto media = message.MediaType();
+        label = media == Message::Media::Image ? "[图片]" : media == Message::Media::Video ? "[视频]" : "[文件]";
+    }
+    const auto& text = message.text.empty() ? message.caption : message.text;
+    if (text.empty() && label.empty())
+        return;
+    // 按 UTF-8 码点边界截断，合并换行与控制字符。长消息不会在会话列表里再保留一份全文。
+    constexpr size_t LIMIT = 240;
+    bool space = false;
+    const auto append = [&](const std::string& part) {
+        for (unsigned char byte : part)
+        {
+            if (byte <= ' ' || byte == 0x7f)
+            {
+                space = !lastPreview.empty();
+                continue;
+            }
+            if (lastPreview.size() >= LIMIT && (byte & 0xc0) != 0x80)
+                break;
+            if (space)
+                lastPreview += ' ';
+            space = false;
+            lastPreview += static_cast<char>(byte);
+        }
+    };
+    if (type != TYPE_DIRECT && !message.isSystem && !message.sender.displayName.empty())
+    {
+        append(message.sender.displayName);
+        append("：");
+    }
+    append(label);
+    append(text);
 }
 
 std::string Channel::DisplayName() const

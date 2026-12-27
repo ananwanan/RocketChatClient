@@ -2,6 +2,11 @@
 #include <afxdlgs.h>
 #include <shellapi.h>
 #include "resource.h"
+#include "ChatLayout.h"
+#include "EmojiPicker.h"
+#include "TrayMenu.h"
+#include "TrayLock.h"
+#include "TrayAlerts.h"
 #include "ChannelListCtrl.h"
 #include "MessageListCtrl.h"
 #include "MessagePager.h"
@@ -43,6 +48,11 @@ protected:
     afx_msg void OnDestroy();
     afx_msg void OnTimer(UINT_PTR id);
     afx_msg void OnSize(UINT type, int cx, int cy);
+    afx_msg void OnPaint();
+    afx_msg BOOL OnEraseBkgnd(CDC* dc);
+    afx_msg void OnNcCalcSize(BOOL calculate, NCCALCSIZE_PARAMS* params);
+    afx_msg LRESULT OnNcHitTest(CPoint point);
+    afx_msg void OnRoomTitle();
     afx_msg void OnGetMinMaxInfo(MINMAXINFO* info);
     afx_msg void OnDropFiles(HDROP files);
     afx_msg void OnContextMenu(CWnd* window, CPoint point);
@@ -93,7 +103,122 @@ private:
         MediaQueue::PreviewPtr clipboard;
     };
 
+    static bool CopyText(HWND owner, const std::wstring& text);
     void Layout();
+    void SetupShell();
+    void UpdateRoomTitle();
+    void OpenSearch();
+    void SelectSection(int id);
+    void Pin(const std::string& id);
+    void ShowContactCard(User peer = {}, const CRect* anchor = nullptr);
+    std::shared_ptr<CDialogEx> m_hoverCard;
+    CEmojiPicker m_emojiPicker;
+    void ShowDrawer(bool open);
+    void PickNewRoom();
+    bool SingleDirect() const;
+    ChatLayout m_layout{};
+    CToolTipCtrl m_tooltips;
+    CBrush m_captionBrush, m_searchBrush, m_editorBrush;
+    CFont m_editFont, m_smallFont, m_chatTitle, m_labelFont;
+
+    struct PaneState
+    {
+        bool selected, searchBar, results, retry, cancel, singleDirect;
+        bool operator==(const PaneState&) const = default;
+    } m_panes{};
+
+    PaneState Panes() const;
+    int m_section = IDC_CHATS;
+    bool m_searchBar = false, m_inboxStatus = false;
+    UINT64 m_catalogRequest = 0;
+
+    // 面板使用原生按钮处理焦点和键盘；覆盖聊天区，不触发历史消息重排。
+    class CRoomDrawer final : public CWnd
+    {
+    public:
+        bool IsOpen() const { return m_hWnd && ::IsWindowVisible(m_hWnd); }
+
+        /// 打开当前会话的资料，切换会话和收起时使异步请求失效。
+        void Open(CMainDlg& owner);
+        void Close();
+        void Arrange();
+        void Refresh();
+        bool Key(MSG* msg);
+
+    private:
+        enum
+        {
+            Identity = 200,
+            Share,
+            Members,
+            Tile,
+            Announcement = Tile + 15,
+            PinRoom,
+            QuietRoom,
+            QuietUser,
+            Files,
+            Export,
+            Back,
+            Submit,
+            More,
+            End
+        };
+
+        static constexpr UINT_PTR HOVER_TIMER = 1, SEARCH_TIMER = 2;
+        enum class Page
+        {
+            Overview,
+            Roster,
+            Details,
+            Invite
+        };
+        Page m_page = Page::Overview;
+        CMainDlg* m_owner = nullptr;
+        CButton m_rows[End - Identity];
+
+        CButton& Row(int id) { return m_rows[id - Identity]; }
+
+        CEdit m_note, m_filter, m_details;
+        CListBox m_list;
+        CBrush m_fieldBrush, m_listBrush;
+        CRect m_grid{}, m_noteBox{}, m_searchBox{}, m_nickname{}, m_announcement{};
+        int m_scroll = 0, m_maxScroll = 0, m_wheel = 0, m_tiles = 0;
+        int m_hot = -1;
+        UINT64 m_hoverDue = 0, m_leaveDue = 0;
+        std::string m_roomId;
+        Api::GroupResult m_info;
+        std::vector<User> m_preview, m_users;
+        std::set<std::string> m_seen;
+        long long m_count = -1;
+        int m_offset = 0;
+        bool m_fetching = false, m_more = false, m_writing = false;
+        std::wstring m_notice;
+        std::string m_query;
+        UINT64 m_request = 0, m_searchTicket = 0;
+        LRESULT WindowProc(UINT msg, WPARAM wp, LPARAM lp) override;
+        void Paint(CDC& dc, CRect area);
+        void Draw(const DRAWITEMSTRUCT& item);
+        void Activate(int id);
+        void Navigate(Page page);
+        void Scroll(int position);
+        void SaveNote();
+        void ShowDetails();
+        void Search();
+        void LoadMembers();
+        void Invite();
+        void Remove(int index);
+        void FinishChange(bool add, const Action& result);
+        void Menu(CPoint point);
+        void Hover();
+        void DismissCard();
+        void Visit(const User& user);
+        int MemberAt(CPoint screen);
+        bool CanManage() const;
+        bool Active(UINT64 ticket) const;
+        std::wstring Count(bool header = false) const;
+        std::wstring Input() const;
+    } m_drawer;
+
     void Status(const std::wstring& text, bool error = false);
     bool Invalid(bool invalid);
     bool Focused() const;
@@ -106,14 +231,28 @@ private:
     void Mute(const std::string& id, bool contact);
     bool Muted(const Channel& c) const;
     bool AddTray();
+    void RunTrayCommand(TrayMenu::Command cmd);
+    void SetTrayStatus(TrayMenu::Command cmd);
+    void ToggleMini();
+    void Screenshot();
+    void ShowFlashFrame(bool avatar);
+    void UpdateFlashIcon();
+    void ReconcileFlashes(bool inbox = false);
+    void DismissFlash(const std::string& room);
+    void FlashMessage(
+        const std::string& room,
+        const std::string& sender,
+        const std::string& id,
+        const std::string& username);
+    bool CanAlert(const std::string& room, const std::string& sender) const;
     void HideToTray();
-    void RestoreWindow(const std::string& room = {});
+    void RestoreWindow(std::string room = {});
     void ChannelMenu(CPoint screen);
     void ExitClient();
     void Switch(const Channel& room);
-    void StartDirect();
+    void StartDirect(std::wstring name = {});
     class CGroupDlg;
-    void GroupDialog(Channel room = {});
+    void CreateGroup();
     UINT64 m_roomRevision = 0;
     void Browse();
     void HistoryPage(bool older);
@@ -123,12 +262,15 @@ private:
     void Render(bool follow);
     void ReadIfVisible();
     void Receive(const Event& e);
+    void MarkMention(const std::string& room);
     void Alert(
         const std::string& room,
         const std::string& sender,
         const std::string& id,
         std::wstring title,
-        std::wstring body);
+        std::wstring body,
+        bool mentioned,
+        const std::string& username = {});
     void Avatars(const std::vector<Message>& items);
     void Profile(const Channel& room);
     void Search(bool next, bool local = false);
@@ -150,8 +292,10 @@ private:
     void Submit(Pending pending);
     void Complete(const Pending& pending, const Action& result);
     void Upload(const std::wstring& path, bool dump);
-    void Choose(bool dump);
+    void ConfirmImage(Pending pending);
+    void Choose(bool dump, bool images = false);
     void Save(const Message& msg);
+    DownloadProgressCallback DownloadStatus(const Message& msg, bool preview);
     void ViewAttachment(Message msg);
     void OpenMedia(const Message& msg);
     void ActivateMessage(const std::string& id, bool links);
@@ -184,7 +328,15 @@ private:
     UINT64 m_memberTicket = 0, m_memberDue = 0;
     int m_memberMore = 0;
     bool m_memberFetching = false, m_mediaBusy = false, m_profileBusy = false;
-    bool m_tray = false;
+    bool m_tray = false, m_menuOpen = false, m_mini = false;
+    WINDOWPLACEMENT m_beforeMini{sizeof(WINDOWPLACEMENT)};
+    CTrayLock m_trayLock;
+    TrayMenu::Command m_statusAlias = TrayMenu::Command::None;
+    TrayAlerts m_flashes;
+    std::unique_ptr<std::remove_pointer_t<HICON>, decltype(&::DestroyIcon)> m_flashIcon{nullptr, ::DestroyIcon};
+    std::string m_flashSender;
+    bool m_flashVisible = false;
+    UINT64 m_nextFlash = 0;
     std::string m_account, m_filteredCollapse, m_balloonRoom, m_pendingToast;
     CConfig::ChatPreferences m_preferences;
     void LoadThumbnail();
@@ -225,5 +377,5 @@ private:
     std::map<std::string, UINT64> m_avatarDue, m_profileDue;
     std::map<std::string, std::string> m_presence;
     std::set<std::string> m_notified;
-    std::map<std::string, UINT64> m_lastAlert;
+    std::map<std::string, std::pair<UINT64, bool>> m_lastAlert;  // 上次提示的时间及是否为个人提及
 };

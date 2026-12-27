@@ -10,13 +10,27 @@
 // self-drawn CWnd created dynamically in CMainDlg::OnInitDialog, so the
 // old IDC_MESSAGE_AREA placeholder is gone).
 // Resizable (WS_THICKFRAME); final geometry is laid out in pixels by
-// CMainDlg::LayoutControls (OnInitDialog / WM_SIZE).
+// CMainDlg::Layout (OnInitDialog / WM_SIZE).
 
 IDD_ROCKETCHATCLIENT_MAIN DIALOGEX 0, 0, 616, 395
 STYLE DS_SETFONT | WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_THICKFRAME | WS_MINIMIZEBOX | WS_MAXIMIZEBOX | WS_CLIPCHILDREN
 CAPTION "RocketChatClient"
 FONT 9, "MiSans", 400, 0, 0x1
 BEGIN
+    PUSHBUTTON      "全部会话",IDC_CHATS,1,1,20,16
+    PUSHBUTTON      "私聊",IDC_CONTACTS,1,1,20,16
+    PUSHBUTTON      "按分类查看",IDC_GROUPED,1,1,20,16
+    PUSHBUTTON      "搜索聊天记录 (Ctrl+F)",IDC_TOGGLE_SEARCH,1,1,20,16
+    PUSHBUTTON      "会话附件",IDC_ROOM_FILES,1,1,20,16
+    PUSHBUTTON      "查看联系人名片",IDC_ROOM_INFO,1,1,20,16
+    PUSHBUTTON      "会话设置",IDC_ROOM_DRAWER,1,1,20,16
+    PUSHBUTTON      "切换深色与浅色模式",IDC_THEME,1,1,20,16
+    PUSHBUTTON      "最小化",IDC_MINIMIZE,1,1,20,16
+    PUSHBUTTON      "最大化或还原",IDC_MAXIMIZE,1,1,20,16
+    PUSHBUTTON      "隐藏到托盘",IDC_CLOSE_WINDOW,1,1,20,16
+    PUSHBUTTON      "新建会话",IDC_ADD_ROOM,1,1,20,16
+    PUSHBUTTON      "发送图片",IDC_IMAGE_PICK,1,1,20,16
+    PUSHBUTTON      "清空搜索",IDC_CLEAR_FILTER,1,1,20,16
     EDITTEXT        IDC_FILTER,7,7,100,16,ES_AUTOHSCROLL | WS_TABSTOP
     PUSHBUTTON      "新私聊",IDC_DIRECT,110,7,42,16
     CONTROL         "",IDC_CHANNEL_LIST,"SysListView32",LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS | LVS_NOCOLUMNHEADER | LVS_NOSORTHEADER | WS_TABSTOP,7,26,145,325
@@ -24,7 +38,7 @@ BEGIN
     PUSHBUTTON      "新建群聊",IDC_CREATE_GROUP,80,334,72,18
     PUSHBUTTON      "切换服务器",IDC_SERVER,7,355,66,18
     PUSHBUTTON      "频道目录",IDC_CATALOG,78,355,74,18
-    LTEXT           "会话",IDC_CURRENT_CHANNEL,162,8,143,15,SS_NOPREFIX | SS_ENDELLIPSIS
+    LTEXT           "会话",IDC_CURRENT_CHANNEL,162,8,143,15,SS_NOTIFY | SS_CENTERIMAGE | SS_NOPREFIX | SS_ENDELLIPSIS
     EDITTEXT        IDC_SEARCH_TERM,307,7,96,16,ES_AUTOHSCROLL | WS_TABSTOP
     PUSHBUTTON      "在线",IDC_SEARCH,408,7,45,16
     PUSHBUTTON      "本地",IDC_LOCAL_SEARCH,458,7,45,16
@@ -39,7 +53,7 @@ BEGIN
     PUSHBUTTON      "文件",IDC_ATTACH,540,314,63,17
     PUSHBUTTON      "重试",IDC_RETRY,540,334,63,17
     PUSHBUTTON      "发送",IDC_SEND,540,354,63,19
-    LTEXT           "",IDC_CONNECTION,7,379,144,12,SS_NOPREFIX
+    LTEXT           "",IDC_CONNECTION,7,379,144,12,SS_CENTERIMAGE | SS_NOPREFIX | SS_ENDELLIPSIS
     LTEXT           "",IDC_MAIN_STATUS,162,379,380,12,SS_NOPREFIX | SS_ENDELLIPSIS
     PUSHBUTTON      "工具",IDC_DIAGNOSTICS,550,376,53,16
 END
@@ -88,12 +102,94 @@ IDR_MISANS RCDATA "MiSans\\ttf\\MiSans-Regular.ttf"
 #endif
 IDR_FA_SOLID RCDATA "..\\..\\third_party\\fontawesome-free-6.7.2\\fa-solid-900.ttf"
 
+// Lucide 线性图标由 NanoSVG 从程序内嵌资源解析。
+SVG_ARROW_DOWN RCDATA "..\\..\\third_party\\lucide-0.468.0\\arrow-down.svg"
+SVG_ARROW_LEFT_RIGHT RCDATA "..\\..\\third_party\\lucide-0.468.0\\arrow-left-right.svg"
+SVG_AT_SIGN RCDATA "..\\..\\third_party\\lucide-0.468.0\\at-sign.svg"
+SVG_CHEVRON_RIGHT RCDATA "..\\..\\third_party\\lucide-0.468.0\\chevron-right.svg"
+SVG_CIRCLE_USER_ROUND RCDATA "..\\..\\third_party\\lucide-0.468.0\\circle-user-round.svg"
+SVG_COMPASS RCDATA "..\\..\\third_party\\lucide-0.468.0\\compass.svg"
+SVG_COPY RCDATA "..\\..\\third_party\\lucide-0.468.0\\copy.svg"
+SVG_ELLIPSIS RCDATA "..\\..\\third_party\\lucide-0.468.0\\ellipsis.svg"
+SVG_FOLDER_CLOSED RCDATA "..\\..\\third_party\\lucide-0.468.0\\folder-closed.svg"
+SVG_FOLDER_OPEN RCDATA "..\\..\\third_party\\lucide-0.468.0\\folder-open.svg"
+SVG_HASH RCDATA "..\\..\\third_party\\lucide-0.468.0\\hash.svg"
+SVG_IMAGE RCDATA "..\\..\\third_party\\lucide-0.468.0\\image.svg"
+SVG_LAYOUT_GRID RCDATA "..\\..\\third_party\\lucide-0.468.0\\layout-grid.svg"
+SVG_LOCK_KEYHOLE RCDATA "..\\..\\third_party\\lucide-0.468.0\\lock-keyhole.svg"
+SVG_MENU RCDATA "..\\..\\third_party\\lucide-0.468.0\\menu.svg"
+SVG_MESSAGE_CIRCLE RCDATA "..\\..\\third_party\\lucide-0.468.0\\message-circle.svg"
+SVG_MESSAGE_CIRCLE_MORE RCDATA "..\\..\\third_party\\lucide-0.468.0\\message-circle-more.svg"
+SVG_MESSAGE_SQUARE_PLUS RCDATA "..\\..\\third_party\\lucide-0.468.0\\message-square-plus.svg"
+SVG_MINUS RCDATA "..\\..\\third_party\\lucide-0.468.0\\minus.svg"
+SVG_MOON RCDATA "..\\..\\third_party\\lucide-0.468.0\\moon.svg"
+SVG_PLUS RCDATA "..\\..\\third_party\\lucide-0.468.0\\plus.svg"
+SVG_ROTATE_CCW RCDATA "..\\..\\third_party\\lucide-0.468.0\\rotate-ccw.svg"
+SVG_SEARCH RCDATA "..\\..\\third_party\\lucide-0.468.0\\search.svg"
+SVG_SEND_HORIZONTAL RCDATA "..\\..\\third_party\\lucide-0.468.0\\send-horizontal.svg"
+SVG_SMILE RCDATA "..\\..\\third_party\\lucide-0.468.0\\smile.svg"
+SVG_SQUARE RCDATA "..\\..\\third_party\\lucide-0.468.0\\square.svg"
+SVG_SUN RCDATA "..\\..\\third_party\\lucide-0.468.0\\sun.svg"
+SVG_USER_ROUND RCDATA "..\\..\\third_party\\lucide-0.468.0\\user-round.svg"
+SVG_USER_ROUND_PLUS RCDATA "..\\..\\third_party\\lucide-0.468.0\\user-round-plus.svg"
+SVG_USERS_ROUND RCDATA "..\\..\\third_party\\lucide-0.468.0\\users-round.svg"
+SVG_X RCDATA "..\\..\\third_party\\lucide-0.468.0\\x.svg"
+
 // Icon
 
 IDR_MAINFRAME ICON "res\\RocketChatClient.ico"
 
 /////////////////////////////////////////////////////////////////////////////
 // DESIGN_INFO(2052)
+
+IDD_SEND_IMAGE DIALOGEX 0, 0, 296, 164
+STYLE DS_SETFONT | DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "发送图片"
+FONT 9, "MiSans", 400, 0, 0x1
+BEGIN
+    LTEXT           "",IDC_IMAGE_TARGET,12,10,272,14,SS_NOPREFIX | SS_ENDELLIPSIS
+    LTEXT           "",IDC_IMAGE_FILENAME,12,27,272,14,SS_NOPREFIX | SS_PATHELLIPSIS
+    LTEXT           "随图发送的文字（可选）",IDC_STATIC,12,47,272,13
+    EDITTEXT        IDC_IMAGE_CAPTION,12,62,272,60,ES_MULTILINE | ES_AUTOVSCROLL | ES_WANTRETURN | WS_VSCROLL | WS_TABSTOP
+    PUSHBUTTON      "取消",IDCANCEL,160,132,58,20
+    DEFPUSHBUTTON   "发送",IDOK,226,132,58,20
+END
+
+IDD_TRAY_CAPTURE DIALOGEX 0, 0, 10, 10
+STYLE WS_POPUP
+EXSTYLE WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_LAYERED
+BEGIN
+END
+
+IDD_TRAY_LOCK DIALOGEX 0, 0, 256, 151
+STYLE DS_SETFONT | DS_MODALFRAME | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU
+EXSTYLE WS_EX_APPWINDOW
+CAPTION "锁定 Rocket.Chat"
+FONT 9, "MiSans", 400, 0, 0x1
+BEGIN
+    LTEXT           "请设置 6 至 16 位数字作为临时锁屏码。\r\n仅锁定本次登录，解锁或退出后失效。",IDC_STATIC,14,11,228,28,SS_NOPREFIX
+    LTEXT           "锁屏码",IDC_STATIC,14,47,58,14
+    EDITTEXT        IDC_LOCK_CODE,74,43,168,19,ES_PASSWORD | ES_NUMBER | ES_AUTOHSCROLL | WS_TABSTOP
+    LTEXT           "再次输入",IDC_STATIC,14,74,58,14
+    EDITTEXT        IDC_LOCK_CONFIRM,74,70,168,19,ES_PASSWORD | ES_NUMBER | ES_AUTOHSCROLL | WS_TABSTOP
+    LTEXT           "",IDC_LOCK_HINT,14,96,228,16,SS_NOPREFIX
+    PUSHBUTTON      "取消",IDCANCEL,114,118,60,21
+    DEFPUSHBUTTON   "锁定",IDOK,182,118,60,21
+END
+
+IDD_TRAY_UNLOCK DIALOGEX 0, 0, 256, 124
+STYLE DS_SETFONT | DS_MODALFRAME | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU
+EXSTYLE WS_EX_APPWINDOW
+CAPTION "解锁 Rocket.Chat"
+FONT 9, "MiSans", 400, 0, 0x1
+BEGIN
+    LTEXT           "请输入本次锁定时设置的临时锁屏码。\r\n取消后，聊天窗口将继续锁定。",IDC_STATIC,14,11,228,28,SS_NOPREFIX
+    LTEXT           "锁屏码",IDC_STATIC,14,47,58,14
+    EDITTEXT        IDC_LOCK_CODE,74,43,168,19,ES_PASSWORD | ES_NUMBER | ES_AUTOHSCROLL | WS_TABSTOP
+    LTEXT           "",IDC_LOCK_HINT,14,69,228,16,SS_NOPREFIX
+    PUSHBUTTON      "取消",IDCANCEL,114,91,60,21
+    DEFPUSHBUTTON   "解锁",IDOK,182,91,60,21
+END
 
 IDD_PROFILE DIALOGEX 0, 0, 260, 196
 STYLE DS_SETFONT | DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU
@@ -127,33 +223,6 @@ BEGIN
     LTEXT "",IDC_GROUP_HINT,12,144,292,28,SS_NOPREFIX
     PUSHBUTTON "取消",IDCANCEL,171,177,62,20
     DEFPUSHBUTTON "创建",IDOK,241,177,63,20
-END
-
-IDD_GROUP_INFO DIALOGEX 0, 0, 368, 349
-STYLE DS_SETFONT | DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU
-CAPTION "群信息与成员"
-FONT 9, "MiSans", 400, 0, 0x1
-BEGIN
-    LTEXT "",IDC_STATIC_TITLE,12,11,278,17,SS_NOPREFIX | SS_ENDELLIPSIS
-    PUSHBUTTON "刷新",IDC_GROUP_REFRESH,297,8,59,19
-    EDITTEXT IDC_GROUP_DETAILS,12,33,344,62,ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL | WS_VSCROLL | WS_TABSTOP
-    EDITTEXT IDC_GROUP_FILTER,12,103,211,18,ES_AUTOHSCROLL | WS_TABSTOP
-    PUSHBUTTON "搜索成员",IDC_GROUP_SEARCH,229,102,61,20
-    PUSHBUTTON "加载更多",IDC_GROUP_MORE,296,102,60,20
-    LISTBOX IDC_GROUP_LIST,12,128,344,99,LBS_NOTIFY | LBS_NOINTEGRALHEIGHT | WS_BORDER | WS_VSCROLL | WS_TABSTOP
-    LTEXT "",IDC_GROUP_COUNT,12,232,344,14,SS_NOPREFIX
-    EDITTEXT IDC_GROUP_USERS,12,252,184,18,ES_AUTOHSCROLL | WS_TABSTOP
-    PUSHBUTTON "添加成员",IDC_GROUP_INVITE,202,251,72,20
-    PUSHBUTTON "移除所选",IDC_GROUP_REMOVE,280,251,76,20
-    LTEXT "",IDC_GROUP_HINT,12,279,344,32,SS_NOPREFIX
-    DEFPUSHBUTTON "关闭",IDCANCEL,296,317,60,21
-END
-
-IDD_EMOJI DIALOGEX 0, 0, 294, 182
-STYLE DS_SETFONT | DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU
-CAPTION "选择表情"
-FONT 9, "MiSans", 400, 0, 0x1
-BEGIN
 END
 
 IDD_MEDIA DIALOGEX 0, 0, 456, 310

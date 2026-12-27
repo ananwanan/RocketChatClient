@@ -1,6 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <ItemGroup>
+    <Filter Include="Third Party\MicroTeX" />
+    <Filter Include="Third Party\Images" />
+    <ClCompile Include="$(RocketMicroTeX)src\**\*.cpp;$(RocketVendor)tinyxml2-11.0.0\tinyxml2.cpp"><Filter>Third Party\MicroTeX</Filter></ClCompile>
+    <ClCompile Include="$(RocketVendor)lodepng-20261207\lodepng.cpp"><Filter>Third Party\Images</Filter></ClCompile>
+    <ClInclude Include="$(RocketVendor)stb_image_resize-2.53\stb_image_resize2.h;$(RocketVendor)lodepng-20261207\lodepng.h"><Filter>Third Party\Images</Filter></ClInclude>
     <Filter Include="Headers"><UniqueIdentifier>{fe803ffc-4fe7-5593-a6fd-8ede5f21066d}</UniqueIdentifier></Filter>
     <Filter Include="Headers\app"><UniqueIdentifier>{b34def89-b4bb-5bec-815d-a4fcd3e9e0f0}</UniqueIdentifier></Filter>
     <Filter Include="Headers\core"><UniqueIdentifier>{38440db9-979b-581c-ac1e-63d533378024}</UniqueIdentifier></Filter>
@@ -23,6 +28,7 @@
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="core\ddp\DdpClient.h"><Filter>Headers\core\ddp</Filter></ClInclude>
+    <ClInclude Include="core\ddp\DdpSubscriptions.h"><Filter>Headers\core\ddp</Filter></ClInclude>
     <ClInclude Include="core\net\MediaQueue.h"><Filter>Headers\core\net</Filter></ClInclude>
     <ClInclude Include="app\Desktop.h"><Filter>Headers\app</Filter></ClInclude>
     <ClInclude Include="pch.h"><Filter>Headers</Filter></ClInclude>
@@ -39,8 +45,13 @@
     <ClInclude Include="core\model\Message.h"><Filter>Headers\core\model</Filter></ClInclude>
     <ClInclude Include="core\api\RocketChatClientApi.h"><Filter>Headers\core\api</Filter></ClInclude>
     <ClInclude Include="ui\Emoji.h"><Filter>Headers\ui</Filter></ClInclude>
+    <ClInclude Include="ui\EmojiPicker.h"><Filter>Headers\ui</Filter></ClInclude>
     <ClInclude Include="ui\Theme.h"><Filter>Headers\ui</Filter></ClInclude>
+    <ClInclude Include="ui\ChatLayout.h"><Filter>Headers\ui</Filter></ClInclude>
     <ClInclude Include="ui\MainDlg.h"><Filter>Headers\ui</Filter></ClInclude>
+    <ClInclude Include="ui\TrayMenu.h"><Filter>Headers\ui</Filter></ClInclude>
+    <ClInclude Include="ui\TrayLock.h"><Filter>Headers\ui</Filter></ClInclude>
+    <ClInclude Include="ui\TrayAlerts.h"><Filter>Headers\ui</Filter></ClInclude>
     <ClInclude Include="ui\LoginDlg.h"><Filter>Headers\ui</Filter></ClInclude>
     <ClInclude Include="ui\AutoLoginDlg.h"><Filter>Headers\ui</Filter></ClInclude>
     <ClInclude Include="ui\ChannelListCtrl.h"><Filter>Headers\ui</Filter></ClInclude>
@@ -51,12 +62,24 @@
     <ClCompile Include="core\ddp\DdpClient.cpp"><Filter>Sources\core\ddp</Filter></ClCompile>
     <ClCompile Include="core\net\MediaQueue.cpp"><Filter>Sources\core\net</Filter></ClCompile>
     <ClCompile Include="app\Desktop.cpp"><Filter>Sources\app</Filter></ClCompile>
+    <ClCompile Include="ui\MainShell.cpp"><Filter>Sources\ui</Filter></ClCompile>
+    <ClCompile Include="ui\MainDrawer.cpp"><Filter>Sources\ui</Filter></ClCompile>
+    <ClCompile Include="ui\MainMembers.cpp"><Filter>Sources\ui</Filter></ClCompile>
+    <ClCompile Include="ui\Symbols.cpp"><Filter>Sources\ui</Filter></ClCompile>
+    <ClCompile Include="ui\ChatLayout.c"><Filter>Sources\ui</Filter></ClCompile>
     <ClCompile Include="ui\MainCompose.cpp"><Filter>Sources\ui</Filter></ClCompile>
     <ClCompile Include="ui\MainMedia.cpp"><Filter>Sources\ui</Filter></ClCompile>
     <ClCompile Include="ui\MainProfile.cpp"><Filter>Sources\ui</Filter></ClCompile>
     <ClCompile Include="ui\MainGroup.cpp"><Filter>Sources\ui</Filter></ClCompile>
     <ClCompile Include="ui\MainTray.cpp"><Filter>Sources\ui</Filter></ClCompile>
+    <ClCompile Include="ui\MainTrayFlash.cpp"><Filter>Sources\ui</Filter></ClCompile>
+    <ClCompile Include="ui\TrayMenu.cpp"><Filter>Sources\ui</Filter></ClCompile>
+    <ClCompile Include="ui\TrayLock.cpp"><Filter>Sources\ui</Filter></ClCompile>
+    <ClCompile Include="ui\MainScreenshot.cpp"><Filter>Sources\ui</Filter></ClCompile>
     <ClCompile Include="ui\Emoji.cpp"><Filter>Sources\ui</Filter></ClCompile>
+    <ClCompile Include="ui\EmojiPicker.cpp"><Filter>Sources\ui</Filter></ClCompile>
+    <ClCompile Include="core\util\ImageCodec.cpp"><Filter>Sources\core\util</Filter></ClCompile>
+    <ClInclude Include="core\util\ImageCodec.h"><Filter>Headers\core\util</Filter></ClInclude>
     <ClCompile Include="ui\MathLayout.cpp"><Filter>Sources\ui</Filter></ClCompile>
     <ClInclude Include="ui\MathLayout.h"><Filter>Headers\ui</Filter></ClInclude>
     <ClCompile Include="ui\Theme.cpp"><Filter>Sources\ui</Filter></ClCompile>

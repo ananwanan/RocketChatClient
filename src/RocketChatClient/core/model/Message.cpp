@@ -21,6 +21,59 @@ std::string GetStringField(const nlohmann::json& obj, const char* key)
     return std::string();
 }
 
+bool SameUsername(std::string_view a, std::string_view b)
+{
+    auto lower = [](char c) {
+        return c >= 'A' && c <= 'Z' ? c + ('a' - 'A') : c;
+    };
+    return a.size() == b.size() &&
+           std::equal(a.begin(), a.end(), b.begin(), [&](char x, char y) { return lower(x) == lower(y); });
+}
+
+bool PlainMention(std::string_view text, std::string_view username)
+{
+    if (text.find('@') == std::string_view::npos)
+        return false;
+    // 兼容只提供 msg 的旧记录和桌面通知。跳过引用、代码、邮件地址和更长的用户名。
+    auto nameChar = [](unsigned char c) {
+        return std::isalnum(c) || c == '_' || c == '-' || c == '@';
+    };
+    size_t ticks = 0;
+    bool lineStart = true;
+    for (size_t i = 0; i < text.size(); ++i)
+    {
+        if (lineStart && !ticks && text[i] == '>')
+        {
+            i = text.find('\n', i);
+            if (i == std::string_view::npos)
+                break;
+        }
+        if (text[i] != ' ' && text[i] != '\t')
+            lineStart = text[i] == '\n';
+        if (text[i] == '`')
+        {
+            const auto begin = i;
+            while (i + 1 < text.size() && text[i + 1] == '`')
+                ++i;
+            const auto count = i - begin + 1;
+            if (!ticks || ticks == count)
+                ticks = ticks ? 0 : count;
+            continue;
+        }
+        if (ticks || text[i] != '@')
+            continue;
+        if (i && (nameChar(text[i - 1]) || std::string_view("./\\=").find(text[i - 1]) != std::string_view::npos))
+            continue;
+        if (!SameUsername(text.substr(i + 1, username.size()), username))
+            continue;
+        const auto end = i + 1 + username.size();
+        const bool dottedName = end + 1 < text.size() && text[end] == '.' && nameChar(text[end + 1]);
+        if (end == text.size() || (!nameChar(text[end]) && !dottedName))
+            return true;
+    }
+    return false;
+}
+
 }  // namespace
 
 Message Message::FromJson(const nlohmann::json& messageJson)
@@ -34,6 +87,16 @@ Message Message::FromJson(const nlohmann::json& messageJson)
     message.messageId = GetStringField(messageJson, "_id");
     message.roomId = GetStringField(messageJson, "rid");
     message.text = GetStringField(messageJson, "msg");
+    if (const auto it = messageJson.find("mentions"); it != messageJson.end() && it->is_array())
+    {
+        for (const auto& entry : *it)
+        {
+            auto id = GetStringField(entry, "_id");
+            auto name = GetStringField(entry, "username");
+            if (!id.empty() || !name.empty())
+                message.mentions.emplace_back(std::move(id), std::move(name));
+        }
+    }
 
     // 时间戳：数字/ISO 字符串均支持（见 Timestamp.h）；保留原始值（字符串形式）
     const auto tsIt = messageJson.find("ts");
@@ -99,6 +162,7 @@ Message Message::FromJson(const nlohmann::json& messageJson)
     {
         message.attachment = GetStringField(messageJson["file"], "name");
         message.mime = GetStringField(messageJson["file"], "type");
+        message.caption = GetStringField(messageJson["file"], "description");
     }
     if (messageJson.contains("attachments") && messageJson["attachments"].is_array())
     {
@@ -122,8 +186,24 @@ Message Message::FromJson(const nlohmann::json& messageJson)
                 path = GetStringField(a, "audio_url");
             if (message.attachment.empty())
                 message.attachment = GetStringField(a, "title");
-            if (message.attachment.empty())
+            if (path.empty() && message.attachment.empty())
+            {
                 message.attachment = GetStringField(a, "text");
+                continue;
+            }
+            // 4.8 文件说明与 msg 独立。部分客户端把说明写入附件 text。
+            auto description = GetStringField(a, "description");
+            if (!description.empty())
+                message.caption = std::move(description);
+            if (message.caption == message.text || message.caption == message.attachment)
+                message.caption.clear();
+            const auto extra = GetStringField(a, "text");
+            if (!extra.empty() && extra != message.text && extra != message.attachment && extra != message.caption)
+            {
+                if (!message.caption.empty())
+                    message.caption += '\n';
+                message.caption += extra;
+            }
             if (path.empty())
                 continue;
             message.filePath = std::move(path);
@@ -135,12 +215,64 @@ Message Message::FromJson(const nlohmann::json& messageJson)
                 message.attachment = "附件";
         }
     }
+    if (message.encrypted || message.removed || message.caption == message.text ||
+        message.caption == message.attachment)
+        message.caption.clear();
     if (message.text.empty() && message.attachment.empty() && !type.empty() && !message.removed)
     {
         message.isSystem = true;
         message.text = message.sender.displayName + " · " + type;
     }
     return message;
+}
+
+Message Message::FromNotification(const nlohmann::json& payload, const std::string& preview)
+{
+    // 4.8 桌面通知将 sender 和 message.msg 分开放置，部分通知只有预览。
+    Message message;
+    if (payload.contains("message"))
+        message = FromJson(payload["message"]);
+    if (auto room = GetStringField(payload, "rid"); !room.empty())
+        message.roomId = std::move(room);
+    if (auto id = GetStringField(payload, "_id"); !id.empty())
+        message.messageId = std::move(id);
+    if (payload.contains("sender"))
+    {
+        auto sender = User::FromJson(payload["sender"]);
+        // 通知中的发送者 ID 优先。只有 ID 一致时才允许沿用内层用户名，避免串用头像。
+        if (!sender.userId.empty())
+        {
+            if (sender.userId != message.sender.userId || !sender.username.empty())
+                message.sender = std::move(sender);
+        }
+        else if (message.sender.userId.empty() && !sender.username.empty())
+            message.sender = std::move(sender);
+    }
+    message.isSystem = message.sender.userId.empty();
+    if (message.text.empty())
+        message.text = preview;
+    return message;
+}
+
+bool Message::Mentions(const std::string& userId, const std::string& username) const
+{
+    if (removed || encrypted || isSystem || (!userId.empty() && sender.userId == userId))
+        return false;
+    // 用户名可能变更或被重新分配。双方都有 ID 时只认 ID。
+    for (const auto& [id, name] : mentions)
+    {
+        const bool useId = !id.empty() && !userId.empty();
+        if (useId ? id == userId : !username.empty() && SameUsername(name, username))
+            return true;
+    }
+    return mentions.empty() && !username.empty() && PlainMention(text, username);
+}
+
+std::string Message::Content() const
+{
+    if (text.empty())
+        return caption;
+    return caption.empty() ? text : text + "\n" + caption;
 }
 
 Message::Media Message::MediaType() const

@@ -1,6 +1,5 @@
 #include "MediaQueue.h"
 #include "core/util/CConfig.h"
-#include <wincodec.h>
 #include <wrl/client.h>
 #include "core/util/CacheKey.h"
 #include <fstream>
@@ -12,9 +11,7 @@
 #pragma comment(lib, "shlwapi.lib")
 #include <future>
 #include <chrono>
-#include <algorithm>
 
-#pragma comment(lib, "windowscodecs.lib")
 #pragma comment(lib, "ole32.lib")
 
 namespace
@@ -22,7 +19,7 @@ namespace
 namespace fs = std::filesystem;
 using Microsoft::WRL::ComPtr;
 using Bytes = MediaQueue::Pixels;
-constexpr unsigned MaxFile = 64u * 1024 * 1024;
+constexpr unsigned MaxFile = ImageCodec::MAX_FILE_BYTES;
 constexpr unsigned Size = MediaQueue::Side;
 
 std::string Utf8(const std::wstring& str)
@@ -45,56 +42,6 @@ HttpRequest MakeRequest(const MediaQueue::Session& s, const std::string& path, b
         r.headers.emplace_back("Cookie", "rc_uid=" + s.userId + "; rc_token=" + s.authToken);
     r.timeoutMs = 120000;
     return r;
-}
-
-Bytes Decode(
-    std::string& data,
-    unsigned& width,
-    unsigned& height,
-    bool avatar,
-    const std::string& uploadMime = {},
-    unsigned limit = 2560)
-{
-    if (data.empty() || data.size() > (avatar ? 4u * 1024 * 1024 : MaxFile))
-        return {};
-    ComPtr<IWICImagingFactory> factory;
-    ComPtr<IWICStream> stream;
-    ComPtr<IWICBitmapDecoder> decoder;
-    ComPtr<IWICBitmapFrameDecode> frame;
-    ComPtr<IWICBitmapScaler> scaler;
-    ComPtr<IWICFormatConverter> convert;
-    UINT w = 0, h = 0;
-    if (FAILED(CoCreateInstance(
-            CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(factory.GetAddressOf()))) ||
-        FAILED(factory->CreateStream(&stream)) ||
-        FAILED(stream->InitializeFromMemory(reinterpret_cast<BYTE*>(data.data()), static_cast<DWORD>(data.size()))) ||
-        FAILED(factory->CreateDecoderFromStream(stream.Get(), nullptr, WICDecodeMetadataCacheOnDemand, &decoder)) ||
-        FAILED(decoder->GetFrame(0, &frame)) || FAILED(frame->GetSize(&w, &h)) || !w || !h || w > 16384 || h > 16384 ||
-        static_cast<UINT64>(w) * h > 64000000)
-        return {};
-    if (!uploadMime.empty())
-    {
-        GUID format{};
-        if (FAILED(decoder->GetContainerFormat(&format)))
-            return {};
-        const auto& expected = uploadMime == "image/png" ? GUID_ContainerFormatPng : GUID_ContainerFormatJpeg;
-        if (!IsEqualGUID(format, expected))
-            return {};
-    }
-    const double scale = (std::min)(1.0, double(limit) / (std::max)(w, h));
-    width = avatar ? Size : (std::max)(1u, static_cast<unsigned>(w * scale));
-    height = avatar ? Size : (std::max)(1u, static_cast<unsigned>(h * scale));
-    if (FAILED(factory->CreateBitmapScaler(&scaler)) ||
-        FAILED(scaler->Initialize(frame.Get(), width, height, WICBitmapInterpolationModeFant)) ||
-        FAILED(factory->CreateFormatConverter(&convert)) ||
-        FAILED(convert->Initialize(
-            scaler.Get(), GUID_WICPixelFormat32bppBGR, WICBitmapDitherTypeNone, nullptr, 0,
-            WICBitmapPaletteTypeCustom)))
-        return {};
-    Bytes pixels(width * height * 4);
-    if (FAILED(convert->CopyPixels(nullptr, width * 4, static_cast<UINT>(pixels.size()), pixels.data())))
-        return {};
-    return pixels;
 }
 
 MediaQueue::Action Error(std::string text)
@@ -139,13 +86,17 @@ std::string BeginMultipart(
     const std::string& field,
     const std::string& name,
     const std::string& mime,
-    size_t size)
+    size_t size,
+    const std::string& text = {})
 {
     req.method = "POST";
     const auto boundary = "----RocketChatClient" + std::to_string(GetTickCount64()) + std::to_string(size);
     req.contentType = "multipart/form-data; boundary=" + boundary;
-    req.body = "--" + boundary + "\r\nContent-Disposition: form-data; name=\"" + field + "\"; filename=\"" + name +
-               "\"\r\nContent-Type: " + mime + "\r\n\r\n";
+    // rooms.upload 由 msg 创建可提及、可编辑的正文，description 则仅是附件说明。
+    if (!text.empty())
+        req.body = "--" + boundary + "\r\nContent-Disposition: form-data; name=\"msg\"\r\n\r\n" + text + "\r\n";
+    req.body += "--" + boundary + "\r\nContent-Disposition: form-data; name=\"" + field + "\"; filename=\"" + name +
+                "\"\r\nContent-Type: " + mime + "\r\n\r\n";
     req.body.reserve(req.body.size() + size + 128);
     return "\r\n--" + boundary + "--\r\n";
 }
@@ -213,7 +164,8 @@ HttpResponse MediaQueue::Transfer(HttpRequest& req)
 {
     auto result = std::make_shared<std::promise<HttpResponse>>();
     auto ready = result->get_future();
-    if (m_stop || !m_client.Request(req, [result](const HttpResponse& r) { result->set_value(r); }))
+    // 由回调独占 promise 的最后一个引用。拷贝大响应失败时，等待方也能收到 broken_promise。
+    if (m_stop || !m_client.Request(req, [result = std::move(result)](const HttpResponse& r) { result->set_value(r); }))
     {
         HttpResponse r;
         r.result = HttpResult::Cancelled;
@@ -248,17 +200,16 @@ void MediaQueue::Avatar(Session s, std::string uid, std::string username, std::f
                     MakeRequest(s, "/avatar/" + RocketChatClientApi::Escape(username) + "?format=png&size=68", true);
                 req.timeoutMs = 6500;
                 auto response = Transfer(req);
-                Bytes image;
-                unsigned w{}, h{};
+                ImageCodec::Bitmap image;
                 if (response.result == HttpResult::Ok && response.statusCode == 200)
-                    image = Decode(response.body, w, h, true);
-                if (!image.empty() && !key.empty())
+                    ImageCodec::Decode(response.body, image, ImageCodec::Target::Avatar);
+                if (!image.pixels.empty() && !key.empty())
                 {
                     fs::create_directories(root, ec);
                     std::ofstream out(file, std::ios::binary);
-                    out.write(reinterpret_cast<const char*>(image.data()), image.size());
+                    out.write(reinterpret_cast<const char*>(image.pixels.data()), image.pixels.size());
                 }
-                done(std::move(image));
+                done(std::move(image.pixels));
             }
             catch (...)
             {
@@ -268,7 +219,7 @@ void MediaQueue::Avatar(Session s, std::string uid, std::string username, std::f
         done({});
 }
 
-void MediaQueue::Upload(Session s, std::string room, Path file, Completion done)
+void MediaQueue::Upload(Session s, std::string room, Path file, Completion done, std::string text)
 {
     if (!Add([=, this] {
             try
@@ -282,7 +233,7 @@ void MediaQueue::Upload(Session s, std::string room, Path file, Completion done)
                 if (name.empty() || name.find_first_of("\r\n\"") != std::string::npos)
                     return done(Error("文件名无效"));
                 auto req = MakeRequest(s, "/api/v1/rooms.upload/" + RocketChatClientApi::Escape(room));
-                const auto tail = BeginMultipart(req, "file", name, Mime(file), static_cast<size_t>(n));
+                const auto tail = BeginMultipart(req, "file", name, Mime(file), static_cast<size_t>(n), text);
                 const auto start = req.body.size();
                 req.body.resize(start + n);
                 std::ifstream in(file, std::ios::binary);
@@ -300,12 +251,12 @@ void MediaQueue::Upload(Session s, std::string room, Path file, Completion done)
         done(Error("文件队列已满"));
 }
 
-void MediaQueue::Download(Session s, std::string path, Path target, Completion done)
+void MediaQueue::Download(Session s, std::string path, Path target, Completion done, DownloadProgressCallback progress)
 {
     if (!Add([=, this] {
             try
             {
-                auto r = Fetch(s, path);
+                auto r = Fetch(s, path, progress);
                 if (r.result != HttpResult::Ok || r.statusCode != 200)
                     return done(Error("下载失败，请核对权限、地址或文件大小"));
                 auto tmp = target;
@@ -336,7 +287,10 @@ void MediaQueue::Download(Session s, std::string path, Path target, Completion d
         done(Error("文件队列已满"));
 }
 
-HttpResponse MediaQueue::Fetch(const Session& session, const std::string& path)
+HttpResponse MediaQueue::Fetch(
+    const Session& session,
+    const std::string& path,
+    const DownloadProgressCallback& progress)
 {
     Message file;
     file.filePath = path;
@@ -348,22 +302,22 @@ HttpResponse MediaQueue::Fetch(const Session& session, const std::string& path)
         return r;
     }
     auto request = MakeRequest(session, allowed, true);
+    request.downloadProgress = progress;
     return Transfer(request);
 }
 
-void MediaQueue::Preview(Session session, Message message, PreviewDone done)
+void MediaQueue::Preview(Session session, Message message, PreviewDone done, DownloadProgressCallback progress)
 {
     auto data = std::make_shared<PreviewData>();
     if (Add([=, this] {
             try
             {
-                auto response = Fetch(session, message.filePath);
+                auto response = Fetch(session, message.filePath, progress);
                 if (response.result != HttpResult::Ok || response.statusCode != 200 || response.body.empty())
                     data->error = "附件读取失败，请检查访问权限和文件大小";
                 else if (message.MediaType() == Message::Media::Image)
                 {
-                    data->pixels = Decode(response.body, data->width, data->height, false);
-                    if (data->pixels.empty())
+                    if (!ImageCodec::Decode(response.body, *data))
                         data->error = "图片尺寸过大、文件损坏或缺少对应的图像解码器";
                 }
                 else if (message.MediaType() == Message::Media::Video)
@@ -399,14 +353,15 @@ void MediaQueue::LoadAvatar(Path file, PreviewDone done)
             {
                 data->mime = Mime(file);
                 const auto size = fs::file_size(file);
-                if (!size || size > 4u * 1024 * 1024 || (data->mime != "image/jpeg" && data->mime != "image/png"))
+                if (!size || size > ImageCodec::MAX_AVATAR_BYTES ||
+                    (data->mime != "image/jpeg" && data->mime != "image/png"))
                     data->error = "请选择不超过 4 MiB 的 PNG 或 JPEG 图片";
                 else
                 {
                     data->bytes.resize(static_cast<size_t>(size));
                     std::ifstream in(file, std::ios::binary);
                     if (in.read(data->bytes.data(), static_cast<std::streamsize>(size)))
-                        data->pixels = Decode(data->bytes, data->width, data->height, true, data->mime);
+                        ImageCodec::Decode(data->bytes, *data, ImageCodec::Target::Avatar, data->mime);
                     if (data->pixels.empty())
                         data->error = "无法解码头像，请选择其他图片";
                 }
@@ -460,47 +415,6 @@ void MediaQueue::SetAvatar(Session session, PreviewPtr image, Completion done)
 
 namespace
 {
-bool EncodePng(MediaQueue::PreviewData& image)
-{
-    if (!image.bytes.empty())
-        return image.bytes.size() <= MaxFile && image.bytes.compare(0, 8, "\x89PNG\r\n\x1a\n") == 0;
-    const UINT w = image.width, h = image.height;
-    if (!w || !h || w > 16384 || h > 16384 || image.pixels.size() != 4ull * w * h)
-        return false;
-    ComPtr<IWICImagingFactory> factory;
-    ComPtr<IStream> stream;
-    ComPtr<IWICBitmapEncoder> encoder;
-    ComPtr<IWICBitmapFrameEncode> frame;
-    WICPixelFormatGUID format = GUID_WICPixelFormat32bppBGR;
-    if (FAILED(CoCreateInstance(
-            CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(factory.GetAddressOf()))) ||
-        FAILED(CreateStreamOnHGlobal(nullptr, TRUE, &stream)) ||
-        FAILED(factory->CreateEncoder(GUID_ContainerFormatPng, nullptr, &encoder)) ||
-        FAILED(encoder->Initialize(stream.Get(), WICBitmapEncoderNoCache)) ||
-        FAILED(encoder->CreateNewFrame(&frame, nullptr)) || FAILED(frame->Initialize(nullptr)) ||
-        FAILED(frame->SetSize(w, h)))
-        return false;
-    ComPtr<IWICBitmap> bitmap;
-    if (FAILED(factory->CreateBitmapFromMemory(
-            w, h, format, 4 * w, static_cast<UINT>(image.pixels.size()), image.pixels.data(), &bitmap)))
-        return false;
-    format = GUID_WICPixelFormat24bppBGR;
-    if (FAILED(frame->SetPixelFormat(&format)) || FAILED(frame->WriteSource(bitmap.Get(), nullptr)) ||
-        FAILED(frame->Commit()) || FAILED(encoder->Commit()))
-        return false;
-    STATSTG info{};
-    if (FAILED(stream->Stat(&info, STATFLAG_NONAME)) || !info.cbSize.QuadPart || info.cbSize.QuadPart > MaxFile ||
-        FAILED(stream->Seek({}, STREAM_SEEK_SET, nullptr)))
-        return false;
-    std::string png(info.cbSize.LowPart, '\0');
-    ULONG read = 0;
-    if (FAILED(stream->Read(png.data(), info.cbSize.LowPart, &read)) || read != png.size())
-        return false;
-    image.bytes.swap(png);
-    Bytes{}.swap(image.pixels);
-    return true;
-}
-
 // N 版 Windows 未安装媒体包时仍可显示图片、下载附件。
 struct VideoRuntime
 {
@@ -576,43 +490,31 @@ void Poster(const std::string& bytes, MediaQueue::PreviewData& out)
         return;
     UINT32 strideBits = w * 4;
     actual->GetUINT32(MF_MT_DEFAULT_STRIDE, &strideBits);
-    const auto stride = static_cast<LONG>(strideBits);
-    const auto pitch = std::abs(static_cast<long long>(stride));
-    if (pitch < w * 4 || pitch > 65536)
-        return;
-    double scale = (std::min)(1., 360. / (std::max)(w, h));
-    const UINT tw = (std::max)(1u, UINT(w * scale)), th = (std::max)(1u, UINT(h * scale));
-    Bytes pixels(tw * th * 4);
     BYTE* ptr = nullptr;
     DWORD length{};
     if (FAILED(buffer->Lock(&ptr, nullptr, &length)))
         return;
-    if (length >= pitch * h)
+
+    struct Unlock
     {
-        for (UINT y = 0; y < th; ++y)
-        {
-            UINT sy = y * h / th;
-            const BYTE* row = ptr + pitch * (stride < 0 ? h - 1 - sy : sy);
-            for (UINT x = 0; x < tw; ++x)
-                memcpy(pixels.data() + 4 * (y * tw + x), row + 4 * (x * w / tw), 4);
-        }
-        out.width = tw;
-        out.height = th;
-        out.pixels.swap(pixels);
-    }
-    buffer->Unlock();
+        IMFMediaBuffer* buffer;
+
+        ~Unlock() { buffer->Unlock(); }
+    } unlock{buffer.Get()};
+
+    ImageCodec::VideoThumbnail(ptr, length, w, h, static_cast<LONG>(strideBits), out);
 }
 }
 
-void MediaQueue::UploadImage(Session s, std::string room, PreviewPtr image, Completion done)
+void MediaQueue::UploadImage(Session s, std::string room, PreviewPtr image, Completion done, std::string text)
 {
     if (!Add([=, this] {
             try
             {
-                if (!image || !EncodePng(*image))
+                if (!image || !ImageCodec::EncodeClipboardPng(*image, image->bytes))
                     return done(Error("剪贴板图片无法转换为 PNG"));
                 auto req = MakeRequest(s, "/api/v1/rooms.upload/" + RocketChatClientApi::Escape(room));
-                auto tail = BeginMultipart(req, "file", "clipboard.png", "image/png", image->bytes.size());
+                auto tail = BeginMultipart(req, "file", "clipboard.png", "image/png", image->bytes.size(), text);
                 req.body += image->bytes;
                 req.body += tail;
                 done(RocketChatClientApi::DecodeAction(Transfer(req)));
@@ -637,7 +539,7 @@ void MediaQueue::Thumbnail(Session s, Message message, PreviewDone done)
                     if (message.MediaType() == Message::Media::Video)
                         Poster(response.body, *data);
                     else
-                        data->pixels = Decode(response.body, data->width, data->height, false, {}, 360);
+                        ImageCodec::Decode(response.body, *data, ImageCodec::Target::Thumbnail);
                 }
             }
             catch (...)
@@ -660,7 +562,7 @@ void MediaQueue::Background(Path file, PreviewDone done)
                     std::string bytes(static_cast<size_t>(size), '\0');
                     std::ifstream in(file, std::ios::binary);
                     if (in.read(bytes.data(), static_cast<std::streamsize>(size)))
-                        data->pixels = Decode(bytes, data->width, data->height, false);
+                        ImageCodec::Decode(bytes, *data);
                 }
             }
             catch (...)

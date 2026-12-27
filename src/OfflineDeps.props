@@ -2,12 +2,37 @@
 <Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <PropertyGroup>
     <RocketVendor>$(MSBuildThisFileDirectory)..\third_party\</RocketVendor>
+    <RocketMicroTeX>$(RocketVendor)microtex-0e3707f6\</RocketMicroTeX>
+    <MicroTeXIncludes>$(RocketMicroTeX)src;$(RocketVendor)tinyxml2-11.0.0</MicroTeXIncludes>
+    <MicroTeXDefines>BUILD_WIN32;_HAS_STD_BYTE=0;_CRT_SECURE_NO_WARNINGS</MicroTeXDefines>
+    <LodePngDefines>LODEPNG_NO_COMPILE_DISK;LODEPNG_NO_COMPILE_ANCILLARY_CHUNKS;LODEPNG_NO_COMPILE_CPP</LodePngDefines>
     <RocketCmark>$(RocketVendor)cmark-gfm-0.29.0.gfm.14\</RocketCmark>
     <CmarkIncludes>$(MSBuildThisFileDirectory)vendor-config\cmark;$(RocketCmark)src;$(RocketCmark)extensions</CmarkIncludes>
   </PropertyGroup>
   <ItemDefinitionGroup>
     <ClCompile>
-      <AdditionalIncludeDirectories>$(RocketVendor)json-3.12.0\include;$(RocketVendor)spdlog-1.17.0\include;$(RocketVendor)fmt-12.2.1\include;$(RocketVendor)sqlite3;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(RocketVendor)lodepng-20261207;$(RocketVendor)stb_image_resize-2.53;$(RocketVendor)clay-0.14;$(RocketVendor)nanosvg-239e102e;$(RocketVendor)json-3.12.0\include;$(RocketVendor)spdlog-1.17.0\include;$(RocketVendor)fmt-12.2.1\include;$(RocketVendor)sqlite3;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
   </ItemDefinitionGroup>
+  <!-- 两个工程使用各自的 CRT 与中间目录。只收录 MicroTeX 的核心、内建排版表和 GDI+ 后端。 -->
+  <ItemGroup>
+    <ClCompile Include="$(RocketMicroTeX)src\**\*.cpp;$(RocketVendor)tinyxml2-11.0.0\tinyxml2.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <LanguageStandard>stdcpp17</LanguageStandard>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <AdditionalIncludeDirectories>$(MicroTeXIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <PreprocessorDefinitions>$(MicroTeXDefines);%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+    <ClCompile Include="$(RocketVendor)lodepng-20261207\lodepng.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <PreprocessorDefinitions>$(LodePngDefines);%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+    <ClInclude Include="$(RocketVendor)stb_image_resize-2.53\stb_image_resize2.h;$(RocketVendor)lodepng-20261207\lodepng.h" />
+    <MicroTeXFont Include="$(RocketMicroTeX)res\fonts\**\*.ttf" />
+  </ItemGroup>
+  <Target Name="CopyMicroTeXFonts" AfterTargets="Build">
+    <Error Condition="'@(MicroTeXFont->Count())' != '30'" Text="MicroTeX 字体缺失。请检查 third_party 下的完整离线源码包。" />
+    <Copy SourceFiles="@(MicroTeXFont)" DestinationFiles="@(MicroTeXFont->'$(OutDir)microtex\fonts\%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" />
+  </Target>
 </Project>

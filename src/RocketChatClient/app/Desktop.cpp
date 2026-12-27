@@ -127,7 +127,11 @@ void Desktop::Shutdown()
     initialized = false;
 }
 
-bool Desktop::Toast(const std::wstring& title, const std::wstring& body, std::function<void()> activate)
+bool Desktop::Toast(
+    const std::wstring& title,
+    const std::wstring& body,
+    std::function<void()> activate,
+    bool soundEnabled)
 {
     if (!initialized)
         return false;
@@ -156,6 +160,12 @@ bool Desktop::Toast(const std::wstring& title, const std::wstring& body, std::fu
 
         winrt::Windows::Data::Xml::Dom::XmlDocument xml;
         xml.LoadXml(L"<toast><visual><binding template='ToastGeneric'><text/><text/></binding></visual></toast>");
+        if (!soundEnabled)
+        {
+            auto audio = xml.CreateElement(L"audio");
+            audio.SetAttribute(L"silent", L"true");
+            xml.DocumentElement().AppendChild(audio);
+        }
         auto nodes = xml.GetElementsByTagName(L"text");
         nodes.Item(0).AppendChild(xml.CreateTextNode(Line(title, 64)));
         nodes.Item(1).AppendChild(xml.CreateTextNode(Line(body, 140)));

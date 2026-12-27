@@ -2,68 +2,65 @@
 #include "MainDlg.h"
 #include "TextConv.h"
 #include "Theme.h"
-#include "Emoji.h"
 #include <algorithm>
 #include <cwctype>
 
 namespace
 {
-class CEmojiDlg final : public CDialogEx
+class CSendImageDlg final : public CDialogEx
 {
 public:
-    explicit CEmojiDlg(CWnd* parent) : CDialogEx(IDD_EMOJI, parent) {}
+    explicit CSendImageDlg(CWnd* parent) : CDialogEx(IDD_SEND_IMAGE, parent) {}
 
-    std::wstring selected;
+    std::wstring target, filename;
+    CString caption;
 
 private:
-    CFont m_emoji;
-    CButton m_buttons[_countof(Emoji::Palette)];
-
     BOOL OnInitDialog() override
     {
         CDialogEx::OnInitDialog();
         Theme::Apply(*this);
-        static_assert(_countof(Emoji::Palette) == IDC_EMOJI_LAST - IDC_EMOJI_FIRST + 1);
-        CRect r;
-        GetClientRect(&r);
-        int width = (r.Width() - 12) / 10, height = (r.Height() - 12) / 6;
-        m_emoji.CreateFont(
-            -(std::min)(height - 8, 25), 0, 0, 0, FW_NORMAL, FALSE, FALSE, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY,
-            0, L"Segoe UI Emoji");
-        for (int i = 0; i < _countof(Emoji::Palette); ++i)
-        {
-            const int x = 6 + i % 10 * width, y = 6 + i / 10 * height;
-            m_buttons[i].Create(
-                Emoji::Palette[i].value, WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON,
-                CRect(x, y, x + width - 2, y + height - 2), this, IDC_EMOJI_FIRST + i);
-            m_buttons[i].SetFont(&m_emoji);
-        }
+        SetDlgItemText(IDC_IMAGE_TARGET, target.c_str());
+        SetDlgItemText(IDC_IMAGE_FILENAME, filename.c_str());
+        SendDlgItemMessage(IDC_IMAGE_CAPTION, EM_SETLIMITTEXT, 65535);
+        SetDlgItemText(IDC_IMAGE_CAPTION, caption);
+        GetDlgItem(IDC_IMAGE_CAPTION)->SetFocus();
+        SendDlgItemMessage(IDC_IMAGE_CAPTION, EM_SETSEL, -1, -1);
         CenterWindow();
-        return TRUE;
+        return FALSE;
     }
 
-    BOOL OnCommand(WPARAM wp, LPARAM lp) override
+    void OnOK() override
     {
-        int id = LOWORD(wp);
-        if (id >= IDC_EMOJI_FIRST && id <= IDC_EMOJI_LAST && HIWORD(wp) == BN_CLICKED)
-        {
-            CString value;
-            GetDlgItemText(id, value);
-            selected = value.GetString();
-            EndDialog(IDOK);
-            return TRUE;
-        }
-        return CDialogEx::OnCommand(wp, lp);
+        GetDlgItemText(IDC_IMAGE_CAPTION, caption);
+        CDialogEx::OnOK();
     }
+
+    afx_msg HBRUSH OnCtlColor(CDC* dc, CWnd* wnd, UINT type)
+    {
+        return Theme::ControlColor(dc, type, CDialogEx::OnCtlColor(dc, wnd, type));
+    }
+
+    afx_msg void OnButtonDraw(UINT, NMHDR* header, LRESULT* result)
+    {
+        *result = Theme::DrawButton(*reinterpret_cast<NMCUSTOMDRAW*>(header));
+    }
+    DECLARE_MESSAGE_MAP()
 };
+
+BEGIN_MESSAGE_MAP(CSendImageDlg, CDialogEx)
+    ON_WM_CTLCOLOR()
+    ON_NOTIFY_RANGE(NM_CUSTOMDRAW, IDOK, IDCANCEL, &CSendImageDlg::OnButtonDraw)
+END_MESSAGE_MAP()
 }
 
 void CMainDlg::Emoji()
 {
-    CEmojiDlg dialog(this);
-    const auto epoch = m_epoch;
-    if (dialog.DoModal() == IDOK && m_epoch == epoch)
-        Insert(dialog.selected);
+    CloseMembers();
+    m_emojiPicker.Open(*this, *GetDlgItem(IDC_EMOJI), [this, epoch = m_epoch](const std::wstring& symbol) {
+        if (epoch == m_epoch)
+            Insert(symbol);
+    });
 }
 
 void CMainDlg::Insert(const std::wstring& value)
@@ -230,6 +227,30 @@ void CMainDlg::AcceptMention()
     Insert(L"@" + Utf8ToWide(name) + L" ");
 }
 
+void CMainDlg::ConfirmImage(Pending p)
+{
+    const auto epoch = m_epoch;
+    // 编辑、引用、线程回复有独立的发送语义，不把这些草稿带到普通图片消息。
+    const auto original = m_drafts[p.room].mode.empty() ? Text(IDC_COMPOSE) : std::wstring();
+    CSendImageDlg dialog(this);
+    dialog.target = L"发送到 " + p.label;
+    dialog.filename = p.clipboard ? L"剪贴板图片" : p.file;
+    dialog.caption = original.c_str();
+    if (dialog.DoModal() != IDOK || m_closing || m_epoch != epoch || m_denied || m_search || m_room.encrypted)
+        return;
+    if (!CString(dialog.caption).Trim().IsEmpty())
+    {
+        dialog.caption.Replace(L"\r\n", L"\n");
+        p.text = WideToUtf8(dialog.caption.GetString());
+    }
+    if (!p.text.empty() && !original.empty() && original == Text(IDC_COMPOSE))
+    {
+        m_drafts[p.room].text.clear();
+        Set(IDC_COMPOSE, L"");
+    }
+    Submit(std::move(p));
+}
+
 bool CMainDlg::PasteAttachment()
 {
     if (m_room.roomId.empty() || m_closing || m_denied || m_room.encrypted || m_search)
@@ -327,10 +348,7 @@ bool CMainDlg::PasteAttachment()
     p.file = L"clipboard.png";
     p.room = m_room.roomId;
     p.label = CChannelListCtrl::FormatName(m_room);
-    if (MessageBox((L"将剪贴板图片发送到 " + p.label + L"？").c_str(), L"发送图片", MB_YESNO | MB_DEFBUTTON2) ==
-            IDYES &&
-        epoch == m_epoch && !m_closing && !m_denied && !m_room.encrypted && !m_search)
-        Submit(p);
+    ConfirmImage(std::move(p));
     return true;
 }
 

@@ -111,6 +111,28 @@ std::string TrimCopy(const std::string& text)
     return text.substr(begin, end - begin + 1);
 }
 
+// 房间 ID 不做改写，单行备注与编辑框使用同一长度限制。
+void NormalizeRoomNotes(std::map<std::string, std::string>& notes)
+{
+    auto length = [](const std::string& text) {
+        if (text.empty() || text.find_first_of("\r\n\0", 0, 3) != std::string::npos)
+            return 0;
+        return ::MultiByteToWideChar(
+            CP_UTF8, MB_ERR_INVALID_CHARS, text.data(), static_cast<int>(text.size()), nullptr, 0);
+    };
+    for (auto it = notes.begin(); it != notes.end();)
+    {
+        const auto& id = it->first;
+        auto& note = it->second;
+        note = TrimCopy(note);
+        const int size = length(note);
+        if (size <= 0 || size > CConfig::MAX_ROOM_NOTE_LENGTH || !length(id) || TrimCopy(id) != id)
+            it = notes.erase(it);
+        else
+            ++it;
+    }
+}
+
 /// \brief 轮询间隔夹取到合法区间
 int ClampInterval(int seconds)
 {
@@ -307,14 +329,24 @@ ConfigLoadResult CConfig::LoadLocked(std::string* errorMessage)
                     if (id.is_string() && id != "")
                         output.insert(id.get<std::string>());
             };
+            ids("pinnedRooms", prefs.pinnedRooms);
             ids("mutedRooms", prefs.mutedRooms);
             ids("mutedUsers", prefs.mutedUsers);
+            if (const auto notes = entry.find("roomNotes"); notes != entry.end() && notes->is_object())
+            {
+                for (const auto& [id, note] : notes->items())
+                    if (note.is_string())
+                        prefs.roomNotes.emplace(id, note.get<std::string>());
+                NormalizeRoomNotes(prefs.roomNotes);
+            }
             prefs.thumbnails = FieldValue<bool>(entry, "thumbnails", true);
             prefs.background = FieldValue<std::string>(entry, "background", {});
             prefs.notifications = FieldValue<bool>(entry, "notifications", true);
+            prefs.soundEnabled = FieldValue<bool>(entry, "soundEnabled", true);
+            prefs.flashEnabled = FieldValue<bool>(entry, "flashEnabled", true);
             prefs.previews = FieldValue<bool>(entry, "previews", true);
             prefs.directOnly = FieldValue<bool>(entry, "directOnly", false);
-            prefs.dark = FieldValue<bool>(entry, "dark", false);
+            prefs.dark = FieldValue<bool>(entry, "dark", true);
             prefs.collapsed = FieldValue<std::string>(entry, "collapsed", {});
         }
     }
@@ -390,9 +422,11 @@ bool CConfig::Save(std::string* errorMessage)
     j["language"] = m_settings.language;
     for (const auto& [key, prefs] : m_settings.chat)
         j["chat"][key] = {
-            {"mutedRooms", prefs.mutedRooms},       {"mutedUsers", prefs.mutedUsers},
+            {"pinnedRooms", prefs.pinnedRooms},     {"mutedRooms", prefs.mutedRooms},
+            {"mutedUsers", prefs.mutedUsers},       {"roomNotes", prefs.roomNotes},
             {"collapsed", prefs.collapsed},         {"background", prefs.background},
             {"notifications", prefs.notifications}, {"previews", prefs.previews},
+            {"soundEnabled", prefs.soundEnabled},   {"flashEnabled", prefs.flashEnabled},
             {"directOnly", prefs.directOnly},       {"dark", prefs.dark},
             {"thumbnails", prefs.thumbnails}};
     const std::string text = j.dump(4) + "\n";
@@ -446,6 +480,8 @@ void CConfig::SetSettings(const Settings& settings)
     std::lock_guard<std::mutex> lock(m_mutex);
 
     m_settings = settings;
+    for (auto& entry : m_settings.chat)
+        NormalizeRoomNotes(entry.second.roomNotes);
     m_settings.serverUrl = TrimCopy(m_settings.serverUrl);
     m_settings.username = TrimCopy(m_settings.username);
     m_settings.language = TrimCopy(m_settings.language);

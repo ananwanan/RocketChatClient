@@ -2,10 +2,16 @@
 #include "Theme.h"
 #include "resource.h"
 #include <cstdlib>
+#include <algorithm>
+#include <dwmapi.h>
+#include <gdiplus.h>
+#pragma comment(lib, "dwmapi.lib")
+#pragma comment(lib, "gdiplus.lib")
 
 namespace
 {
 HANDLE bodyResource{}, iconResource{};
+ULONG_PTR graphicsToken{};
 CFont body, icons, heading;
 bool highContrast = false;
 CBrush surfaceBrush, panelBrush;
@@ -38,7 +44,7 @@ void PaintVerticalScroll(HWND window)
             return Theme::Border;
         if (info.rgstate[part] & STATE_SYSTEM_PRESSED)
             return Theme::Accent;
-        return hot ? Theme::Ink : Theme::Secondary;
+        return hot ? Theme::Secondary : RGB(69, 69, 69);
     };
     auto drawArrow = [&](int part, int y, int sign) {
         ::SetDCBrushColor(dc, color(part, hover && std::abs(cursor.y - frame.top - y) <= arrow / 2));
@@ -49,14 +55,18 @@ void PaintVerticalScroll(HWND window)
             ::FillRect(dc, &line, brush);
         }
     };
-    drawArrow(1, bar.top + arrow / 2, 1);
-    drawArrow(5, bar.bottom - arrow / 2, -1);
+    if (hover && !disabled)
+    {
+        drawArrow(1, bar.top + arrow / 2, 1);
+        drawArrow(5, bar.bottom - arrow / 2, -1);
+    }
     if (!disabled && info.xyThumbBottom > info.xyThumbTop)
     {
-        RECT thumb{bar.left + 3, bar.top + info.xyThumbTop, bar.right - 3, bar.top + info.xyThumbBottom};
-        ::SetDCBrushColor(
-            dc, color(3, hover && cursor.y >= frame.top + thumb.top && cursor.y < frame.top + thumb.bottom));
-        ::FillRect(dc, &thumb, brush);
+        const int radius = hover ? 4 : 2;
+        CRect thumb(middle - radius, bar.top + info.xyThumbTop, middle + radius, bar.top + info.xyThumbBottom);
+        Theme::Round(
+            dc, thumb, radius,
+            color(3, hover && cursor.y >= frame.top + thumb.top && cursor.y < frame.top + thumb.bottom));
     }
     ::SetDCBrushColor(dc, old);
     ::ReleaseDC(window, dc);
@@ -157,6 +167,8 @@ wchar_t Glyph(int id)
 
 void Theme::Initialize()
 {
+    Gdiplus::GdiplusStartupInput startup;
+    Gdiplus::GdiplusStartup(&graphicsToken, &startup, nullptr);
     bodyResource = LoadFontResource(IDR_MISANS);
     iconResource = LoadFontResource(IDR_FA_SOLID);
     HIGHCONTRAST hc{sizeof(hc)};
@@ -182,7 +194,7 @@ void Theme::Initialize()
         }
     }
     lf.lfWeight = FW_SEMIBOLD;
-    lf.lfHeight = -16;
+    lf.lfHeight = -17;
     heading.CreateFontIndirect(&lf);
     lf.lfHeight = -13;
     lf.lfWeight = FW_BLACK;
@@ -191,18 +203,29 @@ void Theme::Initialize()
         icons.CreateFontIndirect(&lf);
 }
 
+int Theme::ChatPx(int value)
+{
+    static const auto dpi = std::clamp(::GetDpiForSystem(), 96U, 120U);
+    return ::MulDiv(value, dpi, 96);
+}
+
 void Theme::SetDark(bool dark)
 {
     Dark = dark && !highContrast;
-    Surface = Dark ? RGB(23, 28, 37) : RGB(245, 248, 252);
-    Panel = Dark ? RGB(38, 46, 60) : RGB(255, 255, 255);
-    Border = Dark ? RGB(58, 72, 94) : RGB(224, 231, 241);
-    Self = Dark ? RGB(34, 66, 108) : RGB(223, 237, 255);
-    Accent = Dark ? RGB(137, 187, 255) : RGB(31, 93, 207);
-    Ink = Dark ? RGB(235, 241, 250) : RGB(30, 46, 71);
-    Secondary = Dark ? RGB(174, 189, 210) : RGB(90, 108, 132);
-    Selected = Dark ? RGB(44, 67, 100) : RGB(225, 237, 255);
-    Highlight = Dark ? RGB(30, 104, 182) : RGB(144, 197, 255);
+    Caption = Dark ? RGB(22, 22, 22) : RGB(232, 236, 242);
+    Drawer = Dark ? RGB(28, 28, 28) : RGB(243, 245, 249);
+    Surface = Dark ? RGB(34, 34, 34) : RGB(248, 249, 251);
+    Panel = Dark ? RGB(48, 48, 48) : RGB(255, 255, 255);
+    Border = Dark ? RGB(51, 51, 51) : RGB(225, 229, 235);
+    Bubble = Dark ? RGB(59, 59, 59) : RGB(255, 255, 255);
+    Primary = RGB(0, 106, 211);
+    Self = Dark ? RGB(0, 94, 185) : RGB(214, 234, 255);
+    Accent = Dark ? RGB(48, 153, 255) : RGB(0, 101, 202);
+    Ink = Dark ? RGB(236, 236, 236) : RGB(30, 39, 55);
+    SelfInk = Dark ? RGB(255, 255, 255) : Ink;
+    Secondary = Dark ? RGB(160, 160, 160) : RGB(101, 111, 127);
+    Selected = Dark ? RGB(66, 66, 66) : RGB(224, 233, 247);
+    Highlight = Dark ? RGB(39, 119, 201) : RGB(144, 197, 255);
     surfaceBrush.DeleteObject();
     panelBrush.DeleteObject();
     surfaceBrush.CreateSolidBrush(Surface);
@@ -221,6 +244,8 @@ HBRUSH Theme::ControlColor(CDC* dc, UINT type, HBRUSH fallback)
 
 void Theme::Shutdown()
 {
+    if (graphicsToken)
+        Gdiplus::GdiplusShutdown(graphicsToken);
     surfaceBrush.DeleteObject();
     panelBrush.DeleteObject();
     icons.DeleteObject();
@@ -237,8 +262,30 @@ CFont* Theme::GetBodyFont()
     return body.GetSafeHandle() ? &body : nullptr;
 }
 
+COLORREF Theme::AvatarColor(const std::string& id)
+{
+    constexpr COLORREF colors[] = {
+        RGB(62, 126, 187), RGB(31, 149, 137),  RGB(149, 107, 184), RGB(216, 126, 72),
+        RGB(194, 94, 117), RGB(108, 124, 196), RGB(85, 151, 105),  RGB(85, 136, 160)};
+    unsigned hash = 2166136261u;
+    for (unsigned char byte : id)
+        hash = (hash ^ byte) * 16777619u;
+    return colors[hash % _countof(colors)];
+}
+
+void Theme::ApplyScroll(HWND hwnd)
+{
+    if (Dark)
+        ::SetWindowSubclass(hwnd, ScrollTheme, 1, 0);
+    else
+        ::RemoveWindowSubclass(hwnd, ScrollTheme, 1);
+}
+
 void Theme::Apply(CDialogEx& dialog)
 {
+    const BOOL dark = Dark;
+    if (!highContrast)
+        ::DwmSetWindowAttribute(dialog.GetSafeHwnd(), DWMWA_USE_IMMERSIVE_DARK_MODE, &dark, sizeof(dark));
     if (body.GetSafeHandle())
         dialog.SetFont(&body, FALSE);
     for (auto child = dialog.GetWindow(GW_CHILD); child; child = child->GetNextWindow())
@@ -253,11 +300,7 @@ void Theme::Apply(CDialogEx& dialog)
         if (id == IDC_CHANNEL_LIST || id == IDC_MESSAGE_LIST || !_wcsicmp(type, L"ListBox") ||
             (!_wcsicmp(type, L"Edit") && (child->GetStyle() & WS_VSCROLL)))
         {
-            const auto hwnd = child->GetSafeHwnd();
-            if (Dark)
-                ::SetWindowSubclass(hwnd, ScrollTheme, 1, 0);
-            else
-                ::RemoveWindowSubclass(hwnd, ScrollTheme, 1);
+            ApplyScroll(child->GetSafeHwnd());
             child->RedrawWindow(nullptr, nullptr, RDW_FRAME | RDW_INVALIDATE);
         }
     }
@@ -292,7 +335,7 @@ LRESULT Theme::DrawButton(const NMCUSTOMDRAW& draw)
         : primary
             ? (down  ? RGB(22, 68, 164)
                : hot ? RGB(46, 108, 228)
-                     : RGB(31, 93, 207))
+                     : Primary)
             : (down  ? Self
                : hot ? Selected
                      : Panel);
@@ -301,11 +344,10 @@ LRESULT Theme::DrawButton(const NMCUSTOMDRAW& draw)
     CDC* dc = CDC::FromHandle(draw.hdc);
     const int saved = dc->SaveDC();
     dc->FillSolidRect(rect, Surface);
-    CBrush brush(bg);
-    CPen pen(PS_SOLID, 1, (draw.uItemState & CDIS_FOCUS) ? Accent : primary && enabled ? bg : Border);
-    dc->SelectObject(&brush);
-    dc->SelectObject(&pen);
-    dc->RoundRect(rect, CPoint(12, 12));
+    Round(draw.hdc, rect, 8, (draw.uItemState & CDIS_FOCUS) ? Accent : primary && enabled ? bg : Border);
+    CRect inside(rect);
+    inside.DeflateRect(1, 1);
+    Round(draw.hdc, inside, 7, bg);
     CString text;
     CWnd::FromHandle(draw.hdr.hwndFrom)->GetWindowText(text);
     if (body.GetSafeHandle())
@@ -314,7 +356,10 @@ LRESULT Theme::DrawButton(const NMCUSTOMDRAW& draw)
     if (auto glyph = Glyph(id); glyph && icons.GetSafeHandle() && width + 28 <= rect.Width())
     {
         const int left = rect.left + (rect.Width() - width - 20) / 2;
-        Icon(draw.hdc, CRect(left, rect.top, left + 16, rect.bottom), glyph, primary || !enabled ? fg : Accent);
+        if (id == IDC_SEND || id == IDC_RETRY)
+            Symbol(draw.hdc, CRect(left, rect.top, left + 16, rect.bottom), id, primary || !enabled ? fg : Accent);
+        else
+            Icon(draw.hdc, CRect(left, rect.top, left + 16, rect.bottom), glyph, primary || !enabled ? fg : Accent);
         rect.left += 20;
     }
     dc->SetBkMode(TRANSPARENT);

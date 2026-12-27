@@ -39,6 +39,12 @@ void CMainDlg::Revoke()
     ++m_query;
     ++m_epoch;
     m_denied = true;
+    DismissFlash(m_room.roomId);
+    for (auto& room : m_rooms)
+        if (room.roomId == m_room.roomId)
+            room.lastPreview.clear();
+    m_searchBar = false;
+    ShowRooms();
     m_attachmentList = m_searching = m_search = m_localSearch = m_more = false;
     m_initial = m_reading = m_needRead = m_polling = m_loading = false;
     m_results.clear();
@@ -79,7 +85,7 @@ void CMainDlg::Tools()
     const UINT roomFlags = MF_STRING | ((!m_initial || m_room.encrypted || m_denied) ? MF_GRAYED : 0);
     menu.AppendMenu(
         MF_STRING | ((m_room.roomId.empty() || m_denied) ? MF_GRAYED : 0), Group,
-        m_room.type == Channel::TYPE_DIRECT ? L"私聊信息与成员…" : L"群信息与成员…");
+        m_room.type == Channel::TYPE_DIRECT ? L"私聊设置" : L"群聊设置");
     menu.AppendMenu(roomFlags, RoomFiles, L"会话附件…");
     menu.AppendMenu(roomFlags, Export, m_export ? L"取消导出聊天记录" : L"导出聊天记录…");
     menu.AppendMenu(MF_SEPARATOR);
@@ -114,7 +120,7 @@ void CMainDlg::Tools()
     if (cmd == Group)
     {
         if (epoch == m_epoch)
-            GroupDialog(m_room);
+            ShowDrawer(true);
         return;
     }
     if (cmd == Export)
@@ -157,7 +163,12 @@ void CMainDlg::Tools()
         if (cmd == DirectOnly)
             m_preferences.directOnly = !m_preferences.directOnly;
         if (cmd == ShowBody)
+        {
             m_preferences.previews = !m_preferences.previews;
+            ShowRooms();
+        }
+        if (cmd != Night)
+            ReconcileFlashes();
         if (cmd == Night)
         {
             m_preferences.dark = !m_preferences.dark;
@@ -237,6 +248,17 @@ void CMainDlg::ApplyTheme()
 {
     Theme::SetDark(m_preferences.dark);
     Theme::Apply(*this);
+    for (auto brush : {&m_captionBrush, &m_searchBrush, &m_editorBrush})
+        brush->DeleteObject();
+    m_captionBrush.CreateSolidBrush(Theme::Caption);
+    m_searchBrush.CreateSolidBrush(Theme::Panel);
+    m_editorBrush.CreateSolidBrush(Theme::Surface);
+    m_compose.SetFont(&m_editFont);
+    GetDlgItem(IDC_CURRENT_CHANNEL)->SetFont(&m_chatTitle);
+    for (int id : {IDC_FILTER, IDC_SEARCH_TERM, IDC_PROFILE})
+        GetDlgItem(id)->SetFont(&m_labelFont);
+    for (int id : {IDC_CONNECTION, IDC_MODE, IDC_MAIN_STATUS})
+        GetDlgItem(id)->SetFont(&m_smallFont);
     m_list.RefreshTheme();
     m_view.ShowThumbnails(m_preferences.thumbnails);
     m_view.RefreshTheme();
