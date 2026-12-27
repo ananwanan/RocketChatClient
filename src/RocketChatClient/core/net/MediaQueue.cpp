@@ -468,19 +468,27 @@ void Poster(const std::string& bytes, MediaQueue::PreviewData& out)
         FAILED(reader->SetStreamSelection(video, TRUE)) || FAILED(type(&rgb)) ||
         FAILED(rgb->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Video)) ||
         FAILED(rgb->SetGUID(MF_MT_SUBTYPE, MFVideoFormat_RGB32)) ||
-        FAILED(reader->SetCurrentMediaType(video, nullptr, rgb.Get())) ||
-        FAILED(reader->GetCurrentMediaType(video, &actual)))
+        FAILED(reader->SetCurrentMediaType(video, nullptr, rgb.Get())))
         return;
     UINT w{}, h{};
-    if (FAILED(MFGetAttributeSize(actual.Get(), MF_MT_FRAME_SIZE, &w, &h)) || !w || !h || w > 8192 || h > 8192 ||
-        w * h > 16777216)
+    auto readFormat = [&] {
+        GUID subtype{};
+        return SUCCEEDED(reader->GetCurrentMediaType(video, &actual)) &&
+               SUCCEEDED(actual->GetGUID(MF_MT_SUBTYPE, &subtype)) && subtype == MFVideoFormat_RGB32 &&
+               SUCCEEDED(MFGetAttributeSize(actual.Get(), MF_MT_FRAME_SIZE, &w, &h)) && w && h && w <= 8192 &&
+               h <= 8192 && w * h <= 16777216;
+    };
+    if (!readFormat())
         return;
     ComPtr<IMFSample> sample;
     for (int i = 0; i < 12 && !sample; ++i)
     {
         DWORD flags{};
         if (FAILED(reader->ReadSample(video, 0, nullptr, &flags, nullptr, &sample)) ||
-            (flags & (MF_SOURCE_READERF_ERROR | MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED)))
+            (flags & MF_SOURCE_READERF_ERROR))
+            return;
+        // H.264 首帧可能同时返回有效样本和格式变更，重新核验解码输出后使用同一帧。
+        if ((flags & MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED) && !readFormat())
             return;
         if (!sample && (flags & MF_SOURCE_READERF_ENDOFSTREAM))
             return;
@@ -502,7 +510,26 @@ void Poster(const std::string& bytes, MediaQueue::PreviewData& out)
         ~Unlock() { buffer->Unlock(); }
     } unlock{buffer.Get()};
 
-    ImageCodec::VideoThumbnail(ptr, length, w, h, static_cast<LONG>(strideBits), out);
+    // 解码器可能在右侧或底部补齐宏块，例如 640 × 360 的画面存成 640 × 368。
+    const auto stride = static_cast<LONG>(strideBits);
+    MFVideoArea display{};
+    if (SUCCEEDED(actual->GetBlob(
+            MF_MT_MINIMUM_DISPLAY_APERTURE, reinterpret_cast<BYTE*>(&display), sizeof(display), nullptr)) &&
+        !display.OffsetX.value && !display.OffsetX.fract && !display.OffsetY.value && !display.OffsetY.fract &&
+        display.Area.cx > 0 && display.Area.cy > 0 && UINT(display.Area.cx) <= w && UINT(display.Area.cy) <= h)
+    {
+        if (stride < 0)
+        {
+            const auto padding = -static_cast<long long>(stride) * (h - display.Area.cy);
+            if (padding >= length)
+                return;
+            ptr += padding;
+            length -= static_cast<DWORD>(padding);
+        }
+        w = display.Area.cx;
+        h = display.Area.cy;
+    }
+    ImageCodec::VideoThumbnail(ptr, length, w, h, stride, out);
 }
 }
 

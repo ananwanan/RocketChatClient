@@ -13,6 +13,7 @@
 //   GET  /chunked           → 200，不提供 Content-Length 的分块响应
 //   POST /api/v1/rooms.upload/room → 校验 PNG 附件并回显 multipart 中的 msg
 //   GET  /file-upload/id/test.mp4 → 视频预览和保存使用的二进制样本
+//   GET  /file-upload/id/poster.mp4 → 可选的本地 H.264 视频首帧样本
 //   GET  /flaky             → 前 N 次直接断开连接，之后 200 {"ok":true}（重试验证）
 //   GET  /drop              → 永远直接断开连接（重试耗尽验证）
 //
@@ -172,6 +173,8 @@ public:
     int FlakyHits() const { return m_flakyHits.load(); }
 
     int DropHits() const { return m_dropHits.load(); }
+
+    std::string posterClip;  // 仅在 Start 之前写入。
 
 private:
     void AcceptLoop()
@@ -384,6 +387,10 @@ private:
         else if (method == "GET" && path == "/file-upload/id/test.mp4")
         {
             Respond(socket, 200, "video/mp4", VIDEO_BYTES);
+        }
+        else if (method == "GET" && path == "/file-upload/id/poster.mp4" && !posterClip.empty())
+        {
+            Respond(socket, 200, "video/mp4", posterClip);
         }
         else if (path == "/flaky")
         {
@@ -1282,6 +1289,16 @@ void TestMediaQueue()
 {
     namespace fs = std::filesystem;
     MockHttpServer server;
+    // 部分系统未安装媒体功能包。可选传入一个 640 × 360 的 H.264 MP4，
+    // 检查首帧格式变更以及解码器将高度补齐到 368 行的情况。
+    wchar_t clipPath[32768]{};
+    const auto size = GetEnvironmentVariableW(L"ROCKET_TEST_VIDEO", clipPath, std::size(clipPath));
+    if (size && size < std::size(clipPath))
+    {
+        std::ifstream clip(clipPath, std::ios::binary);
+        server.posterClip.assign(std::istreambuf_iterator<char>(clip), std::istreambuf_iterator<char>());
+        TEST_ASSERT(!server.posterClip.empty());
+    }
     TEST_ASSERT(server.Start(nullptr));
     const MediaQueue::Session session{true, server.BaseUrl(), "mock-user", "mock-token"};
     const auto dir =
@@ -1322,9 +1339,17 @@ void TestMediaQueue()
     const auto saved = WaitForMedia<MediaQueue::Action>([&](auto done) {
         queue.Download(session, video.filePath, target, done, [&](DownloadProgress p) { saveProgress.push_back(p); });
     });
+    if (!server.posterClip.empty())
+    {
+        video.filePath = "/file-upload/id/poster.mp4";
+        const auto poster =
+            WaitForMedia<MediaQueue::PreviewPtr>([&](auto done) { queue.Thumbnail(session, video, done); });
+        TEST_ASSERT(poster && poster->width == 360 && poster->height == 202);
+        TEST_ASSERT(poster && poster->pixels.size() == 360 * 202 * 4 && poster->bytes.empty());
+    }
     queue.Stop();
     server.Stop();
-    TEST_ASSERT_EQ(server.RequestHits(), 4);  // 每次上传只发一次请求。
+    TEST_ASSERT_EQ(server.RequestHits(), server.posterClip.empty() ? 4 : 5);  // 每次操作只发一次请求。
     TEST_ASSERT(preview && preview->error.empty() && preview->bytes == VIDEO_BYTES);
     TEST_ASSERT(saved.success);
     {
