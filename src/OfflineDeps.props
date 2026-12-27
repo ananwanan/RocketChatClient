@@ -16,7 +16,88 @@
   </ItemDefinitionGroup>
   <!-- 两个工程使用各自的 CRT 与中间目录。只收录 MicroTeX 的核心、内建排版表和 GDI+ 后端。 -->
   <ItemGroup>
-    <ClCompile Include="$(RocketMicroTeX)src\**\*.cpp;$(RocketVendor)tinyxml2-11.0.0\tinyxml2.cpp">
+    <!-- VS 要求每个项目项只包含一个文件。Update 仅为已列出的源文件设置编译选项。 -->
+    <ClCompile Include="$(RocketMicroTeX)src\atom\atom_basic.cpp" />
+    <ClCompile Include="$(RocketMicroTeX)src\atom\atom_char.cpp" />
+    <ClCompile Include="$(RocketMicroTeX)src\atom\atom_impl.cpp" />
+    <ClCompile Include="$(RocketMicroTeX)src\atom\atom_matrix.cpp" />
+    <ClCompile Include="$(RocketMicroTeX)src\atom\atom_row.cpp" />
+    <ClCompile Include="$(RocketMicroTeX)src\atom\atom_space.cpp" />
+    <ClCompile Include="$(RocketMicroTeX)src\atom\colors_def.cpp" />
+    <ClCompile Include="$(RocketMicroTeX)src\atom\unit_conversion.cpp" />
+    <ClCompile Include="$(RocketMicroTeX)src\box\box.cpp" />
+    <ClCompile Include="$(RocketMicroTeX)src\box\box_factory.cpp" />
+    <ClCompile Include="$(RocketMicroTeX)src\box\box_group.cpp" />
+    <ClCompile Include="$(RocketMicroTeX)src\box\box_single.cpp" />
+    <ClCompile Include="$(RocketMicroTeX)src\core\core.cpp" />
+    <ClCompile Include="$(RocketMicroTeX)src\core\formula.cpp" />
+    <ClCompile Include="$(RocketMicroTeX)src\core\formula_def.cpp" />
+    <ClCompile Include="$(RocketMicroTeX)src\core\glue.cpp" />
+    <ClCompile Include="$(RocketMicroTeX)src\core\localized_num.cpp" />
+    <ClCompile Include="$(RocketMicroTeX)src\core\macro.cpp" />
+    <ClCompile Include="$(RocketMicroTeX)src\core\macro_def.cpp" />
+    <ClCompile Include="$(RocketMicroTeX)src\core\macro_impl.cpp" />
+    <ClCompile Include="$(RocketMicroTeX)src\core\parser.cpp" />
+    <ClCompile Include="$(RocketMicroTeX)src\fonts\alphabet.cpp" />
+    <ClCompile Include="$(RocketMicroTeX)src\fonts\fonts.cpp" />
+    <ClCompile Include="$(RocketMicroTeX)src\fonts\font_basic.cpp" />
+    <ClCompile Include="$(RocketMicroTeX)src\fonts\font_info.cpp" />
+    <ClCompile Include="$(RocketMicroTeX)src\latex.cpp" />
+    <ClCompile Include="$(RocketMicroTeX)src\platform\gdi_win\graphic_win32.cpp" />
+    <ClCompile Include="$(RocketMicroTeX)src\render.cpp" />
+    <ClCompile Include="$(RocketMicroTeX)src\res\builtin\formula_mappings.res.cpp" />
+    <ClCompile Include="$(RocketMicroTeX)src\res\builtin\symbol_mapping.res.cpp" />
+    <ClCompile Include="$(RocketMicroTeX)src\res\builtin\tex_param.res.cpp" />
+    <ClCompile Include="$(RocketMicroTeX)src\res\builtin\tex_symbols.res.cpp" />
+    <ClCompile Include="$(RocketMicroTeX)src\res\font\bi10.def.cpp" />
+    <ClCompile Include="$(RocketMicroTeX)src\res\font\bx10.def.cpp" />
+    <ClCompile Include="$(RocketMicroTeX)src\res\font\cmbsy10.def.cpp" />
+    <ClCompile Include="$(RocketMicroTeX)src\res\font\cmbx10.def.cpp" />
+    <ClCompile Include="$(RocketMicroTeX)src\res\font\cmbxti10.def.cpp" />
+    <ClCompile Include="$(RocketMicroTeX)src\res\font\cmex10.def.cpp" />
+    <ClCompile Include="$(RocketMicroTeX)src\res\font\cmmi10.def.cpp" />
+    <ClCompile Include="$(RocketMicroTeX)src\res\font\cmmi10_unchanged.def.cpp" />
+    <ClCompile Include="$(RocketMicroTeX)src\res\font\cmmib10.def.cpp" />
+    <ClCompile Include="$(RocketMicroTeX)src\res\font\cmmib10_unchanged.def.cpp" />
+    <ClCompile Include="$(RocketMicroTeX)src\res\font\cmr10.def.cpp" />
+    <ClCompile Include="$(RocketMicroTeX)src\res\font\cmss10.def.cpp" />
+    <ClCompile Include="$(RocketMicroTeX)src\res\font\cmssbx10.def.cpp" />
+    <ClCompile Include="$(RocketMicroTeX)src\res\font\cmssi10.def.cpp" />
+    <ClCompile Include="$(RocketMicroTeX)src\res\font\cmsy10.def.cpp" />
+    <ClCompile Include="$(RocketMicroTeX)src\res\font\cmti10.def.cpp" />
+    <ClCompile Include="$(RocketMicroTeX)src\res\font\cmti10_unchanged.def.cpp" />
+    <ClCompile Include="$(RocketMicroTeX)src\res\font\cmtt10.def.cpp" />
+    <ClCompile Include="$(RocketMicroTeX)src\res\font\dsrom10.def.cpp" />
+    <ClCompile Include="$(RocketMicroTeX)src\res\font\eufb10.def.cpp" />
+    <ClCompile Include="$(RocketMicroTeX)src\res\font\eufm10.def.cpp" />
+    <ClCompile Include="$(RocketMicroTeX)src\res\font\i10.def.cpp" />
+    <ClCompile Include="$(RocketMicroTeX)src\res\font\moustache.def.cpp" />
+    <ClCompile Include="$(RocketMicroTeX)src\res\font\msam10.def.cpp" />
+    <ClCompile Include="$(RocketMicroTeX)src\res\font\msbm10.def.cpp" />
+    <ClCompile Include="$(RocketMicroTeX)src\res\font\r10.def.cpp" />
+    <ClCompile Include="$(RocketMicroTeX)src\res\font\r10_unchanged.def.cpp" />
+    <ClCompile Include="$(RocketMicroTeX)src\res\font\rsfs10.def.cpp" />
+    <ClCompile Include="$(RocketMicroTeX)src\res\font\sb10.def.cpp" />
+    <ClCompile Include="$(RocketMicroTeX)src\res\font\sbi10.def.cpp" />
+    <ClCompile Include="$(RocketMicroTeX)src\res\font\si10.def.cpp" />
+    <ClCompile Include="$(RocketMicroTeX)src\res\font\special.def.cpp" />
+    <ClCompile Include="$(RocketMicroTeX)src\res\font\ss10.def.cpp" />
+    <ClCompile Include="$(RocketMicroTeX)src\res\font\stmary10.def.cpp" />
+    <ClCompile Include="$(RocketMicroTeX)src\res\font\tt10.def.cpp" />
+    <ClCompile Include="$(RocketMicroTeX)src\res\parser\font_parser.cpp" />
+    <ClCompile Include="$(RocketMicroTeX)src\res\parser\formula_parser.cpp" />
+    <ClCompile Include="$(RocketMicroTeX)src\res\reg\builtin_font_reg.cpp" />
+    <ClCompile Include="$(RocketMicroTeX)src\res\reg\builtin_syms_reg.cpp" />
+    <ClCompile Include="$(RocketMicroTeX)src\res\sym\amsfonts.def.cpp" />
+    <ClCompile Include="$(RocketMicroTeX)src\res\sym\amssymb.def.cpp" />
+    <ClCompile Include="$(RocketMicroTeX)src\res\sym\base.def.cpp" />
+    <ClCompile Include="$(RocketMicroTeX)src\res\sym\stmaryrd.def.cpp" />
+    <ClCompile Include="$(RocketMicroTeX)src\res\sym\symspecial.def.cpp" />
+    <ClCompile Include="$(RocketMicroTeX)src\utils\string_utils.cpp" />
+    <ClCompile Include="$(RocketMicroTeX)src\utils\utf.cpp" />
+    <ClCompile Include="$(RocketMicroTeX)src\utils\utils.cpp" />
+    <ClCompile Include="$(RocketVendor)tinyxml2-11.0.0\tinyxml2.cpp" />
+    <ClCompile Update="$(RocketMicroTeX)src\**\*.cpp;$(RocketVendor)tinyxml2-11.0.0\tinyxml2.cpp">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <LanguageStandard>stdcpp17</LanguageStandard>
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
@@ -28,7 +109,8 @@
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <PreprocessorDefinitions>$(LodePngDefines);%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
-    <ClInclude Include="$(RocketVendor)stb_image_resize-2.53\stb_image_resize2.h;$(RocketVendor)lodepng-20261207\lodepng.h" />
+    <ClInclude Include="$(RocketVendor)stb_image_resize-2.53\stb_image_resize2.h" />
+    <ClInclude Include="$(RocketVendor)lodepng-20261207\lodepng.h" />
     <MicroTeXFont Include="$(RocketMicroTeX)res\fonts\**\*.ttf" />
   </ItemGroup>
   <Target Name="CopyMicroTeXFonts" AfterTargets="Build">
