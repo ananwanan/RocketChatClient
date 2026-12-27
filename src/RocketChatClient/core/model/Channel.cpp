@@ -178,6 +178,17 @@ void Channel::SetLastPreview(const Message& message)
     append(text);
 }
 
+std::string Channel::ConversationName(const std::map<std::string, std::string>& roomNotes) const
+{
+    if (type == TYPE_PUBLIC || type == TYPE_PRIVATE)
+    {
+        const auto note = roomNotes.find(roomId);
+        if (note != roomNotes.end() && !note->second.empty())
+            return note->second;
+    }
+    return DisplayName();
+}
+
 std::string Channel::DisplayName() const
 {
     if (!title.empty())

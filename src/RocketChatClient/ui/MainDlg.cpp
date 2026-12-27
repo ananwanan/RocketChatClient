@@ -497,10 +497,21 @@ void CMainDlg::ShowRooms(const std::string& select, bool resetTop)
         c.pinned = !m_browsing && m_preferences.pinnedRooms.contains(c.roomId);
         if (m_browsing || !m_preferences.previews || (m_denied && m_room.roomId == c.roomId))
             c.lastPreview.clear();
-        CString haystack(Utf8ToWide(c.DisplayName() + " " + c.name + " " + c.peerUsername).c_str());
-        haystack.MakeLower();
-        if (!needle.IsEmpty() && haystack.Find(needle) < 0)
-            continue;
+        auto name = c.ConversationName(m_preferences.roomNotes);
+        if (!needle.IsEmpty())
+        {
+            const auto original = c.DisplayName();
+            auto terms = original + " " + c.name + " " + c.peerUsername;
+            if (name != original)
+                terms += " " + name;
+            CString haystack(Utf8ToWide(terms).c_str());
+            haystack.MakeLower();
+            if (haystack.Find(needle) < 0)
+                continue;
+        }
+        // 只替换列表副本的标题，群资料和复制操作继续使用服务器名称。
+        if (c.type != Channel::TYPE_DIRECT)
+            c.title = std::move(name);
         if (auto it = m_presence.find(c.roomId); it != m_presence.end())
             c.presence = it->second;
         c.muted = Muted(c);
@@ -586,7 +597,7 @@ void CMainDlg::OnDrawChannel(NMHDR* header, LRESULT* result)
 
 void CMainDlg::UpdateRoomTitle()
 {
-    auto title = Utf8ToWide(m_room.DisplayName());
+    auto title = Utf8ToWide(m_room.ConversationName(m_preferences.roomNotes));
     if (!SingleDirect() && m_room.memberCount >= 0)
         title += L"  (" + std::to_wstring(m_room.memberCount) + L")";
     Set(IDC_CURRENT_CHANNEL, title);

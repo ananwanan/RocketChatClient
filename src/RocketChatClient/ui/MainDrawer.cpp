@@ -156,6 +156,11 @@ void CMainDlg::CRoomDrawer::SaveNote()
     else
         notes[m_roomId] = WideToUtf8(text.GetString());
     m_owner->SavePreferences();
+    // 失焦可能是点击另一条会话引起的，等点击处理完再按新备注筛选，避免行位置提前改变。
+    m_owner->m_box->Post([](CMainDlg& ui) {
+        ui.UpdateRoomTitle();
+        ui.ShowRooms();
+    });
 }
 
 void CMainDlg::CRoomDrawer::Navigate(Page page)

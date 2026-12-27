@@ -6,6 +6,7 @@
 // 注意：不触碰真实 %APPDATA% 目录（默认路径由应用运行时验收覆盖）。
 
 #include "test_assert.h"
+#include "core/model/Channel.h"
 #include "core/util/CConfig.h"
 
 #include <nlohmann/json.hpp>
@@ -214,6 +215,31 @@ void TestSaveAndLoadRoundTrip()
     TEST_ASSERT(back.serverHistory[1] == "https://old.example.com");
 
     RemoveTree(dir);
+}
+
+/// 备注只影响当前账号的公开频道和私有分组，清空后回退到最新服务器名称。
+void TestConversationName()
+{
+    auto room = Channel::FromJson({{"_id", "main"}, {"t", "c"}, {"name", "general"}, {"fname", "General"}});
+    CConfig::ChatPreferences prefs;
+    TEST_ASSERT(room.ConversationName(prefs.roomNotes) == "General");
+    prefs.roomNotes["main"] = "通用";
+    TEST_ASSERT(room.ConversationName(prefs.roomNotes) == "通用");
+    TEST_ASSERT(room.DisplayName() == "General" && room.name == "general");
+    TEST_ASSERT(room.ConversationName({{"other", "其他"}}) == "General");
+
+    room.type = Channel::TYPE_PRIVATE;
+    room.title = "新群名";
+    TEST_ASSERT(room.ConversationName(prefs.roomNotes) == "通用");
+    prefs.roomNotes.erase("main");
+    TEST_ASSERT(room.ConversationName(prefs.roomNotes) == "新群名");
+    room.title.clear();
+    TEST_ASSERT(room.ConversationName({{"main", ""}}) == "general");
+
+    room.type = Channel::TYPE_DIRECT;
+    room.title = "联系人";
+    prefs.roomNotes["main"] = "忽略";
+    TEST_ASSERT(room.ConversationName(prefs.roomNotes) == "联系人");
 }
 
 /// \brief 损坏文件（非 JSON 内容）：回退默认值，不崩溃（A3 验收）
@@ -470,6 +496,7 @@ int RunConfigTests()
 
     TestMissingFileUsesDefaults();
     TestSaveAndLoadRoundTrip();
+    TestConversationName();
     TestCorruptedFileFallsBackToDefaults();
     TestTruncatedFileFallsBackToDefaults();
     TestEmptyFileFallsBackToDefaults();

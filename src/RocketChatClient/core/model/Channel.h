@@ -2,6 +2,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include <map>
 #include <string>
 #include <vector>
 
@@ -46,6 +47,9 @@ struct Channel
 
     /// \brief 显示名：title → name → "#" + peerUsername → roomId → 空串。
     std::string DisplayName() const;
+
+    /// 会话列表与聊天标题优先显示当前账号的群聊备注，其他位置仍用服务器名称。
+    std::string ConversationName(const std::map<std::string, std::string>& roomNotes) const;
 
     /// \brief 宽容解析服务器列表条目；非对象时返回空频道（roomId 为空）。
     static Channel FromJson(const nlohmann::json& channelJson);
