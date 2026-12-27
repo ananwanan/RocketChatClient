@@ -5,7 +5,7 @@ The source directories below are relative to third_party/. The application
 uses these files, Windows, the Visual C++ toolchain and optionally a local
 MiSans.zip in the project root.
 The installer copies the licenses/ directory alongside this notice.
-See SOURCE-MANIFEST.json for upstream release URLs and original archive hashes.
+See SOURCE-MANIFEST.json for upstream sources, versions and hashes.
 SHA256SUMS.txt lists the source files as packaged, relative to third_party/.
 
 SQLite 3.55.0 — public domain
@@ -40,6 +40,59 @@ cmark-gfm 0.29.0.gfm.14 — see COPYING for all notices
   licenses/cmark-gfm-COPYING
   Static C build of the core and extensions. The MSVC configuration headers
   are in src/vendor-config/cmark/ at the project root.
+
+Clay 0.14 - zlib/libpng license
+  Copyright (c) 2024 Nic Barker
+  clay-0.14/clay.h
+  https://github.com/nicbarker/clay/tree/b25a31c1a152915cd7dd6796e6592273e5a10aac
+  licenses/clay-0.14.txt
+  ChatLayout.c arranges the main and mini windows, room settings, tray menu
+  and emoji sections.
+
+Lucide 0.468.0 - ISC and MIT (Feather portions)
+  Copyright (c) 2022 Lucide Contributors
+  Feather portions copyright (c) 2013-2022 Cole Bemis
+  lucide-0.468.0/ (31 unmodified SVG icons embedded as Windows resources)
+  https://github.com/lucide-icons/lucide/tree/f12b0de177fbc2a6795e99be065887e72b237123/icons
+  licenses/lucide-0.468.0.txt and licenses/feather-MIT.txt
+  https://github.com/feathericons/feather/blob/1b002399e8758fb2bccea4d07312dc9e0f43dcb8/LICENSE
+
+NanoSVG - zlib license
+  Copyright (c) 2013-14 Mikko Mononen
+  nanosvg-239e102e/nanosvg.h and nanosvg-239e102e/nanosvgrast.h
+  https://github.com/memononen/nanosvg/tree/239e102ec2c691f2902e20ace2ed36ee4a35cfe6/src
+  licenses/nanosvg-239e102e.txt
+  The parser credits the Anti-Grain Geometry 2.4 SVG example by Maxim
+  Shemanarev (copyright 2002-2004) and canvg. The rasterizer credits
+  Sean Barrett's stb_truetype. Symbols.cpp renders embedded UI icons only.
+
+MicroTeX 0e3707f6 — MIT (code), separate font licenses
+  Copyright (c) 2020 Nano Michael
+  https://github.com/NanoMichael/MicroTeX/tree/0e3707f6dafebb121d98b53c64364d16fefe481d
+  microtex-0e3707f6/src/ (core, built-in tables and GDI+ backend)
+  microtex-0e3707f6/res/fonts/ (30 unmodified math fonts)
+  licenses/microtex-0e3707f6/LICENSE
+  licenses/microtex-0e3707f6/Knuth_License.txt, License_for_dsrom.txt,
+  and OFL.txt (AMS fonts). The optional Greek and Cyrillic XML and font
+  packs are not included. Distribute microtex/fonts/ beside the executable.
+
+TinyXML-2 11.0.0 — zlib
+  https://github.com/leethomason/tinyxml2/tree/9148bdf719e997d1f474be6bcc7943881046dba1
+  tinyxml2-11.0.0/tinyxml2.cpp and tinyxml2.h
+  licenses/tinyxml2-11.0.0.txt
+  Compiled from source for MicroTeX's resource parser.
+
+LodePNG 20261207 — zlib
+  Copyright (c) 2005-2026 Lode Vandevenne
+  https://github.com/lvandeve/lodepng/tree/e0ef5da96da641549292b5087f085d358c62f3bf
+  lodepng-20261207/lodepng.cpp and lodepng.h
+  licenses/lodepng-20261207.txt
+
+stb_image_resize2 2.53 — MIT or public domain
+  Copyright (c) 2017 Sean Barrett
+  https://github.com/nothings/stb_image_resize/tree/72be8edf031995a812fb4779a64abd2421190c2c
+  stb_image_resize-2.53/stb_image_resize2.h
+  licenses/stb_image_resize-2.53.txt
 
 Font Awesome Free 6.7.2 — SIL Open Font License 1.1 (font)
   Copyright (c) 2024 Fonticons, Inc. (https://fontawesome.com)
