@@ -303,8 +303,8 @@ void Theme::Apply(CDialogEx& dialog)
         // 列表控件可能要到加载数据后才获得 WS_VSCROLL。
         wchar_t type[32]{};
         ::GetClassName(child->GetSafeHwnd(), type, _countof(type));
-        if (id == IDC_CHANNEL_LIST || id == IDC_MESSAGE_LIST || !_wcsicmp(type, L"ListBox") ||
-            (!_wcsicmp(type, L"Edit") && (child->GetStyle() & WS_VSCROLL)))
+        if (id == IDC_CHANNEL_LIST || id == IDC_MESSAGE_LIST || id == IDC_FORMULA_PREVIEW ||
+            !_wcsicmp(type, L"ListBox") || (!_wcsicmp(type, L"Edit") && (child->GetStyle() & WS_VSCROLL)))
         {
             ApplyScroll(child->GetSafeHwnd());
             child->RedrawWindow(nullptr, nullptr, RDW_FRAME | RDW_INVALIDATE);

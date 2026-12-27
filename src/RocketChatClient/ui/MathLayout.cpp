@@ -68,10 +68,11 @@ bool Allowed(View input)
 {
     if (input.empty() || input.size() > 1024)
         return false;
+    // MicroTeX 将积分符号注册成零参数宏，和普通符号的识别路径不同。
     constexpr View MACROS =
         L" frac dfrac tfrac binom sqrt text mathrm mathbf mathit mathcal mathbb mathsf mathtt operatorname "
         L" overline underline hat widehat tilde widetilde bar vec dot ddot boxed displaystyle textstyle "
-        L" left right vdots ddots ";
+        L" left right vdots ddots int oint iint iiint iiiint idotsint ";
     constexpr View MATRICES = L" matrix pmatrix bmatrix Bmatrix vmatrix Vmatrix smallmatrix cases aligned ";
     View matrix;
     size_t cellStart = 0;

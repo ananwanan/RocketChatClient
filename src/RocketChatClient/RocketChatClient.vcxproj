@@ -450,6 +450,7 @@
     <ClInclude Include="core\api\RocketChatClientApi.h" />
     <ClInclude Include="ui\Emoji.h" />
     <ClInclude Include="ui\EmojiPicker.h" />
+    <ClInclude Include="ui\FormulaPreview.h" />
     <ClInclude Include="ui\Theme.h" />
     <ClInclude Include="ui\ChatLayout.h" />
     <ClInclude Include="ui\MainDlg.h" />
@@ -490,6 +491,7 @@
     <ClCompile Include="ui\MainScreenshot.cpp" />
     <ClCompile Include="ui\Emoji.cpp" />
     <ClCompile Include="ui\EmojiPicker.cpp" />
+    <ClCompile Include="ui\FormulaPreview.cpp" />
     <ClInclude Include="core\util\ImageCodec.h" />
     <ClCompile Include="core\util\ImageCodec.cpp">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>

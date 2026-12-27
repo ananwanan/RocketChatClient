@@ -105,6 +105,11 @@ int RunLatexTests()
     TEST_ASSERT(preview.Render(LR"(\(\alpha+\beta\))"));
     TEST_ASSERT(preview.Render(LR"($\sqrt[3]{x}$)"));
     TEST_ASSERT(preview.Render(LR"($\sum_{i=1}^{n}i$)"));
+    const std::wstring gaussian = LR"(\int_{-\infty}^{+\infty}e^{-x^2}\,dx=\sqrt{\pi})";
+    TEST_ASSERT(preview.Render(L"$$\n" + gaussian + L"\n$$"));
+    TEST_ASSERT(preview.Render(L"$$\r\n" + gaussian + L"\r\n$$"));
+    TEST_ASSERT(preview.Render(LR"($\int_0^1 x\,dx$)"));
+    TEST_ASSERT(preview.Render(LR"($\oint+\iint+\iiint+\iiiint+\idotsint$)"));
     TEST_ASSERT(preview.Render(LR"($\left(\dfrac{a}{b}\right)$)"));
     TEST_ASSERT(preview.Render(LR"($\binom{n}{k}$)"));
     TEST_ASSERT(preview.Render(LR"($$\begin{aligned}a&=1\\b&=2\end{aligned}$$)"));

@@ -46,6 +46,7 @@
     <ClInclude Include="core\api\RocketChatClientApi.h"><Filter>Headers\core\api</Filter></ClInclude>
     <ClInclude Include="ui\Emoji.h"><Filter>Headers\ui</Filter></ClInclude>
     <ClInclude Include="ui\EmojiPicker.h"><Filter>Headers\ui</Filter></ClInclude>
+    <ClInclude Include="ui\FormulaPreview.h"><Filter>Headers\ui</Filter></ClInclude>
     <ClInclude Include="ui\Theme.h"><Filter>Headers\ui</Filter></ClInclude>
     <ClInclude Include="ui\ChatLayout.h"><Filter>Headers\ui</Filter></ClInclude>
     <ClInclude Include="ui\MainDlg.h"><Filter>Headers\ui</Filter></ClInclude>
@@ -78,6 +79,7 @@
     <ClCompile Include="ui\MainScreenshot.cpp"><Filter>Sources\ui</Filter></ClCompile>
     <ClCompile Include="ui\Emoji.cpp"><Filter>Sources\ui</Filter></ClCompile>
     <ClCompile Include="ui\EmojiPicker.cpp"><Filter>Sources\ui</Filter></ClCompile>
+    <ClCompile Include="ui\FormulaPreview.cpp"><Filter>Sources\ui</Filter></ClCompile>
     <ClCompile Include="core\util\ImageCodec.cpp"><Filter>Sources\core\util</Filter></ClCompile>
     <ClInclude Include="core\util\ImageCodec.h"><Filter>Headers\core\util</Filter></ClInclude>
     <ClCompile Include="ui\MathLayout.cpp"><Filter>Sources\ui</Filter></ClCompile>

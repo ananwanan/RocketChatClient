@@ -7,6 +7,8 @@
 
 namespace
 {
+constexpr UINT_PTR FORMULA_TIMER = 0x4350;
+
 class CSendImageDlg final : public CDialogEx
 {
 public:
@@ -127,6 +129,8 @@ void CMainDlg::OnComposeChanged()
 {
     if (!m_ready || m_closing)
         return;
+    // 连续输入只排版最后一份草稿，保留原生编辑框的选区、撤销和输入法状态。
+    m_compose.SetTimer(FORMULA_TIMER, 120, nullptr);
     CloseMembers();
     int start, end;
     if (MentionToken(start, end, m_memberFilter))
@@ -354,6 +358,16 @@ bool CMainDlg::PasteAttachment()
 
 LRESULT CMainDlg::ComposeEdit::WindowProc(UINT message, WPARAM wp, LPARAM lp)
 {
+    // 多行编辑框收到 WM_SETTEXT 时不会发送 EN_CHANGE。切换会话、编辑和发送清空时立即同步。
+    if (message == WM_SETTEXT || (message == WM_TIMER && wp == FORMULA_TIMER))
+    {
+        const auto result = message == WM_SETTEXT ? CEdit::WindowProc(message, wp, lp) : 0;
+        KillTimer(FORMULA_TIMER);
+        auto owner = static_cast<CMainDlg*>(GetParent());
+        if (owner && owner->m_ready && !owner->m_closing && owner->m_formulaPreview.SetDraft(owner->Text(IDC_COMPOSE)))
+            owner->Layout();
+        return result;
+    }
     if ((message == WM_PASTE || message == WM_CONTEXTMENU) && IsWindowEnabled())
     {
         auto owner = static_cast<CMainDlg*>(GetParent());

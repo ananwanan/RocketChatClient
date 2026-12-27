@@ -4,6 +4,7 @@
 #include "resource.h"
 #include "ChatLayout.h"
 #include "EmojiPicker.h"
+#include "FormulaPreview.h"
 #include "TrayMenu.h"
 #include "TrayLock.h"
 #include "TrayAlerts.h"
@@ -123,7 +124,7 @@ private:
 
     struct PaneState
     {
-        bool selected, searchBar, results, retry, cancel, singleDirect;
+        bool selected, searchBar, results, retry, cancel, singleDirect, writable;
         bool operator==(const PaneState&) const = default;
     } m_panes{};
 
@@ -318,6 +319,7 @@ private:
         LRESULT WindowProc(UINT message, WPARAM wp, LPARAM lp) override;
     } m_compose;
 
+    CFormulaPreview m_formulaPreview;
     CChannelListCtrl m_list;
     CMessageListCtrl m_view;
     CMessageListCtrl::ReadingPosition m_returnPosition;

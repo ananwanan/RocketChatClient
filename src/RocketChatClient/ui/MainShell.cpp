@@ -51,6 +51,9 @@ bool IsCaptionButton(int id)
 
 void CMainDlg::SetupShell()
 {
+    m_formulaPreview.CreateEx(
+        0, AfxRegisterWndClass(0, ::LoadCursor(nullptr, IDC_ARROW)), L"公式预览", WS_CHILD | WS_CLIPSIBLINGS,
+        CRect(0, 0, 1, 1), this, IDC_FORMULA_PREVIEW);
     LOGFONT font{};
     GetFont()->GetLogFont(&font);
     font.lfHeight = -Theme::ChatPx(15);
@@ -150,7 +153,8 @@ CMainDlg::PaneState CMainDlg::Panes() const
         m_search,
         chat && !m_search && failed != m_failed.end() && !failed->second.empty(),
         chat && !m_search && draft != m_drafts.end() && !draft->second.mode.empty(),
-        chat && SingleDirect()};
+        chat && SingleDirect(),
+        chat && !m_search && !m_denied && !m_room.encrypted};
 }
 
 void CMainDlg::ToggleMini()
@@ -188,7 +192,7 @@ void CMainDlg::Layout()
     if (rc.Width() < (m_mini ? 430 : 550) || rc.Height() < 300)
         return;
     m_panes = Panes();
-    const auto [room, find, results, retry, mode, singleDirect] = m_panes;
+    const auto [room, find, results, retry, mode, singleDirect, writable] = m_panes;
     const bool editing = room && !results;
     m_layout = ArrangeChat(rc.Width(), rc.Height(), room, results, Theme::ChatPx(96), m_mini);
     const bool showList = !m_mini || !room;
@@ -256,7 +260,23 @@ void CMainDlg::Layout()
     place(IDC_RETURN_CHAT, end - 42, head.CenterPoint().y - 15, 30, 30, find);
 
     const auto& messages = layout.messages;
-    place(IDC_MESSAGE_LIST, messages.x, messages.y, messages.width, messages.height - (room ? 0 : 29), !m_mini || room);
+    const int preview = writable ? m_formulaPreview.Measure(messages.width, messages.height / 2) : 0;
+    const int editTop = Theme::ChatPx(41), editBottom = 48;
+    if (preview)
+    {
+        // 在小窗口也尽量同时显示上下两行定界符和正文，保留至少一行消息的阅读空间。
+        const int needed = editTop + Theme::ChatPx(64) + editBottom - layout.editor.height;
+        const int spare = messages.height - preview - Theme::ChatPx(80);
+        const int extra = (std::max)(0, (std::min)(needed, spare));
+        m_layout.messages.height -= extra;
+        m_layout.editor.y -= extra;
+        m_layout.editor.height += extra;
+    }
+    place(
+        IDC_MESSAGE_LIST, messages.x, messages.y, messages.width, messages.height - (room ? preview : 29),
+        !m_mini || room);
+    place(
+        IDC_FORMULA_PREVIEW, messages.x, messages.y + messages.height - preview, messages.width, preview, preview > 0);
     const auto editor = Box(layout.editor);
     const int bottom = editor.bottom;
     int tool = x + 13;
@@ -270,9 +290,7 @@ void CMainDlg::Layout()
     place(
         IDC_MODE, editing ? tool + 6 : x + 16, editor.top + (editing ? Theme::ChatPx(13) : 5),
         editing ? end - tool - 93 : end - x - 30, 20, room);
-    place(
-        IDC_COMPOSE, x + 20, editor.top + Theme::ChatPx(41), end - x - 31, editor.Height() - Theme::ChatPx(41) - 48,
-        editing);
+    place(IDC_COMPOSE, x + 20, editor.top + editTop, end - x - 31, editor.Height() - editTop - editBottom, editing);
     if (m_mini && !room)
         place(IDC_MAIN_STATUS, rooms.x + 12, rooms.y + rooms.height + 3, rooms.width - 24, 20);
     else
