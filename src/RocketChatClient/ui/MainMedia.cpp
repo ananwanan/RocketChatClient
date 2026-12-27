@@ -75,49 +75,262 @@ private:
     }
 };
 
+// 画布自己捕获鼠标，拖出窗口也会收到松开事件。缩放、平移和绘制使用同一份坐标。
+class CMediaSurface final : public CStatic
+{
+public:
+    explicit CMediaSurface(const ImageCodec::Bitmap& image) : m_image(image) {}
+
+    /// 工具栏与键盘以画面中央为中心缩放，零表示恢复适应窗口。
+    void ZoomBy(int steps)
+    {
+        m_wheelDelta = 0;
+        CRect view;
+        GetClientRect(view);
+        ZoomAt(steps ? m_zoomStep + steps : 0, view, view.CenterPoint());
+    }
+
+    /// 累积高精度滚轮的半格增量，只处理落在画布内的滚轮消息。
+    BOOL Wheel(short delta, CPoint point)
+    {
+        CRect view;
+        GetClientRect(view);
+        ScreenToClient(&point);
+        if (!view.PtInRect(point))
+            return FALSE;
+        m_wheelDelta += delta;
+        const int steps = m_wheelDelta / WHEEL_DELTA;
+        m_wheelDelta %= WHEEL_DELTA;
+        if (steps)
+            ZoomAt(m_zoomStep + steps, view, point);
+        return TRUE;
+    }
+
+    /// 仅在图片超出视口的方向移动，短边保留居中。
+    void Pan(CSize offset)
+    {
+        if (m_zoomStep <= 0)
+            return;
+        CRect view;
+        GetClientRect(view);
+        const auto image = ImageRect(view);
+        auto move = [](double current, int distance, int overflow) {
+            return overflow > 0 ? std::clamp(current - distance / double(overflow), 0.0, 1.0) : 0.5;
+        };
+        m_scrollX = move(m_scrollX, offset.cx, image.Width() - view.Width());
+        m_scrollY = move(m_scrollY, offset.cy, image.Height() - view.Height());
+        Invalidate(FALSE);
+    }
+
+    /// 窄窗口保留比例和当前可用的手势。
+    void UpdateLabel()
+    {
+        auto* label = GetParent()->GetDlgItem(IDC_MEDIA_INFO);
+        CRect box;
+        label->GetClientRect(box);
+        CString text;
+        text.Format(L"%d%%", static_cast<int>(std::lround(Zoom() * 100)));
+        if (box.Width() >= 208)
+            text += m_zoomStep > 0 ? L"    ·    拖动平移，双击还原" : L"    ·    滚轮缩放，双击放大";
+        else if (box.Width() >= 110)
+            text += m_zoomStep > 0 ? L"  ·  可拖动" : L"  ·  滚轮缩放";
+        label->SetWindowText(text);
+    }
+
+private:
+    const ImageCodec::Bitmap& m_image;
+    CPoint m_last{};
+    int m_zoomStep = 0, m_wheelDelta = 0;
+    double m_scrollX = 0.5, m_scrollY = 0.5;
+
+    LRESULT WindowProc(UINT msg, WPARAM wp, LPARAM lp) override
+    {
+        if (m_image.pixels.empty())
+            return CStatic::WindowProc(msg, wp, lp);
+        switch (msg)
+        {
+        case WM_SETCURSOR:
+            ::SetCursor(::LoadCursor(nullptr, m_zoomStep > 0 ? IDC_HAND : IDC_ARROW));
+            return TRUE;
+        case WM_LBUTTONDOWN:
+            if (m_zoomStep > 0)
+            {
+                m_last = CPoint(lp);
+                SetCapture();
+                ::SetCursor(::LoadCursor(nullptr, IDC_SIZEALL));
+            }
+            return 0;
+        case WM_CANCELMODE:
+            if (GetCapture() == this)
+                ::ReleaseCapture();
+            break;
+        case WM_MOUSEMOVE:
+        case WM_LBUTTONUP:
+            // 捕获被系统夺走后立即停止平移，无需等待下一次按键。
+            if (GetCapture() == this)
+            {
+                const CPoint point(lp);
+                Pan(point - m_last);
+                m_last = point;
+                if (msg == WM_LBUTTONUP)
+                {
+                    ::ReleaseCapture();
+                    ::SetCursor(::LoadCursor(nullptr, IDC_HAND));
+                }
+                return 0;
+            }
+            break;
+        case WM_LBUTTONDBLCLK:
+        {
+            CRect view;
+            GetClientRect(view);
+            m_wheelDelta = 0;
+            ZoomAt(m_zoomStep > 0 ? 0 : 4, view, CPoint(lp));
+            return 0;
+        }
+        }
+        return CStatic::WindowProc(msg, wp, lp);
+    }
+
+    // 以适应窗口的尺寸为基准，每四格放大一倍。回到第 0 格时恢复完整预览。
+    double Zoom() const { return std::exp2(m_zoomStep / 4.0); }
+
+    CRect ImageRect(const CRect& view) const
+    {
+        const auto scale =
+            Zoom() * (std::min)(view.Width() / double(m_image.width), view.Height() / double(m_image.height));
+        const int width = (std::max)(1, static_cast<int>(std::lround(scale * m_image.width)));
+        const int height = (std::max)(1, static_cast<int>(std::lround(scale * m_image.height)));
+        const auto left = view.left + std::lround((view.Width() - width) * (width > view.Width() ? m_scrollX : 0.5));
+        const auto top = view.top + std::lround((view.Height() - height) * (height > view.Height() ? m_scrollY : 0.5));
+        return CRect(left, top, left + width, top + height);
+    }
+
+    void ZoomAt(int step, const CRect& view, CPoint point)
+    {
+        if (!m_image.width || !m_image.height || view.IsRectEmpty())
+            return;
+        if (GetCapture() == this)
+            ::ReleaseCapture();
+        step = std::clamp(step, -8, 12);
+        const auto before = ImageRect(view);
+        m_zoomStep = step;
+        const auto after = ImageRect(view);
+        // 固定指针下的图像位置。超出窗口的部分按比例分配到两边，避免越过图片边界。
+        auto scroll = [](int cursor, int origin, int oldSize, int newSize, int visible) {
+            if (newSize <= visible)
+                return 0.5;
+            const double anchor = (cursor - origin) / double(oldSize);
+            return std::clamp((anchor * newSize - cursor) / (newSize - visible), 0.0, 1.0);
+        };
+        m_scrollX = scroll(point.x, before.left, before.Width(), after.Width(), view.Width());
+        m_scrollY = scroll(point.y, before.top, before.Height(), after.Height(), view.Height());
+        UpdateLabel();
+        auto* dialog = GetParent();
+        dialog->GetDlgItem(IDC_MEDIA_ZOOM_OUT)->EnableWindow(step > -8);
+        dialog->GetDlgItem(IDC_MEDIA_ZOOM_IN)->EnableWindow(step < 12);
+        Invalidate(FALSE);
+    }
+
+    void DrawItem(LPDRAWITEMSTRUCT item) override
+    {
+        const CRect r(item->rcItem);
+        if (r.IsRectEmpty())
+            return;
+        auto* surface = CDC::FromHandle(item->hDC);
+        constexpr COLORREF BACKGROUND = RGB(20, 20, 21);
+        if (m_image.pixels.empty())
+            return surface->FillSolidRect(r, RGB(0, 0, 0));
+
+        // 只缓冲可见区域。将底色与缩放后的图像一次提交，避免滚轮连动时露出清屏帧。
+        CMemDC frame(*surface, r);
+        auto& dc = frame.GetDC();
+        dc.FillSolidRect(r, BACKGROUND);
+        const auto w = m_image.width, h = m_image.height;
+        if (!w || !h)
+            return;
+        const auto image = ImageRect(r);
+        BITMAPINFO info{};
+        info.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+        info.bmiHeader.biWidth = w;
+        info.bmiHeader.biHeight = -static_cast<LONG>(h);
+        info.bmiHeader.biPlanes = 1;
+        info.bmiHeader.biBitCount = 32;
+        info.bmiHeader.biCompression = BI_RGB;
+        const int saved = dc.SaveDC();
+        dc.SetStretchBltMode(HALFTONE);
+        dc.SetBrushOrg(0, 0);
+        ::StretchDIBits(
+            dc.GetSafeHdc(), image.left, image.top, image.Width(), image.Height(), 0, 0, w, h, m_image.pixels.data(),
+            &info, DIB_RGB_COLORS, SRCCOPY);
+        if (saved != 0)
+            dc.RestoreDC(saved);
+    }
+};
+
 class CMediaDlg final : public CDialogEx
 {
 public:
     CMediaDlg(CWnd* parent, const std::wstring& title, MediaQueue::PreviewPtr data)
         : CDialogEx(IDD_MEDIA, parent),
           m_title(title),
-          m_data(std::move(data))
+          m_data(std::move(data)),
+          m_surface(*m_data)
     {
     }
 
 private:
     std::wstring m_title;
     MediaQueue::PreviewPtr m_data;
+    CMediaSurface m_surface;
     ComPtr<IMFMediaEngineEx> m_player;
     ComPtr<PlayerEvents> m_events;
     HMODULE m_platform = nullptr;
     decltype(&MFShutdown) m_shutdown = nullptr;
-    bool m_ready = false, m_seeking = false;
-    int m_zoomStep = 0, m_wheelDelta = 0;
-    double m_scrollX = 0.5, m_scrollY = 0.5;
+    bool m_ready = false, m_seeking = false, m_fullscreen = false;
+    WINDOWPLACEMENT m_placement{sizeof(WINDOWPLACEMENT)};
 
     bool Video() const { return !m_data->bytes.empty(); }
 
     BOOL OnInitDialog() override
     {
         CDialogEx::OnInitDialog();
+        if (!m_surface.SubclassDlgItem(IDC_MEDIA_SURFACE, this))
+        {
+            EndDialog(IDABORT);
+            return FALSE;
+        }
         Theme::Apply(*this);
         SetWindowText(m_title.c_str());
-        GetDlgItem(IDC_MEDIA_PLAY)->ShowWindow(Video() ? SW_SHOW : SW_HIDE);
-        GetDlgItem(IDC_MEDIA_SEEK)->ShowWindow(Video() ? SW_SHOW : SW_HIDE);
-        if (!Video())
-            UpdateZoomLabel();
+        for (int id : {IDC_MEDIA_PLAY, IDC_MEDIA_SEEK, IDC_MEDIA_MUTE, IDC_MEDIA_VOLUME})
+            GetDlgItem(id)->ShowWindow(Video() ? SW_SHOW : SW_HIDE);
+        for (int id : {IDC_MEDIA_ZOOM_OUT, IDC_MEDIA_ZOOM_IN, IDC_MEDIA_FIT})
+            GetDlgItem(id)->ShowWindow(Video() ? SW_HIDE : SW_SHOW);
+        MONITORINFO info{sizeof(info)};
+        if (::GetMonitorInfo(::MonitorFromWindow(GetOwner()->GetSafeHwnd(), MONITOR_DEFAULTTONEAREST), &info))
+        {
+            CRect window, work(info.rcWork);
+            GetWindowRect(window);
+            if (window.Width() > work.Width() || window.Height() > work.Height())
+                SetWindowPos(
+                    nullptr, 0, 0, (std::min)(window.Width(), work.Width()), (std::min)(window.Height(), work.Height()),
+                    SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+        }
         m_ready = true;
         Layout();
         CenterWindow();
         if (Video())
         {
             SendDlgItemMessage(IDC_MEDIA_SEEK, TBM_SETRANGE, TRUE, MAKELPARAM(0, 1000));
+            SendDlgItemMessage(IDC_MEDIA_VOLUME, TBM_SETRANGE, TRUE, MAKELPARAM(0, 100));
             SetDlgItemText(IDC_MEDIA_INFO, L"正在打开视频…");
             if (!StartPlayer())
                 Fail();
             else
+            {
+                UpdateVolume();
                 SetTimer(1, 200, nullptr);
+            }
         }
         return TRUE;
     }
@@ -146,7 +359,7 @@ private:
         ComPtr<IStream> stream;
         ComPtr<IMFByteStream> source;
         m_events = Make<PlayerEvents>();
-        auto window = GetDlgItem(IDC_MEDIA_SURFACE)->GetSafeHwnd();
+        auto window = m_surface.GetSafeHwnd();
         if (!m_events ||
             FAILED(
                 ::CoCreateInstance(
@@ -178,7 +391,7 @@ private:
         if (!m_player)
             return;
         CRect surface;
-        GetDlgItem(IDC_MEDIA_SURFACE)->GetClientRect(&surface);
+        m_surface.GetClientRect(&surface);
         MFARGB black{0, 0, 0, 255};
         m_player->UpdateVideoStream(nullptr, &surface, &black);
     }
@@ -187,8 +400,11 @@ private:
     {
         KillTimer(1);
         SetDlgItemText(IDC_MEDIA_INFO, L"无法解码视频");
-        GetDlgItem(IDC_MEDIA_PLAY)->EnableWindow(FALSE);
-        GetDlgItem(IDC_MEDIA_SEEK)->EnableWindow(FALSE);
+        if (m_player)
+            m_player->Shutdown();
+        m_player.Reset();
+        for (int id : {IDC_MEDIA_PLAY, IDC_MEDIA_SEEK, IDC_MEDIA_MUTE, IDC_MEDIA_VOLUME})
+            GetDlgItem(id)->EnableWindow(FALSE);
         MessageBox(
             L"无法播放这个视频。请检查文件格式和 Windows 媒体功能包，或右键消息将附件另存为。", L"视频播放",
             MB_ICONINFORMATION);
@@ -196,118 +412,150 @@ private:
 
     void Layout()
     {
+        using Theme::ChatPx;
         CRect client;
         GetClientRect(client);
         const int w = client.Width(), h = client.Height();
-        if (w < 370 || h < 160)
+        const int bar = ChatPx(Video() ? 82 : 54);
+        if (w < ChatPx(400) || h <= bar)
             return;
-        auto* surface = GetDlgItem(IDC_MEDIA_SURFACE);
+        m_surface.SetWindowPos(nullptr, 0, 0, w, h - bar, SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOCOPYBITS);
+        const int top = h - ChatPx(43), height = ChatPx(32);
+        auto place = [&](int id, int x, int width) {
+            GetDlgItem(id)->MoveWindow(x, top, width, height);
+        };
+        place(IDCANCEL, w - ChatPx(72), ChatPx(60));
+        place(IDC_MEDIA_FULLSCREEN, w - ChatPx(164), ChatPx(84));
         if (Video())
-            surface->MoveWindow(0, 0, w, h - 48);
-        else
-            surface->SetWindowPos(nullptr, 0, 0, w, h - 48, SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOCOPYBITS);
-        GetDlgItem(IDC_MEDIA_PLAY)->MoveWindow(10, h - 39, 68, 30);
-        GetDlgItem(IDC_MEDIA_SEEK)->MoveWindow(86, h - 39, w - 320, 30);
-        GetDlgItem(IDC_MEDIA_INFO)->MoveWindow(Video() ? w - 226 : 14, h - 33, Video() ? 142 : w - 100, 22);
-        GetDlgItem(IDCANCEL)->MoveWindow(w - 76, h - 39, 66, 30);
-        if (Video())
+        {
+            // 进度条单独占一行，窗口收窄时给时间和音量保留可用空间。
+            GetDlgItem(IDC_MEDIA_SEEK)->MoveWindow(ChatPx(8), h - bar + ChatPx(6), w - ChatPx(16), ChatPx(25));
+            place(IDC_MEDIA_PLAY, ChatPx(12), ChatPx(60));
+            const int slider = std::clamp(w - ChatPx(490), ChatPx(52), ChatPx(132));
+            const int mute = w - ChatPx(258) - slider;
+            place(IDC_MEDIA_INFO, ChatPx(80), (std::max)(1, mute - ChatPx(84)));
+            place(IDC_MEDIA_MUTE, mute, ChatPx(76));
+            GetDlgItem(IDC_MEDIA_VOLUME)->MoveWindow(mute + ChatPx(80), top + ChatPx(4), slider, ChatPx(24));
             FitVideo();
+        }
         else
-            surface->Invalidate(FALSE);
+        {
+            place(IDC_MEDIA_ZOOM_OUT, ChatPx(12), ChatPx(56));
+            place(IDC_MEDIA_ZOOM_IN, ChatPx(76), ChatPx(56));
+            place(IDC_MEDIA_FIT, ChatPx(140), ChatPx(84));
+            place(IDC_MEDIA_INFO, ChatPx(238), (std::max)(1, w - ChatPx(410)));
+            m_surface.UpdateLabel();
+            m_surface.Invalidate(FALSE);
+        }
     }
 
-    // 以适应窗口的尺寸为基准，每四格放大一倍。回到第 0 格时恢复完整预览。
-    double Zoom() const { return std::exp2(m_zoomStep / 4.0); }
-
-    void UpdateZoomLabel()
-    {
-        CString label;
-        label.Format(
-            L"滚轮缩放  ·  适应窗口的 %d%%  ·  拖动窗口边缘可调整大小", static_cast<int>(std::lround(Zoom() * 100)));
-        SetDlgItemText(IDC_MEDIA_INFO, label);
-    }
-
-    CRect ImageRect(const CRect& view) const
-    {
-        const auto scale =
-            Zoom() * (std::min)(view.Width() / double(m_data->width), view.Height() / double(m_data->height));
-        const int width = (std::max)(1, static_cast<int>(std::lround(scale * m_data->width)));
-        const int height = (std::max)(1, static_cast<int>(std::lround(scale * m_data->height)));
-        const auto left = view.left + std::lround((view.Width() - width) * (width > view.Width() ? m_scrollX : 0.5));
-        const auto top = view.top + std::lround((view.Height() - height) * (height > view.Height() ? m_scrollY : 0.5));
-        return CRect(left, top, left + width, top + height);
-    }
+    afx_msg void OnZoom(UINT id) { m_surface.ZoomBy(id == IDC_MEDIA_FIT ? 0 : id == IDC_MEDIA_ZOOM_IN ? 1 : -1); }
 
     afx_msg BOOL OnMouseWheel(UINT flags, short delta, CPoint point)
     {
-        if (!m_ready || Video() || !m_data->width || !m_data->height)
+        if (!m_ready || Video())
             return CDialogEx::OnMouseWheel(flags, delta, point);
-        auto* surface = GetDlgItem(IDC_MEDIA_SURFACE);
-        CRect view;
-        surface->GetClientRect(view);
-        surface->ScreenToClient(&point);
-        if (!view.PtInRect(point))
-            return FALSE;
-
-        m_wheelDelta += delta;
-        const int step = std::clamp(m_zoomStep + m_wheelDelta / WHEEL_DELTA, -8, 12);
-        m_wheelDelta %= WHEEL_DELTA;
-        if (step == m_zoomStep)
-            return TRUE;
-
-        const auto before = ImageRect(view);
-        m_zoomStep = step;
-        const auto after = ImageRect(view);
-        // 固定指针下的图像位置。超出窗口的部分按比例分配到两边，避免越过图片边界。
-        auto scroll = [](int cursor, int origin, int oldSize, int newSize, int visible) {
-            if (newSize <= visible)
-                return 0.5;
-            const double anchor = (cursor - origin) / double(oldSize);
-            return std::clamp((anchor * newSize - cursor) / (newSize - visible), 0.0, 1.0);
-        };
-        m_scrollX = scroll(point.x, before.left, before.Width(), after.Width(), view.Width());
-        m_scrollY = scroll(point.y, before.top, before.Height(), after.Height(), view.Height());
-        UpdateZoomLabel();
-        surface->Invalidate(FALSE);
-        return TRUE;
+        return m_surface.Wheel(delta, point);
     }
 
-    afx_msg void OnDrawItem(int id, LPDRAWITEMSTRUCT item)
+    afx_msg void OnFullscreen()
     {
-        if (id != IDC_MEDIA_SURFACE)
-            return CDialogEx::OnDrawItem(id, item);
-        const CRect r(item->rcItem);
-        if (r.IsRectEmpty())
-            return;
-        auto* surface = CDC::FromHandle(item->hDC);
-        constexpr COLORREF BACKGROUND = RGB(25, 32, 45);
-        if (Video())
-            return surface->FillSolidRect(r, BACKGROUND);
-
-        // 只缓冲可见区域。将底色与缩放后的图像一次提交，避免滚轮连动时露出清屏帧。
-        CMemDC frame(*surface, r);
-        auto& dc = frame.GetDC();
-        dc.FillSolidRect(r, BACKGROUND);
-        const auto w = m_data->width, h = m_data->height;
-        if (!w || !h || m_data->pixels.empty())
-            return;
-        const auto image = ImageRect(r);
-        BITMAPINFO info{};
-        info.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
-        info.bmiHeader.biWidth = w;
-        info.bmiHeader.biHeight = -static_cast<LONG>(h);
-        info.bmiHeader.biPlanes = 1;
-        info.bmiHeader.biBitCount = 32;
-        info.bmiHeader.biCompression = BI_RGB;
-        const int saved = dc.SaveDC();
-        dc.SetStretchBltMode(HALFTONE);
-        dc.SetBrushOrg(0, 0);
-        ::StretchDIBits(
-            dc.GetSafeHdc(), image.left, image.top, image.Width(), image.Height(), 0, 0, w, h, m_data->pixels.data(),
-            &info, DIB_RGB_COLORS, SRCCOPY);
-        if (saved != 0)
-            dc.RestoreDC(saved);
+        constexpr DWORD frame = WS_CAPTION | WS_THICKFRAME | WS_SYSMENU | WS_MAXIMIZEBOX;
+        if (GetCapture() == &m_surface)
+            ::ReleaseCapture();
+        if (m_fullscreen)
+        {
+            ModifyStyle(0, frame, SWP_FRAMECHANGED);
+            SetWindowPlacement(&m_placement);
+        }
+        else
+        {
+            MONITORINFO info{sizeof(info)};
+            if (!GetWindowPlacement(&m_placement) ||
+                !::GetMonitorInfo(::MonitorFromWindow(m_hWnd, MONITOR_DEFAULTTONEAREST), &info))
+                return;
+            if (IsZoomed())
+                ShowWindow(SW_RESTORE);
+            ModifyStyle(frame, 0);
+            const CRect screen(info.rcMonitor);
+            SetWindowPos(
+                &wndTop, screen.left, screen.top, screen.Width(), screen.Height(),
+                SWP_FRAMECHANGED | SWP_NOOWNERZORDER);
+        }
+        m_fullscreen = !m_fullscreen;
+        SetDlgItemText(IDC_MEDIA_FULLSCREEN, m_fullscreen ? L"退出全屏" : L"全屏");
     }
+
+    BOOL PreTranslateMessage(MSG* msg) override
+    {
+        if (m_ready && msg->message == WM_KEYDOWN)
+        {
+            const auto key = msg->wParam;
+            const bool repeat = (msg->lParam & (1L << 30)) != 0;
+            if (key == VK_F11 || (key == VK_ESCAPE && m_fullscreen))
+            {
+                if (!repeat)
+                    OnFullscreen();
+                return TRUE;
+            }
+            if (!Video())
+            {
+                const int pan = Theme::ChatPx(48);
+                switch (key)
+                {
+                case VK_ADD:
+                case VK_OEM_PLUS:
+                    m_surface.ZoomBy(1);
+                    return TRUE;
+                case VK_SUBTRACT:
+                case VK_OEM_MINUS:
+                    m_surface.ZoomBy(-1);
+                    return TRUE;
+                case '0':
+                case VK_NUMPAD0:
+                    m_surface.ZoomBy(0);
+                    return TRUE;
+                case VK_LEFT:
+                case VK_RIGHT:
+                    m_surface.Pan(CSize(key == VK_LEFT ? pan : -pan, 0));
+                    return TRUE;
+                case VK_UP:
+                case VK_DOWN:
+                    m_surface.Pan(CSize(0, key == VK_UP ? pan : -pan));
+                    return TRUE;
+                }
+            }
+            else if (m_player)
+            {
+                switch (key)
+                {
+                case VK_SPACE:
+                    if (!repeat)
+                        OnPlay();
+                    return TRUE;
+                case 'M':
+                    if (!repeat)
+                        OnMute();
+                    return TRUE;
+                case VK_LEFT:
+                case VK_RIGHT:
+                {
+                    const double elapsed = m_player->GetCurrentTime(), duration = m_player->GetDuration();
+                    if (std::isfinite(elapsed) && std::isfinite(duration) && duration > 0)
+                        m_player->SetCurrentTime(std::clamp(elapsed + (key == VK_LEFT ? -5. : 5.), 0., duration));
+                    return TRUE;
+                }
+                case VK_UP:
+                case VK_DOWN:
+                    SetPlayerVolume(m_player->GetVolume() + (key == VK_UP ? 0.05 : -0.05));
+                    return TRUE;
+                }
+            }
+        }
+        return CDialogEx::PreTranslateMessage(msg);
+    }
+
+    void OnOK() override {}
 
     afx_msg void OnSize(UINT type, int cx, int cy)
     {
@@ -319,7 +567,7 @@ private:
     afx_msg void OnGetMinMaxInfo(MINMAXINFO* info)
     {
         CDialogEx::OnGetMinMaxInfo(info);
-        info->ptMinTrackSize = {460, 280};
+        info->ptMinTrackSize = {Theme::ChatPx(540), Theme::ChatPx(280)};
     }
 
     afx_msg void OnPlay()
@@ -337,14 +585,56 @@ private:
             m_player->Pause();
     }
 
+    void UpdateVolume()
+    {
+        SendDlgItemMessage(IDC_MEDIA_VOLUME, TBM_SETPOS, TRUE, std::lround(m_player->GetVolume() * 100));
+        SetDlgItemText(IDC_MEDIA_MUTE, m_player->GetMuted() ? L"取消静音" : L"静音");
+    }
+
+    void SetPlayerVolume(double volume)
+    {
+        if (SUCCEEDED(m_player->SetVolume(std::clamp(volume, 0., 1.))) && m_player->GetMuted())
+            m_player->SetMuted(FALSE);
+        UpdateVolume();
+    }
+
+    afx_msg void OnMute()
+    {
+        if (!m_player)
+            return;
+        m_player->SetMuted(!m_player->GetMuted());
+        UpdateVolume();
+    }
+
+    static CString TimeLabel(double value)
+    {
+        const int seconds = static_cast<int>(std::clamp(value, 0., 3600000.));
+        CString label;
+        if (seconds >= 3600)
+            label.Format(L"%d:%02d:%02d", seconds / 3600, seconds / 60 % 60, seconds % 60);
+        else
+            label.Format(L"%02d:%02d", seconds / 60, seconds % 60);
+        return label;
+    }
+
     afx_msg void OnHScroll(UINT code, UINT pos, CScrollBar* bar)
     {
+        if (m_player && bar && bar->GetDlgCtrlID() == IDC_MEDIA_VOLUME)
+        {
+            if (code != TB_ENDTRACK)
+                SetPlayerVolume(SendDlgItemMessage(IDC_MEDIA_VOLUME, TBM_GETPOS) / 100.0);
+            return;
+        }
         if (!m_player || !bar || bar->GetDlgCtrlID() != IDC_MEDIA_SEEK)
             return CDialogEx::OnHScroll(code, pos, bar);
         m_seeking = code == TB_THUMBTRACK;
         const auto duration = m_player->GetDuration();
-        if (!m_seeking && std::isfinite(duration) && duration > 0 && code != TB_ENDTRACK)
-            m_player->SetCurrentTime(duration * SendDlgItemMessage(IDC_MEDIA_SEEK, TBM_GETPOS) / 1000.0);
+        if (!std::isfinite(duration) || duration <= 0 || code == TB_ENDTRACK)
+            return;
+        const double target = duration * SendDlgItemMessage(IDC_MEDIA_SEEK, TBM_GETPOS) / 1000.0;
+        SetDlgItemText(IDC_MEDIA_INFO, TimeLabel(target) + L" / " + TimeLabel(duration));
+        if (!m_seeking)
+            m_player->SetCurrentTime(target);
     }
 
     afx_msg void OnTimer(UINT_PTR id)
@@ -356,17 +646,28 @@ private:
         const double duration = m_player->GetDuration(), elapsed = m_player->GetCurrentTime();
         if (!std::isfinite(duration) || duration <= 0 || !std::isfinite(elapsed))
             return;
-        if (!m_seeking)
-            SendDlgItemMessage(
-                IDC_MEDIA_SEEK, TBM_SETPOS, TRUE, static_cast<LPARAM>(std::clamp(elapsed / duration, 0.0, 1.0) * 1000));
-        auto time = [](double value) {
-            const int seconds = static_cast<int>(std::clamp(value, 0., 3600000.));
-            CString label;
-            label.Format(L"%02d:%02d", seconds / 60, seconds % 60);
-            return label;
+        auto update = [&](int control, const CString& text) {
+            CString previous;
+            GetDlgItemText(control, previous);
+            if (previous != text)
+                SetDlgItemText(control, text);
         };
-        SetDlgItemText(IDC_MEDIA_INFO, time(elapsed) + L" / " + time(duration));
-        SetDlgItemText(IDC_MEDIA_PLAY, m_player->IsEnded() ? L"重播" : m_player->IsPaused() ? L"播放" : L"暂停");
+        update(IDC_MEDIA_PLAY, m_player->IsEnded() ? L"重播" : m_player->IsPaused() ? L"播放" : L"暂停");
+        if (m_seeking)
+            return;
+        SendDlgItemMessage(
+            IDC_MEDIA_SEEK, TBM_SETPOS, TRUE, static_cast<LPARAM>(std::clamp(elapsed / duration, 0.0, 1.0) * 1000));
+        update(IDC_MEDIA_INFO, TimeLabel(elapsed) + L" / " + TimeLabel(duration));
+    }
+
+    afx_msg void OnSliderDraw(NMHDR* header, LRESULT* result)
+    {
+        *result = Theme::DrawSlider(*reinterpret_cast<NMCUSTOMDRAW*>(header));
+    }
+
+    afx_msg void OnButtonDraw(NMHDR* header, LRESULT* result)
+    {
+        *result = Theme::DrawButton(*reinterpret_cast<NMCUSTOMDRAW*>(header));
     }
 
     afx_msg void OnDestroy()
@@ -395,13 +696,25 @@ private:
 
 BEGIN_MESSAGE_MAP(CMediaDlg, CDialogEx)
     ON_WM_CTLCOLOR()
-    ON_WM_DRAWITEM()
     ON_WM_MOUSEWHEEL()
     ON_WM_GETMINMAXINFO()
     ON_WM_SIZE()
     ON_WM_TIMER()
     ON_WM_HSCROLL()
+    ON_CONTROL_RANGE(BN_CLICKED, IDC_MEDIA_ZOOM_OUT, IDC_MEDIA_FIT, &CMediaDlg::OnZoom)
+    ON_STN_CLICKED(IDC_MEDIA_SURFACE, &CMediaDlg::OnPlay)
     ON_BN_CLICKED(IDC_MEDIA_PLAY, &CMediaDlg::OnPlay)
+    ON_BN_CLICKED(IDC_MEDIA_MUTE, &CMediaDlg::OnMute)
+    ON_BN_CLICKED(IDC_MEDIA_FULLSCREEN, &CMediaDlg::OnFullscreen)
+    ON_NOTIFY(NM_CUSTOMDRAW, IDC_MEDIA_SEEK, &CMediaDlg::OnSliderDraw)
+    ON_NOTIFY(NM_CUSTOMDRAW, IDC_MEDIA_VOLUME, &CMediaDlg::OnSliderDraw)
+    ON_NOTIFY(NM_CUSTOMDRAW, IDC_MEDIA_PLAY, &CMediaDlg::OnButtonDraw)
+    ON_NOTIFY(NM_CUSTOMDRAW, IDC_MEDIA_ZOOM_OUT, &CMediaDlg::OnButtonDraw)
+    ON_NOTIFY(NM_CUSTOMDRAW, IDC_MEDIA_ZOOM_IN, &CMediaDlg::OnButtonDraw)
+    ON_NOTIFY(NM_CUSTOMDRAW, IDC_MEDIA_FIT, &CMediaDlg::OnButtonDraw)
+    ON_NOTIFY(NM_CUSTOMDRAW, IDC_MEDIA_MUTE, &CMediaDlg::OnButtonDraw)
+    ON_NOTIFY(NM_CUSTOMDRAW, IDC_MEDIA_FULLSCREEN, &CMediaDlg::OnButtonDraw)
+    ON_NOTIFY(NM_CUSTOMDRAW, IDCANCEL, &CMediaDlg::OnButtonDraw)
     ON_WM_DESTROY()
 END_MESSAGE_MAP()
 }

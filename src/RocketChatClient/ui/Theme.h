@@ -34,4 +34,6 @@ COLORREF AvatarColor(const std::string& id);
 /// 绘制主窗口的线条图标，保留按钮本身的中文名称供辅助技术读取。
 void Symbol(HDC dc, const CRect& rect, int id, COLORREF color, bool active = false);
 LRESULT DrawButton(const NMCUSTOMDRAW& draw);
+/// 保留水平滑块的原生命中、键盘和捕获，只绘制主题轨道和当前位置。
+LRESULT DrawSlider(const NMCUSTOMDRAW& draw);
 }

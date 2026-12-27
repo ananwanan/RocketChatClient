@@ -159,6 +159,12 @@ wchar_t Glyph(int id)
         return L'\uf013';
     case IDC_LATEST:
         return L'\uf063';
+    case IDC_MEDIA_ZOOM_OUT:
+        return L'\uf010';
+    case IDC_MEDIA_ZOOM_IN:
+        return L'\uf00e';
+    case IDC_MEDIA_FIT:
+        return L'\uf065';
     default:
         return 0;
     }
@@ -319,6 +325,35 @@ void Theme::Icon(HDC dc, const RECT& rect, wchar_t glyph, COLORREF color)
     ::SetTextColor(dc, color);
     ::DrawText(dc, &glyph, 1, &area, DT_CENTER | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX);
     ::RestoreDC(dc, saved);
+}
+
+LRESULT Theme::DrawSlider(const NMCUSTOMDRAW& draw)
+{
+    if (highContrast || draw.dwDrawStage != CDDS_PREPAINT)
+        return CDRF_DODEFAULT;
+    const auto slider = draw.hdr.hwndFrom;
+    CRect thumb, track, area;
+    ::GetClientRect(slider, area);
+    ::SendMessage(slider, TBM_GETTHUMBRECT, 0, reinterpret_cast<LPARAM>(&thumb));
+    ::SendMessage(slider, TBM_GETCHANNELRECT, 0, reinterpret_cast<LPARAM>(&track));
+    if (thumb.IsRectEmpty() || track.IsRectEmpty())
+        return CDRF_DODEFAULT;
+    const auto center = thumb.CenterPoint();
+    const int radius = ChatPx(6), half = ChatPx(2);
+    const COLORREF ink = ::IsWindowEnabled(slider) ? Accent : Secondary;
+    auto dc = CDC::FromHandle(draw.hdc);
+    dc->FillSolidRect(area, Surface);
+    track.top = center.y - half;
+    track.bottom = center.y + half;
+    Round(draw.hdc, track, half, Dark ? RGB(88, 88, 88) : RGB(194, 204, 219));
+    track.right = center.x;
+    Round(draw.hdc, track, half, ink);
+    CRect dot(center, CSize(0, 0));
+    dot.InflateRect(radius, radius);
+    Round(draw.hdc, dot, radius, ink);
+    if (::GetFocus() == slider && !(::SendMessage(slider, WM_QUERYUISTATE, 0, 0) & UISF_HIDEFOCUS))
+        dc->DrawFocusRect(area);
+    return CDRF_SKIPDEFAULT;
 }
 
 LRESULT Theme::DrawButton(const NMCUSTOMDRAW& draw)

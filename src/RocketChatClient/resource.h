@@ -75,6 +75,12 @@
 #define IDC_MEDIA_PLAY        1061
 #define IDC_MEDIA_SEEK        1062
 #define IDC_MEDIA_INFO        1063
+#define IDC_MEDIA_ZOOM_OUT    1177
+#define IDC_MEDIA_ZOOM_IN     1178
+#define IDC_MEDIA_FIT         1179
+#define IDC_MEDIA_MUTE        1180
+#define IDC_MEDIA_VOLUME      1181
+#define IDC_MEDIA_FULLSCREEN  1182
 
 #define IDC_CHATS         1160
 #define IDC_CONTACTS      1161
@@ -98,7 +104,7 @@
 #ifndef APSTUDIO_READONLY_SYMBOLS
 #define _APS_NEXT_RESOURCE_VALUE 132
 #define _APS_NEXT_COMMAND_VALUE  32771
-#define _APS_NEXT_CONTROL_VALUE  1177
+#define _APS_NEXT_CONTROL_VALUE  1183
 #define _APS_NEXT_SYMED_VALUE    101
 #endif
 #endif
