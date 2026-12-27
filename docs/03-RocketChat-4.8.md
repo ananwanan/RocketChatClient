@@ -11,22 +11,23 @@
 | 会话列表 | `GET subscriptions.get` 和 `GET rooms.get` 的 `update` 数组按订阅 `rid` 和房间 `_id` 合并。使用订阅 `t`、`name`、`fname`、`unread`、`alert`，隐藏已关闭的订阅。不将订阅 `_id` 当作房间 ID |
 | 私聊 | `POST im.create` 传入 `username`。普通私聊和多人私聊使用 `im.history`。成员名由订阅优先提供。旧的三列表接口保留为兼容回退 |
 | 新建群聊 | 私有分组和公开频道分别调用 `POST groups.create`、`channels.create`，传 `name` 和登录名数组 `members`。多人私聊调用 `POST im.create`，传逗号分隔的 `usernames`。返回对象分别取 `group`、`channel`、`room` |
-| 群资料与成员 | 按类型调用 `GET groups.info` 或 `channels.info`，使用 `roomId` 核对房间，读取主题、公告、简介、创建者与人数。成员列表复用下方提及接口，按 50 条分页。多人私聊仅查询成员及会话基本信息 |
+| 群资料与成员 | 按类型调用 `GET groups.info` 或 `channels.info`，使用 `roomId` 核对房间，读取主题、公告、简介、创建者与人数。标题优先使用房间 `usersCount`，成员页用未筛选的 `total` 校正人数。成员列表复用下方提及接口，按 50 条分页。多人私聊仅查询成员及会话基本信息 |
 | 成员变更 | 先用 `users.info` 将用户名解析为用户 ID。私有分组用 `POST groups.invite`、`groups.kick`，公开频道用 `channels.invite`、`channels.kick`，均传 `roomId` 和 `userId`。权限由服务器判定，成功后重新读取成员 |
 | 公开目录 | `GET channels.list` 根据 `offset`、`count` 和 `total` 分页。未加入的频道是否能预览由服务器决定 |
 | 历史记录 | 根据 `c/p/d` 分别调用 `channels.history`、`groups.history`、`im.history`。传 `inclusive=true`、`showThreadMessages=true`，时间边界为带毫秒的 UTC ISO 8601。以最早时间及同一毫秒已加载数量为上翻游标 |
 | 增量同步 | `GET chat.syncMessages` 传 `roomId`、`lastUpdate`。合并 `result.updated` 和 `result.deleted`。使用 HTTP Date 并保留重叠区间，按消息 ID 去重，按 `_updatedAt` 过滤旧版本。接口不可用时按 `oldest` 补拉历史 |
 | 发送 | `POST chat.postMessage` 使用 `roomId` 和 `text`。不自动重放网络超时后的发送操作。401 重登同批只执行一次 |
 | 提及 | 按会话类型调用 `GET channels.members`、`groups.members`、`im.members`，传 `roomId`、`offset`、`count` 和可选的 `filter`。选择后写入 `@username`。首屏请求失败时改列已加载的发言人 |
+| 接收提及 | 优先匹配 `mentions[]._id`，缺少 ID 时比较登录名。没有有效提及条目时按正文中的完整 `@username` 匹配，排除代码、引文和邮箱等常见误报。未读标记取订阅的 `userMentions`，不把全员提及计为个人提及 |
 | 引用 | 将作者和消息摘要拼成 Markdown 引文，随回复一起发送。引文内的 @ 替换为全角字符，避免重复提及。读取服务端原生引用时解析附件中的 `message_link` 和 `text` |
 | 线程回复 | `POST chat.sendMessage` 的 `message` 含 `rid`、`msg`、`tmid`、`tshow`。回复子消息时定位到根消息。父消息已加载时显示预览 |
 | 编辑和删除 | `POST chat.update` 传 `roomId/msgId/text`。删除为 `POST chat.delete`，传 `roomId/msgId` |
 | 已读 | `POST subscriptions.read` 使用 `rid`。只在当前会话、窗口前台、位于底部且不在搜索状态时请求 |
 | 附件列表 | 按房间类型调用 `channels.files`、`groups.files` 或 `im.files`，传 roomId、count、offset 和 sort。只使用当前房间记录的文件 ID 和编码后的文件名构造本站上传路径。文件 ID 不参与回复、编辑或删除 |
 | 历史导出 | 使用与历史浏览相同的 history 接口。每页请求 100 条，以最新一页的最早时间和该毫秒累计条数推进，按 ID 去重，空页结束。服务端保留策略、账号权限和导出期间发生的变更会影响可见范围 |
-| 文件 | `POST rooms.upload/{rid}`，multipart 字段名为 `file`。4.8 直接创建文件消息并返回 `message`，不再二次发送 |
+| 文件 | `POST rooms.upload/{rid}`，multipart 用 `file` 上传文件，可选的 `msg` 携带图片正文。4.8 直接创建并返回 `message`，不再二次发送。接收时保留与正文不同的附件 `description` 和 `text`，引用附件的 `message_link` 单独处理。见 [4.8 上传路由](https://github.com/RocketChat/Rocket.Chat/blob/4.8.0/apps/meteor/app/api/server/v1/rooms.js#L73-L115)和[文件消息构造](https://github.com/RocketChat/Rocket.Chat/blob/4.8.0/apps/meteor/app/file-upload/server/methods/sendFileMessage.ts) |
 | 个人信息 | `GET me` 读取 `status` 和 `statusText`。`POST users.setStatus` 发送 `status`、`message`，签名使用自定义状态文字。`POST users.setAvatar` 通过 multipart 字段 `image` 单独上传头像。头像上传失败后可保留已保存的状态并重试 |
-| 头像与在线状态 | `GET users.info` 按用户 ID 或登录名查询。访问同站 `/avatar/{username}?format=png&size=68`，WIC 生成 34×34 缩略图，缓存失败则显示首字母 |
+| 头像与在线状态 | `GET users.info` 按用户 ID 或登录名查询。访问同站 `/avatar/{username}?format=png&size=68`，ImageCodec 在后台生成 34×34 缩略图，缓存失败则显示首字母 |
 | 本地搜索 | 通过 SQLite 查已缓存的会话内容，留空关键词可按时间翻页，搜索词不发送给服务器。完整说明见 [本地缓存](05-离线依赖与消息缓存.md) |
 | 在线搜索 | `GET chat.search` 传 `roomId/searchText/count/offset`。搜索结果与实时会话分开维护 |
 | 推送 | 服务器根地址加 `/websocket`。WinHTTP 升级，DDP 1 握手，调用 `login` 的 `resume` 参数复用 REST 令牌。订阅 `stream-room-messages`、`stream-notify-room` 的 `deleteMessage` 及 `stream-notify-user` 的 `rooms-changed/subscriptions-changed/notification` |
@@ -34,9 +35,17 @@
 
 ## 通知与附件
 
+托盘切换状态先读取 `me`，再通过 `users.setStatus` 携带原有签名提交。在线和“Q我吧”映射到 `online`，离开映射到 `away`，忙碌和请勿打扰映射到 `busy`，隐身映射到 `offline`。“离线”走注销流程。
+
+实时通知从 `payload.sender` 和 `payload.message` 读取发送者、消息及提及信息。外层发送者 ID 优先，沿用内层用户名时必须核对 ID。头像沿用异步下载和本机缓存。只有用户 ID 时，通过 `users.info?userId=…` 异步取得用户名，核对 ID 后再取头像。直接提及可在普通消息的合并窗口内单独提醒一次，连续提及仍会合并。隐藏通知内容时标题、正文均保持通用文案。会话读取消除未读角标，历史消息头的“@ 你”标记保留。
+
+主动预览和另存为只统计 HTTP 200 响应体的读取字节。提供可靠的 `Content-Length` 时显示总大小和百分比，未知长度时显示已读字节。保存成功以临时文件写入及替换完成为准。自动获取缩略图和头像不占用下载状态栏。
+
 桌面通知、仅私聊和显示内容开关按账号保存，开启通知仍遵循联系人和会话免打扰。当前会话的新消息、其他会话的 DDP 通知和离线补拉的未读变化共用提醒逻辑。使用消息 ID 去重，同一房间 1.5 秒内合并提醒。用户忙碌、已在前台看到当前会话末尾或命中免打扰设置时不弹窗。配置联系人免打扰后，若服务器未提供发送者且无法由私聊对象确认身份，该条提醒也会被抑制。偏好仅影响本机。
 
-图片与视频通过当前站点的 `/file-upload/` 路径下载，客户端限制单个文件为 64 MiB。图片通过 WIC 读取首帧并按比例缩放。视频将内存字节流交给 [Media Foundation 播放器](https://learn.microsoft.com/en-us/windows/win32/api/mfmediaengine/nf-mfmediaengine-imfmediaengineex-setsourcefrombytestream)。正文中的外部 HTTP 或 HTTPS 地址需要用户确认才会交给浏览器。
+`soundEnabled` 和 `flashEnabled` 分别控制通知声音与托盘头像闪动，旧配置默认开启。托盘与弹窗共用消息去重和过滤，弹窗合并期间仍可更新托盘发送者。托盘点击先定位最新会话，保留其他会话的提醒。接收推送后先等订阅报告未读，再根据未读归零清除提醒，以免过期快照提前结束闪动。关闭预览或临时锁定客户端时，新通知使用通用文案和消息图标。
+
+图片与视频通过当前站点的 `/file-upload/` 路径下载，客户端限制单个文件为 64 MiB。图片通过 [ImageCodec](05-离线依赖与消息缓存.md) 读取首帧并按比例缩放，常规 PNG 使用 LodePNG，其他格式或大图使用 WIC。视频将内存字节流交给 [Media Foundation 播放器](https://learn.microsoft.com/en-us/windows/win32/api/mfmediaengine/nf-mfmediaengine-imfmediaengineex-setsourcefrombytestream)。正文中的外部 HTTP 或 HTTPS 地址需要用户确认才会交给浏览器。
 
 ## 为什么 im.list 可能为空
 
