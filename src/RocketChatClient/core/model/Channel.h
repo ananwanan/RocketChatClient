@@ -34,6 +34,7 @@ struct Channel
     std::string presence;  ///< online/away/busy/offline，空表示未知
     bool encrypted = false;
     bool subscribed = false;
+    bool roomManager = false;  ///< 当前账号在此房间的订阅角色含 owner 或 moderator。
     bool muted = false;
     bool pinned = false;                      ///< 本机置顶，由界面按账号偏好设置
     bool lastMentionsSelf = false;            ///< 订阅提及计数涵盖多条消息，另行核对最后一条的发送者

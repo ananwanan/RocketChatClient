@@ -171,6 +171,7 @@ private:
             Overview,
             Roster,
             Details,
+            Bulletin,
             Invite
         };
         Page m_page = Page::Overview;
@@ -193,7 +194,8 @@ private:
         long long m_count = -1;
         int m_offset = 0;
         bool m_fetching = false, m_more = false, m_writing = false;
-        std::wstring m_notice;
+        bool m_savingAnnouncement = false;
+        std::wstring m_notice, m_announcementError;
         std::string m_query;
         UINT64 m_request = 0, m_searchTicket = 0;
         LRESULT WindowProc(UINT msg, WPARAM wp, LPARAM lp) override;
@@ -203,6 +205,9 @@ private:
         void Navigate(Page page);
         void Scroll(int position);
         void SaveNote();
+        bool CanEditAnnouncement() const;
+        void ShowAnnouncement();
+        void SaveAnnouncement();
         void ShowDetails();
         void Search();
         void LoadMembers();

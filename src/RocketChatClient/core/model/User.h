@@ -19,6 +19,8 @@ struct User
 
     std::string statusText;  ///< 个人签名，与 users.setStatus 的 message 对应
 
+    bool isAdmin = false;  ///< 工作区管理员，来自用户的全局 roles。
+
     /// \brief 宽容解析服务器用户对象；非对象时返回空用户（各字段为空串）。
     static User FromJson(const nlohmann::json& userJson);
 };

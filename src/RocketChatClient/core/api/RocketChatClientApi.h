@@ -311,10 +311,15 @@ public:
     struct GroupResult
     {
         bool success = false, sessionInvalid = false;
-        std::string error, topic, description, announcement, creator;
+        std::string error, topic, description, announcement, creator, creatorId;
         Channel room;
         long long memberCount = -1;
         bool readOnly = false, archived = false;
+
+        /// 按创建者 ID 判断，仅在资料缺失 ID 时回退到登录名。
+        bool IsCreator(const User& user) const;
+        /// 根据当前账号和对应房间的订阅角色判断是否显示公告编辑入口，保存时由服务器鉴权。
+        bool CanEditAnnouncement(const User& self, const Channel& current) const;
     };
 
     using GroupCallback = std::function<void(const GroupResult&)>;
@@ -322,6 +327,8 @@ public:
     void CreateGroup(char type, const std::string& name, const std::vector<std::string>& members, GroupCallback done);
     /// 查询指定私有分组或公开频道的信息，拒绝与请求房间不符的响应。
     void GetGroupInfo(const Channel& room, GroupCallback done);
+    /// 修改公开频道或私有分组的公告，传空字符串可清空公告。
+    void SetAnnouncement(const Channel& room, const std::string& announcement, ActionCallback done);
     /// 使用服务器用户 ID 邀请成员进入指定分组或频道。
     void InviteMember(const Channel& room, const std::string& userId, ActionCallback done);
     /// 从指定分组或频道移除成员，不允许移除当前账号。

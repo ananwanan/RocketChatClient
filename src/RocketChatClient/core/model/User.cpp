@@ -1,6 +1,7 @@
 // User 模型解析实现（接口约定见 User.h）。
 
 #include "core/model/User.h"
+#include <algorithm>
 
 namespace
 {
@@ -35,5 +36,7 @@ User User::FromJson(const nlohmann::json& userJson)
     user.avatarUrl = GetStringField(userJson, "avatarUrl");
     user.status = GetStringField(userJson, "status");
     user.statusText = GetStringField(userJson, "statusText");
+    if (auto roles = userJson.find("roles"); roles != userJson.end() && roles->is_array())
+        user.isAdmin = std::find(roles->begin(), roles->end(), "admin") != roles->end();
     return user;
 }

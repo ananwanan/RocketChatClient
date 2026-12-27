@@ -471,7 +471,24 @@ private:
             const bool ok = IsValidAuth(headers) && method == "GET";
             Respond(
                 socket, ok ? 200 : 403, "application/json",
-                R"({"success":true,"group":{"_id":"room + 1","topic":"进展","u":{"username":"wang"},"usersCount":3}})");
+                R"({"success":true,"group":{"_id":"room + 1","topic":"进展","announcement":"例会",
+                    "u":{"_id":"U-wang","username":"wang"},"usersCount":3}})");
+        }
+        else if (path == "/api/v1/groups.setAnnouncement" || path == "/api/v1/channels.setAnnouncement")
+        {
+            const auto data = nlohmann::json::parse(body, nullptr, false);
+            const bool group = path == "/api/v1/groups.setAnnouncement";
+            if (method != "POST" || !IsValidAuth(headers) || !data.is_object() || data.size() != 2 ||
+                !data.contains("roomId") || data["roomId"] != (group ? "room + 1" : "C") ||
+                !data.contains("announcement") || !data["announcement"].is_string())
+                return Respond(socket, 400, "application/json", R"({"success":false})");
+            const auto& value = data["announcement"];
+            if (value == "denied")
+                return Respond(socket, 403, "application/json", R"({"success":false,"error":"forbidden"})");
+            if (value == "failed")
+                return Respond(socket, 200, "application/json", R"({"success":false,"error":"not allowed"})");
+            const bool ok = group ? value == "今天\n开会 \"A\"" : value == "";
+            Respond(socket, 200, "application/json", MakeJson({{"success", ok}, {"announcement", value}}).dump());
         }
         else if (path == "/api/v1/groups.invite" || path == "/api/v1/channels.kick")
         {
@@ -531,7 +548,7 @@ private:
                 socket, ok ? 200 : 403, "application/json",
                 !ok ? R"({"success":false})"
                 : path == "/api/v1/subscriptions.get"
-                    ? R"({"success":true,"update":[{"_id":"SUB","rid":"R1","t":"p","unread":5,"userMentions":2}]})"
+                    ? R"({"success":true,"update":[{"_id":"SUB","rid":"R1","t":"p","unread":5,"userMentions":2,"roles":["moderator"]}]})"
                     : R"({"success":true,"update":[{"_id":"R1","t":"p","name":"team",
                          "lastMessage":{"_id":"M1","u":{"_id":"other","name":"小林"},"ts":1700000100,
                          "msg":"周五\r\n 见","mentions":[{"_id":"U-tester"}]}}]})");
@@ -1429,14 +1446,46 @@ void TestGroupManagement()
     room.roomId = "room + 1";
     auto info = group([&](auto done) { env.api.GetGroupInfo(room, done); });
     TEST_ASSERT(info.success && info.memberCount == 3 && info.creator == "wang" && info.topic == "进展");
+    TEST_ASSERT(info.creatorId == "U-wang" && info.announcement == "例会");
+    TEST_ASSERT(!info.CanEditAnnouncement(login.user, room));
+    auto admin = User::FromJson({{"_id", "U-admin"}, {"roles", {"user", "admin"}}});
+    TEST_ASSERT(info.CanEditAnnouncement(admin, room));
+    TEST_ASSERT(!User::FromJson({{"roles", "admin"}}).isAdmin);
+    auto creator = User::FromJson({{"_id", "U-wang"}, {"username", "renamed"}});
+    TEST_ASSERT(info.CanEditAnnouncement(creator, room));
+    creator.userId = "different";
+    creator.username = info.creator;
+    TEST_ASSERT(!info.CanEditAnnouncement(creator, room));
+    info.creatorId.clear();
+    TEST_ASSERT(info.CanEditAnnouncement(creator, room));
+    room.roomManager = true;
+    TEST_ASSERT(info.CanEditAnnouncement(login.user, room));
+    info.archived = true;
+    TEST_ASSERT(!info.CanEditAnnouncement(admin, room));
+    info.archived = false;
+    auto save = [&](const std::string& value) {
+        return action([&](auto done) { env.api.SetAnnouncement(room, value, done); });
+    };
+    TEST_ASSERT(save("今天\n开会 \"A\"").success);
+    const auto denied = save("denied");
+    TEST_ASSERT(!denied.success && denied.status == 403 && denied.error == "forbidden");
+    const auto failed = save("failed");
+    TEST_ASSERT(!failed.success && failed.status == 200 && failed.error == "not allowed");
     TEST_ASSERT(action([&](auto done) { env.api.InviteMember(room, "U", done); }).success);
     TEST_ASSERT(!action([&](auto done) { env.api.InviteMember(room, "forbidden", done); }).success);
     room.type = 'c';
     TEST_ASSERT(action([&](auto done) { env.api.RemoveMember(room, "U", done); }).success);
+    TEST_ASSERT(!info.CanEditAnnouncement(admin, room));
+    room.roomId = "C";
+    TEST_ASSERT(save("").success);
     room.type = 'd';
+    TEST_ASSERT(!save("").success);
     TEST_ASSERT(!action([&](auto done) { env.api.RemoveMember(room, "U", done); }).success);
     room.type = 'p';
+    room.roomId.clear();
+    TEST_ASSERT(!save("").success);
     room.roomId = "other";
+    TEST_ASSERT(!info.CanEditAnnouncement(admin, room));
     TEST_ASSERT(!group([&](auto done) { env.api.GetGroupInfo(room, done); }).success);
 }
 
@@ -2011,6 +2060,7 @@ void TestPersonalMentions()
     {
         const auto& room = inbox.channels.front();
         TEST_ASSERT(room.roomId == "R1" && room.lastMessageId == "M1");
+        TEST_ASSERT(room.roomManager);
         TEST_ASSERT(room.lastMentionsSelf && room.lastSenderId == "other");
         TEST_ASSERT_EQ(room.lastMessageTsSec, 1700000100LL);
         TEST_ASSERT_EQ(room.lastPreview, std::string("小林：周五 见"));

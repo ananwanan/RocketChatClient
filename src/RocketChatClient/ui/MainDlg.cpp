@@ -444,6 +444,7 @@ void CMainDlg::Refresh()
             if (!out.completeSubscriptions)
             {
                 current->subscribed = wasSubscribed;
+                current->roomManager = ui.m_room.roomManager;
                 current->encrypted = current->encrypted || ui.m_room.encrypted;
             }
             if (current->encrypted != ui.m_room.encrypted ||
@@ -621,6 +622,14 @@ void CMainDlg::Switch(const Channel& next)
     ResetPreview();
     m_attachmentList = m_localSearch = m_denied = false;
     m_room = next;
+    // 公开目录不带个人订阅，从已同步的会话中补上本人的房间管理角色。
+    if (m_browsing && next.type == Channel::TYPE_PUBLIC)
+    {
+        const auto known =
+            std::find_if(m_rooms.begin(), m_rooms.end(), [&](const Channel& c) { return c.roomId == next.roomId; });
+        if (known != m_rooms.end())
+            m_room.roomManager = known->roomManager;
+    }
     m_pager.Reset();
     m_earlyDeleted.clear();
     m_results.clear();

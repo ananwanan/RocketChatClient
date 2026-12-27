@@ -86,14 +86,15 @@ void CMainDlg::CRoomDrawer::Open(CMainDlg& owner)
         Row(QuietUser).SetWindowText(L"联系人免打扰");
         Row(Files).SetWindowText(L"会话附件");
         Row(Back).SetWindowText(L"返回会话设置");
-        Row(Submit).SetWindowText(L"添加成员");
         m_note.Create(style | ES_AUTOHSCROLL, empty, this, IDC_ROOM_NOTE);
         m_note.SetLimitText(CConfig::MAX_ROOM_NOTE_LENGTH);
         m_note.SetCueBanner(L"填写备注", TRUE);
         m_filter.Create(style | ES_AUTOHSCROLL, empty, this, IDC_GROUP_FILTER);
         m_filter.SetLimitText(256);
         m_details.Create(
-            style | WS_VSCROLL | ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL, empty, this, IDC_GROUP_DETAILS);
+            style | WS_VSCROLL | ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL | ES_WANTRETURN, empty, this,
+            IDC_GROUP_DETAILS);
+        m_details.SetLimitText(0);
         for (auto* field : {&m_note, &m_filter, &m_details})
             field->SetFont(&owner.m_labelFont);
         m_list.Create(
@@ -118,7 +119,7 @@ void CMainDlg::CRoomDrawer::Open(CMainDlg& owner)
     m_users.clear();
     m_list.ResetContent();
     m_scroll = m_wheel = 0;
-    m_writing = m_fetching = m_more = false;
+    m_writing = m_fetching = m_more = m_savingAnnouncement = false;
     m_notice.clear();
     const auto note = owner.m_preferences.roomNotes.find(m_roomId);
     m_note.SetWindowText(note == owner.m_preferences.roomNotes.end() ? L"" : Utf8ToWide(note->second).c_str());
@@ -137,6 +138,8 @@ void CMainDlg::CRoomDrawer::Open(CMainDlg& owner)
                 drawer.m_info = result;
                 if (drawer.m_page == Page::Details)
                     drawer.ShowDetails();
+                else if (drawer.m_page == Page::Bulletin)
+                    drawer.ShowAnnouncement();
                 drawer.Arrange();
                 drawer.Refresh();
             }));
@@ -163,6 +166,61 @@ void CMainDlg::CRoomDrawer::SaveNote()
     });
 }
 
+bool CMainDlg::CRoomDrawer::CanEditAnnouncement() const
+{
+    return m_info.CanEditAnnouncement(m_owner->m_self, m_owner->m_room);
+}
+
+void CMainDlg::CRoomDrawer::ShowAnnouncement()
+{
+    m_announcementError.clear();
+    CString text(Utf8ToWide(m_info.announcement).c_str());
+    if (!m_info.success)
+        text = m_info.error.empty() ? L"正在读取群公告…" : (L"读取群公告失败  " + Utf8ToWide(m_info.error)).c_str();
+    else if (text.IsEmpty() && !CanEditAnnouncement())
+        text = L"暂无公告";
+    text.Replace(L"\r\n", L"\n");
+    text.Replace(L"\n", L"\r\n");
+    m_details.SetWindowText(text);
+}
+
+void CMainDlg::CRoomDrawer::SaveAnnouncement()
+{
+    if (m_page != Page::Bulletin || m_savingAnnouncement || !CanEditAnnouncement())
+        return;
+    CString text;
+    m_details.GetWindowText(text);
+    text.Replace(L"\r\n", L"\n");
+    const auto value = WideToUtf8(text.GetString());
+    if (value == m_info.announcement)
+        return Navigate(Page::Overview);
+
+    m_announcementError.clear();
+    m_savingAnnouncement = true;
+    Refresh();
+    m_owner->m_api->SetAnnouncement(
+        m_owner->m_room, value, m_owner->Bind([ticket = m_request, value](CMainDlg& ui, const Action& result) {
+            auto& drawer = ui.m_drawer;
+            if (ui.Invalid(result.sessionInvalid) || !drawer.Active(ticket))
+                return;
+            drawer.m_savingAnnouncement = false;
+            if (!result.success)
+            {
+                drawer.m_announcementError = result.status == 403 ? L"没有修改群公告的权限" : L"保存失败，请重试";
+                ui.Status(L"群公告保存失败  " + Utf8ToWide(result.error), true);
+                drawer.Refresh();
+                return;
+            }
+            drawer.m_info.announcement = value;
+            ui.Status(value.empty() ? L"已清空群公告" : L"已保存群公告");
+            if (drawer.m_page == Page::Bulletin)
+                return drawer.Navigate(Page::Overview);
+            if (drawer.m_page == Page::Details)
+                drawer.ShowDetails();
+            drawer.Refresh();
+        }));
+}
+
 void CMainDlg::CRoomDrawer::Navigate(Page page)
 {
     DismissCard();
@@ -174,6 +232,8 @@ void CMainDlg::CRoomDrawer::Navigate(Page page)
     m_filter.SetCueBanner(page == Page::Invite ? L"输入登录用户名" : L"搜索姓名或用户名", TRUE);
     if (page == Page::Details)
         ShowDetails();
+    if (page == Page::Bulletin)
+        ShowAnnouncement();
     if (page == Page::Invite)
         m_notice.clear();
     if (page == Page::Roster)
@@ -189,8 +249,10 @@ void CMainDlg::CRoomDrawer::Navigate(Page page)
         Search();
     if (page == Page::Roster || page == Page::Invite)
         m_filter.SetFocus();
+    else if (page == Page::Bulletin && CanEditAnnouncement())
+        m_details.SetFocus();
     else
-        Row(page == Page::Details ? Back : Identity).SetFocus();
+        Row(page == Page::Overview ? Identity : Back).SetFocus();
 }
 
 void CMainDlg::CRoomDrawer::Arrange()
@@ -314,12 +376,22 @@ void CMainDlg::CRoomDrawer::Arrange()
     }
     const int head = ChatPx(53);
     place(Row(Back), !overview, {side, ChatPx(7), right, head - 3});
-    place(m_details, m_page == Page::Details, {side, head + ChatPx(8), right, height - side});
+    const bool bulletin = m_page == Page::Bulletin;
+    const bool editable = bulletin && CanEditAnnouncement();
+    CRect body(side, head + ChatPx(8), right, height - side);
+    if (editable)
+    {
+        body.bottom -= row + ChatPx(40);
+        m_announcement = body;
+        body.DeflateRect(ChatPx(12), ChatPx(10));
+    }
+    place(m_details, m_page == Page::Details || bulletin, body);
     m_searchBox.SetRect(side, head + 3, right, head + ChatPx(35));
     edit = m_searchBox;
     edit.DeflateRect(ChatPx(30), ChatPx(6), ChatPx(9), ChatPx(5));
     place(m_filter, roster || invite, edit);
-    place(Row(Submit), invite, {side, m_searchBox.bottom + gap, right, m_searchBox.bottom + gap + row});
+    const int submitTop = editable ? height - side - row : m_searchBox.bottom + gap;
+    place(Row(Submit), invite || editable, {side, submitTop, right, submitTop + row});
     const bool footer = m_more || m_fetching || !m_notice.empty();
     place(m_list, roster, {5, m_searchBox.bottom + ChatPx(12), client.right - 5, height - (footer ? row + 8 : 8)});
     place(Row(More), roster && footer, {side, height - row - 6, right, height - 6});
@@ -339,7 +411,21 @@ void CMainDlg::CRoomDrawer::Refresh()
         Row(id).EnableWindow(usable);
     Row(Export).SetWindowText(m_owner->m_export ? L"取消导出聊天记录" : L"导出聊天记录");
     Row(Members).SetWindowText((L"查看" + Count() + L"群成员").c_str());
-    Row(Submit).EnableWindow(CanManage() && !m_writing);
+    const bool bulletin = m_page == Page::Bulletin;
+    const bool editable = bulletin && CanEditAnnouncement();
+    if (bulletin && editable != static_cast<bool>(Row(Submit).IsWindowVisible()))
+    {
+        // 订阅刷新可能改变当前账号的群角色，重新布局时保留编辑中的文字。
+        Arrange();
+        if (m_info.announcement.empty() && !m_details.GetModify())
+            ShowAnnouncement();
+    }
+    const bool writable = editable && !m_savingAnnouncement;
+    if (writable == ((m_details.GetStyle() & ES_READONLY) != 0))
+        m_details.SetReadOnly(!writable);
+    Row(Announcement).EnableWindow(!m_savingAnnouncement);
+    Row(Submit).SetWindowText(bulletin ? (m_savingAnnouncement ? L"正在保存…" : L"保存公告") : L"添加成员");
+    Row(Submit).EnableWindow(bulletin ? writable : CanManage() && !m_writing);
     m_filter.EnableWindow(m_page != Page::Invite || !m_writing);
     Row(More).EnableWindow(!m_fetching && !m_writing);
     Row(More).SetWindowText(m_fetching ? L"正在加载…" : m_notice.empty() ? L"加载更多" : m_notice.c_str());
@@ -359,7 +445,7 @@ void CMainDlg::CRoomDrawer::Activate(int id)
     if (id == More)
         return LoadMembers();
     if (id == Submit)
-        return Invite();
+        return m_page == Page::Bulletin ? SaveAnnouncement() : Invite();
     if (id == Share)
     {
         const auto text = Utf8ToWide(owner.m_room.DisplayName() + "  " + m_roomId);
@@ -372,7 +458,9 @@ void CMainDlg::CRoomDrawer::Activate(int id)
             return Navigate(Page::Invite);
         return Visit(m_preview[id - Tile]);
     }
-    if (id == Announcement || (id == Identity && !owner.SingleDirect()))
+    if (id == Announcement && !m_savingAnnouncement && owner.m_room.type != Channel::TYPE_DIRECT)
+        return Navigate(Page::Bulletin);
+    if (id == Identity && !owner.SingleDirect())
         return Navigate(Page::Details);
     if (id == PinRoom)
         return owner.Pin(owner.m_room.roomId);
@@ -400,7 +488,7 @@ void CMainDlg::CRoomDrawer::Scroll(int position)
 bool CMainDlg::CRoomDrawer::Key(MSG* msg)
 {
     const auto key = msg->wParam;
-    const bool edit = msg->hwnd == m_filter.m_hWnd || msg->hwnd == m_note.m_hWnd;
+    const bool edit = msg->hwnd == m_filter.m_hWnd || msg->hwnd == m_note.m_hWnd || msg->hwnd == m_details.m_hWnd;
     if (edit && (key == VK_ESCAPE || key == VK_RETURN || key == VK_UP || key == VK_DOWN))
     {
         HIMC context = ::ImmGetContext(msg->hwnd);
@@ -428,7 +516,7 @@ bool CMainDlg::CRoomDrawer::Key(MSG* msg)
     if (!::IsChild(m_hWnd, msg->hwnd))
         return false;
     const bool list = msg->hwnd == m_list.m_hWnd;
-    if ((edit || msg->hwnd == m_details.m_hWnd) && key == 'A' && (::GetKeyState(VK_CONTROL) & 0x8000))
+    if (edit && key == 'A' && (::GetKeyState(VK_CONTROL) & 0x8000))
     {
         ::SendMessage(msg->hwnd, EM_SETSEL, 0, -1);
         return true;
@@ -440,6 +528,8 @@ bool CMainDlg::CRoomDrawer::Key(MSG* msg)
     }
     if (key == VK_RETURN)
     {
+        if (msg->hwnd == m_details.m_hWnd)
+            return false;  // 多行公告交给原生编辑框处理回车和输入法。
         if (msg->hwnd == m_filter.m_hWnd)
         {
             if (m_page == Page::Invite)
@@ -587,7 +677,7 @@ LRESULT CMainDlg::CRoomDrawer::WindowProc(UINT msg, WPARAM wp, LPARAM lp)
             Scroll(m_scroll - (m_wheel / WHEEL_DELTA) * ChatPx(72));
             m_wheel %= WHEEL_DELTA;
         }
-        else if (m_page == Page::Roster || m_page == Page::Details)
+        else if (m_page == Page::Roster || m_page == Page::Details || m_page == Page::Bulletin)
         {
             CWnd* control = m_page == Page::Roster ? static_cast<CWnd*>(&m_list) : &m_details;
             for (int i = 0; i < 3; ++i)
@@ -598,7 +688,10 @@ LRESULT CMainDlg::CRoomDrawer::WindowProc(UINT msg, WPARAM wp, LPARAM lp)
     case WM_CTLCOLORLISTBOX:
     case WM_CTLCOLORSTATIC:
     {
-        const bool field = reinterpret_cast<HWND>(lp) == m_note.m_hWnd || reinterpret_cast<HWND>(lp) == m_filter.m_hWnd;
+        const auto control = reinterpret_cast<HWND>(lp);
+        const bool field =
+            control == m_note.m_hWnd || control == m_filter.m_hWnd ||
+            (control == m_details.m_hWnd && m_page == Page::Bulletin && CanEditAnnouncement());
         ::SetBkColor(reinterpret_cast<HDC>(wp), field ? CardColor() : Theme::Drawer);
         ::SetTextColor(reinterpret_cast<HDC>(wp), Theme::Ink);
         return reinterpret_cast<LRESULT>((field ? m_fieldBrush : m_listBrush).GetSafeHandle());
@@ -652,6 +745,17 @@ void CMainDlg::CRoomDrawer::Paint(CDC& dc, CRect area)
             nick.DeflateRect(ChatPx(13), 0);
             TextLine(dc, owner.m_labelFont, Name(owner.m_self), nick, Theme::Ink);
         }
+    }
+    else if (m_page == Page::Bulletin && CanEditAnnouncement())
+    {
+        Theme::Round(dc, m_announcement, 9, CardColor());
+        auto hint = m_announcement;
+        hint.top = hint.bottom;
+        hint.bottom += ChatPx(40);
+        const bool failed = !m_announcementError.empty();
+        TextLine(
+            dc, owner.m_smallFont, failed ? m_announcementError : L"所有群成员可见，留空保存可清除公告。", hint,
+            failed ? Theme::Accent : Theme::Secondary);
     }
     else if (m_page == Page::Roster || m_page == Page::Invite)
     {
@@ -728,7 +832,7 @@ void CMainDlg::CRoomDrawer::Draw(const DRAWITEMSTRUCT& item)
         }
         avatar(user.userId, Name(user), ChatPx(30), mid, ChatPx(20));
         const bool me = user.userId == owner.m_self.userId;
-        const bool creator = !m_info.creator.empty() && user.username == m_info.creator;
+        const bool creator = m_info.IsCreator(user);
         const int x = ChatPx(59), end = r.right - (creator || me ? ChatPx(68) : inset);
         TextLine(dc, owner.m_labelFont, Name(user), {x, mid - ChatPx(21), end, mid + 1}, Theme::Ink);
         TextLine(
@@ -747,9 +851,10 @@ void CMainDlg::CRoomDrawer::Draw(const DRAWITEMSTRUCT& item)
     else if (id == Back)
     {
         const auto title =
-            m_page == Page::Roster ? (L"群聊成员  " + Count(true))
-            : m_page == Page::Invite
-                ? L"邀请成员"
+            m_page == Page::Roster   ? (L"群聊成员  " + Count(true))
+            : m_page == Page::Invite ? L"邀请成员"
+            : m_page == Page::Bulletin
+                ? L"群公告"
                 : L"会话资料";
         Theme::Icon(dc, {0, 0, ChatPx(15), r.bottom}, L'\uf053', Theme::Ink);
         TextLine(dc, owner.m_chatTitle, title, {ChatPx(22), 0, r.right, r.bottom}, fg);
@@ -838,8 +943,11 @@ void CMainDlg::CRoomDrawer::Draw(const DRAWITEMSTRUCT& item)
         Row(id).GetWindowText(label);
         if (id == Announcement)
         {
-            const auto& value = m_info.announcement.empty() ? m_info.topic : m_info.announcement;
-            label = value.empty() ? (m_info.success ? L"暂无公告" : L"查看群资料") : Utf8ToWide(value).c_str();
+            label = m_info.announcement.empty()
+                        ? (m_info.success ? L"暂无公告" : L"查看群公告")
+                        : Utf8ToWide(m_info.announcement).c_str();
+            label.Replace(L"\r", L"");
+            label.Replace(L"\n", L" ");
         }
         TextLine(dc, owner.m_labelFont, label.GetString(), {inset, 0, r.right - (toggle ? 56 : 30), r.bottom}, fg);
         if (toggle)

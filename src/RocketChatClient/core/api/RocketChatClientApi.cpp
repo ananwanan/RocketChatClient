@@ -1352,6 +1352,13 @@ std::vector<Channel> JoinInbox(
             c.roomId = id;
             c.type = type.front();
             c.subscribed = true;
+            // 只有当前账号在该房间的订阅角色可用于判断管理权限。
+            const auto roles = sub.find("roles");
+            c.roomManager =
+                roles != sub.end() && roles->is_array() &&
+                std::any_of(roles->begin(), roles->end(), [](const Json& role) {
+                    return role == "owner" || role == "moderator";
+                });
             c.encrypted = c.encrypted || meta.encrypted;
             c.unreadCount = meta.unreadCount;
             c.userMentions = meta.userMentions;
@@ -1591,13 +1598,28 @@ RocketChatClientApi::GroupResult DecodeGroup(
     out.description = Str(data, "description");
     out.announcement = Str(data, "announcement");
     if (data.contains("u"))
+    {
         out.creator = Str(data["u"], "username");
+        out.creatorId = Str(data["u"], "_id");
+    }
     out.memberCount = out.room.memberCount;
     out.readOnly = Flag(data, "ro");
     out.archived = Flag(data, "archived");
     out.success = true;
     return out;
 }
+}
+
+bool RocketChatClientApi::GroupResult::IsCreator(const User& user) const
+{
+    return !creatorId.empty() ? creatorId == user.userId : !creator.empty() && creator == user.username;
+}
+
+bool RocketChatClientApi::GroupResult::CanEditAnnouncement(const User& self, const Channel& current) const
+{
+    return success && !archived && !self.userId.empty() && !room.roomId.empty() && room.roomId == current.roomId &&
+           room.type == current.type && !GroupPath(room.type).empty() &&
+           (self.isAdmin || IsCreator(self) || current.roomManager);
 }
 
 void RocketChatClientApi::CreateGroup(
@@ -1682,6 +1704,16 @@ void RocketChatClientApi::GetGroupInfo(const Channel& room, GroupCallback done)
         [type = room.type, id = room.roomId, done](const AuthedRequestOutcome& response) {
             done(DecodeGroup(response, type, id));
         });
+}
+
+void RocketChatClientApi::SetAnnouncement(const Channel& room, const std::string& announcement, ActionCallback done)
+{
+    if (!done)
+        return;
+    const auto prefix = GroupPath(room.type);
+    if (prefix.empty() || room.roomId.empty())
+        return done({});
+    Command(prefix + "setAnnouncement", {{"roomId", room.roomId}, {"announcement", announcement}}, done);
 }
 
 void RocketChatClientApi::InviteMember(const Channel& room, const std::string& userId, ActionCallback done)
