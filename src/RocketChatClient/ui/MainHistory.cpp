@@ -2,6 +2,7 @@
 #include "MainDlg.h"
 #include "TextConv.h"
 #include "Theme.h"
+#include "ToolsMenu.h"
 #include <algorithm>
 
 bool CMainDlg::CanCache() const
@@ -79,43 +80,37 @@ void CMainDlg::Tools()
         Group
     };
 
-    CMenu menu;
-    menu.CreatePopupMenu();
+    if (m_menuOpen)
+        return;
     const auto epoch = m_epoch;
-    const UINT roomFlags = MF_STRING | ((!m_initial || m_room.encrypted || m_denied) ? MF_GRAYED : 0);
-    menu.AppendMenu(
-        MF_STRING | ((m_room.roomId.empty() || m_denied) ? MF_GRAYED : 0), Group,
-        m_room.type == Channel::TYPE_DIRECT ? L"私聊设置" : L"群聊设置");
-    menu.AppendMenu(roomFlags, RoomFiles, L"会话附件…");
-    menu.AppendMenu(roomFlags, Export, m_export ? L"取消导出聊天记录" : L"导出聊天记录…");
-    menu.AppendMenu(MF_SEPARATOR);
-    auto check = [&](UINT cmd, LPCWSTR label, bool state) {
-        menu.AppendMenu(MF_STRING | (state ? MF_CHECKED : 0), cmd, label);
-    };
-    check(Alerts, L"桌面通知", m_preferences.notifications);
-    check(DirectOnly, L"仅通知私聊", m_preferences.directOnly);
-    check(ShowBody, L"通知显示发送者和消息内容", m_preferences.previews);
-    menu.AppendMenu(MF_SEPARATOR);
-    check(Thumbnails, L"自动加载图片和视频缩略图", m_preferences.thumbnails);
-    check(Night, L"夜间模式", m_preferences.dark);
-    menu.AppendMenu(MF_STRING, Wallpaper, L"选择聊天背景图…");
-    menu.AppendMenu(MF_STRING, ResetWall, L"恢复默认背景");
-    menu.AppendMenu(MF_SEPARATOR);
-    menu.AppendMenu(MF_STRING, Diagnostics, L"诊断与转储…");
-    menu.AppendMenu(MF_SEPARATOR);
-    UINT flags = MF_STRING | (m_cacheBusy ? MF_GRAYED : MF_ENABLED);
-    menu.AppendMenu(
-        flags | (!m_canPersist ? MF_GRAYED : 0) | (m_persistent ? MF_CHECKED : 0), Persist,
-        L"在此电脑保留当前账号的消息缓存");
-    menu.AppendMenu(flags, Clear, L"清空当前账号的消息缓存…");
-    menu.AppendMenu(MF_SEPARATOR);
-    menu.AppendMenu(MF_STRING, Hide, L"隐藏到托盘");
-    menu.AppendMenu(MF_STRING, Exit, L"退出程序");
+    const bool available = m_initial && !m_room.encrypted && !m_denied;
+    const bool exporting = !!m_export;
+    // 完整名称留给辅助技术；部分按钮只显示短标题，沿用同一条命令和可用条件。
+    const ToolsMenu::Item items[] = {
+        {Group, m_room.type == Channel::TYPE_DIRECT ? L"私聊设置" : L"群聊设置", L'\ue713', nullptr,
+         !m_room.roomId.empty() && !m_denied},
+        {RoomFiles, L"会话附件…", L'\ued25', L"会话附件", available},
+        {Export, exporting ? L"取消导出聊天记录" : L"导出聊天记录…", exporting ? L'\ue711' : L'\ue74e',
+         exporting ? L"取消导出" : L"导出记录", available},
+        {Alerts, L"桌面通知", L'\uea8f', nullptr, true, true, m_preferences.notifications},
+        {DirectOnly, L"仅通知私聊", L'\ue77b', nullptr, true, false, m_preferences.directOnly},
+        {ShowBody, L"通知显示发送者和消息内容", L'\ue8bd', L"通知中预览消息", true, false, m_preferences.previews},
+        {Thumbnails, L"自动加载图片和视频缩略图", L'\ue8a9', L"自动加载缩略图", true, true, m_preferences.thumbnails},
+        {Night, L"夜间模式", L'\ue708', nullptr, true, false, m_preferences.dark},
+        {Wallpaper, L"选择聊天背景图…", L'\ue771'},
+        {ResetWall, L"恢复默认背景", L'\ue777'},
+        {Persist, L"在此电脑保留当前账号的消息缓存", L'\ue7b8', L"保留本机消息缓存", !m_cacheBusy && m_canPersist, true,
+         m_persistent},
+        {Clear, L"清空当前账号的消息缓存…", L'\ue74d', nullptr, !m_cacheBusy},
+        {Diagnostics, L"诊断与转储…", L'\ue9d9', nullptr, true, true},
+        {Hide, L"隐藏到托盘", L'\ue896'},
+        {Exit, L"退出程序", L'\ue7e8'}};
     CRect pos;
     GetDlgItem(IDC_DIAGNOSTICS)->GetWindowRect(&pos);
-    const auto cmd = menu.TrackPopupMenu(
-        TPM_RIGHTALIGN | TPM_BOTTOMALIGN | TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON, pos.right, pos.top, this);
-    if (m_closing || !cmd)
+    m_menuOpen = true;
+    const auto cmd = ToolsMenu::Show(m_hWnd, pos, items);
+    m_menuOpen = false;
+    if (m_closing || !m_ready || !cmd)
         return;
     if (cmd == Group)
     {
@@ -125,7 +120,8 @@ void CMainDlg::Tools()
     }
     if (cmd == Export)
     {
-        if (epoch == m_epoch)
+        // 菜单展开时导出可能已经完成，原来的“取消”不能变成发起新导出。
+        if (epoch == m_epoch && exporting == !!m_export)
             ExportHistory();
         return;
     }

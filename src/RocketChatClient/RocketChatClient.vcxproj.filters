@@ -51,6 +51,7 @@
     <ClInclude Include="ui\ChatLayout.h"><Filter>Headers\ui</Filter></ClInclude>
     <ClInclude Include="ui\MainDlg.h"><Filter>Headers\ui</Filter></ClInclude>
     <ClInclude Include="ui\TrayMenu.h"><Filter>Headers\ui</Filter></ClInclude>
+    <ClInclude Include="ui\ToolsMenu.h"><Filter>Headers\ui</Filter></ClInclude>
     <ClInclude Include="ui\TrayLock.h"><Filter>Headers\ui</Filter></ClInclude>
     <ClInclude Include="ui\TrayAlerts.h"><Filter>Headers\ui</Filter></ClInclude>
     <ClInclude Include="ui\LoginDlg.h"><Filter>Headers\ui</Filter></ClInclude>

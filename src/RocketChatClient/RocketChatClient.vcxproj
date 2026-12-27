@@ -455,6 +455,7 @@
     <ClInclude Include="ui\ChatLayout.h" />
     <ClInclude Include="ui\MainDlg.h" />
     <ClInclude Include="ui\TrayMenu.h" />
+    <ClInclude Include="ui\ToolsMenu.h" />
     <ClInclude Include="ui\TrayLock.h" />
     <ClInclude Include="ui\TrayAlerts.h" />
     <ClInclude Include="ui\LoginDlg.h" />
