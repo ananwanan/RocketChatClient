@@ -139,11 +139,15 @@
       <ObjectFileName>$(IntDir)RocketLatex.obj</ObjectFileName>
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
     </ClCompile>
+    <ClInclude Include="core\storage\AttachmentCache.h" />
     <ClInclude Include="core\storage\HistoryStore.h" />
     <ClInclude Include="core\util\CacheKey.h" />
     <ClCompile Include="core\util\Markdown.cpp">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <AdditionalIncludeDirectories>$(CmarkIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ClCompile>
+    <ClCompile Include="core\storage\AttachmentCache.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
     </ClCompile>
     <ClCompile Include="core\storage\HistoryStore.cpp">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>

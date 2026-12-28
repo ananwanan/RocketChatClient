@@ -62,6 +62,14 @@ public:
         bool rememberMe = false;
     };
 
+    /// 附件落盘方式。数值与账号配置中的 attachmentProtection 对应。
+    enum class AttachmentProtection
+    {
+        Plain = 0,
+        Content = 1,
+        Full = 2
+    };
+
     /// 按服务器与用户 ID 隔离的本机偏好。免打扰不改变服务端订阅。
     struct ChatPreferences
     {
@@ -69,6 +77,22 @@ public:
         std::map<std::string, std::string> roomNotes;  ///< 房间 ID 对应的本机备注，不上传到服务器。
         std::string collapsed, background;
         bool thumbnails = true;
+        bool autoTheme = false, recentDirect = false, recentGrouped = false;
+        int nightStart = 1200, dayStart = 420;  ///< 本地时间自午夜起的分钟数。
+        std::string attachmentDirectory;
+        AttachmentProtection attachmentProtection = AttachmentProtection::Plain;
+        int attachmentDays = 30;  ///< 缓存保留天数，0 表示不定时清理。
+
+        /// 跨午夜时夜间区间由两段组成，切换时刻归入新主题。
+        bool NightAt(int minute) const
+        {
+            if (!autoTheme || nightStart == dayStart)
+                return dark;
+            return nightStart < dayStart
+                       ? minute >= nightStart && minute < dayStart
+                       : minute >= nightStart || minute < dayStart;
+        }
+
         bool notifications = true, previews = true, directOnly = false, dark = true;
         bool soundEnabled = true;  ///< 消息通知播放系统提示音。
         bool flashEnabled = true;  ///< 新消息到达时闪动托盘头像。
@@ -84,6 +108,7 @@ public:
         bool rememberMe = false;                 ///< 是否记住登录凭据（B2）
         int messagePollIntervalSec = 5;          ///< 当前频道消息轮询间隔（秒，D2）
         int unreadPollIntervalSec = 30;          ///< 未读角标轮询间隔（秒，D2）
+        std::string fontFamily;                  ///< 全局界面字体，空值使用内置字体或系统回退字体。
         std::string language = "zh-CN";          ///< 界面语言（zh-CN / en-US ...）
     };
 

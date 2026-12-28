@@ -107,6 +107,7 @@ private:
     static bool CopyText(HWND owner, const std::wstring& text);
     void Layout();
     void SetupShell();
+    void CreateShellFonts();
     void UpdateRoomTitle();
     void OpenSearch();
     void SelectSection(int id);
@@ -233,7 +234,7 @@ private:
     void Refresh();
     void ShowRooms(const std::string& select = {}, bool resetTop = false);
     void ToggleGroup(char type);
-    void SavePreferences();
+    bool SavePreferences();
     void Mute(const std::string& id, bool contact);
     bool Muted(const Channel& c) const;
     bool AddTray();
@@ -283,10 +284,9 @@ private:
     void SearchPage(const std::vector<Message>& messages, bool more);
     void Tools();
     void Attachments(bool next);
-    struct ExportJob;
-    std::shared_ptr<ExportJob> m_export;
+    std::shared_ptr<HistoryStore::ExportJob> m_export;
     void ExportHistory();
-    void ExportPage();
+    void CancelExport();
     bool m_attachmentList = false;
     void Preview();
     void Revoke();
@@ -348,7 +348,12 @@ private:
     CConfig::ChatPreferences m_preferences;
     void LoadThumbnail();
     void SetBackground(std::wstring path, bool remember);
-    void ApplyTheme();
+    void ApplyTheme(bool fontChanged = false);
+    void CheckSchedule();
+    void ConfigureAttachments(bool convert = false);
+    bool m_converting = false;
+    ULONGLONG m_nextCleanup = 0;
+    void SystemSettings();
     bool PasteAttachment();
     bool m_thumbnailBusy = false;
     UINT64 m_backgroundTicket = 0;
@@ -383,6 +388,14 @@ private:
     std::map<std::string, unsigned> m_sending;
     std::map<std::string, UINT64> m_avatarDue, m_profileDue;
     std::map<std::string, std::string> m_presence;
+    void ResolveMention();
+    std::deque<std::string> m_pendingNames;
+    std::set<std::string> m_requestedNames;
+    bool m_lookupPending = false;
+    std::map<std::string, std::function<void()>> m_hideToast;
+    std::map<std::string, long long> m_readThrough;
+    bool RememberNotification(const std::string& id);
+    std::deque<std::string> m_notificationOrder;
     std::set<std::string> m_notified;
     std::map<std::string, std::pair<UINT64, bool>> m_lastAlert;  // 上次提示的时间及是否为个人提及
 };

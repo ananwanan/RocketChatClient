@@ -19,6 +19,11 @@ public:
     CMessageListCtrl();
     virtual ~CMessageListCtrl();
 
+    /// 记录当前登录期间已核对的用户显示名。
+    bool RememberName(std::string username, const std::string& display);
+
+    bool HasName(const std::string& username) const { return m_names.contains(username); }
+
     /// 设置用于消息对齐和识别本人提及的账号，需在加载消息前调用。
     void SetSelfUser(const std::string& userId, const std::string& username);
 
@@ -69,7 +74,7 @@ public:
         Invalidate(FALSE);
     }
 
-    void RefreshTheme();
+    void RefreshTheme(bool fontChanged = false);
     void ShowThumbnails(bool enabled);
     /// 已选中的显示文本，跨气泡用 CRLF 分隔。
     std::wstring SelectedText() const;
@@ -118,10 +123,13 @@ private:
     {
         // ---- 源数据（宽度变化重布局、相邻行分组判定用）----
         std::string id;
+        size_t nameVersion = 0;
+        std::string mediaId, fileSize;
         std::string sourceText, caption, attachment, senderLabel, quotedText, filePath;
         std::wstring fileAction, linkAction;
         std::shared_ptr<Emoji::Layout> emoji;
         std::vector<Latex::Span> formulas;
+        std::vector<Emoji::Mention> mentions;
         size_t quoteLength = 0;  ///< 正文前的引用与线程摘要占用的 UTF-16 单元数
 
         void PrependQuote(const std::wstring& quote)
@@ -130,6 +138,8 @@ private:
             quoteLength += quote.size();
             for (auto& formula : formulas)
                 formula.start += quote.size();
+            for (auto& mention : mentions)
+                mention.start += quote.size();
         }
 
         Message::Media media = Message::Media::File;
@@ -228,6 +238,8 @@ private:
 
     using Cursor = std::pair<size_t, UINT32>;
     Cursor m_anchor{}, m_caret{};
+    std::string m_pressedId;
+    Part m_pressedPart = Part::None;
     bool m_dragging = false;
     bool TextCursor(CPoint pt, Cursor& cursor, bool start) const;
     std::pair<UINT32, UINT32> Selection(size_t index) const;
@@ -248,6 +260,8 @@ private:
     std::wstring m_emptyHint;       ///< 空列表提示文本
     std::string m_server;
     std::string m_selfUserId;  ///< 当前登录用户 ID（本人消息判定）
+    std::map<std::string, std::string> m_names;
+    size_t m_nameVersion = 0;
     std::string m_selfUsername;
     int m_scrollPos = 0;  ///< 当前滚动偏移（像素，0 = 顶部）
     int m_displayDate = 0;

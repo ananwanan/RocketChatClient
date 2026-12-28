@@ -20,6 +20,12 @@ struct Alias
 std::span<const Alias> Aliases();
 /// 将显示副本中的常用短码换成表情，保留消息原文及代码。
 void Expand(std::wstring& text);
+
+struct Mention
+{
+    size_t start, length;
+};
+
 struct Layout;
 /// 用同一份 DirectWrite 排版数据测量、绘制与命中。引用区按 UTF-16 单元数指定。
 std::shared_ptr<Layout> Measure(
@@ -28,7 +34,8 @@ std::shared_ptr<Layout> Measure(
     int& width,
     int& height,
     const std::vector<Latex::Span>& formulas = {},
-    size_t quoteLength = 0);
+    size_t quoteLength = 0,
+    std::span<const Mention> mentions = {});
 /// 启用系统彩色字形，目标不可用时返回 false 交回 GDI。
 bool Draw(
     const Layout& layout,

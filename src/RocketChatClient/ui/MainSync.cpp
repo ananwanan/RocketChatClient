@@ -289,7 +289,8 @@ void CMainDlg::Apply(const std::vector<Message>& items, const std::vector<std::s
         return;
     for (const auto& m : diff.added)
     {
-        if (m.sender.userId == m_self.userId || m.isSystem || m.removed)
+        if (m.sender.userId == m_self.userId || m.isSystem || m.removed ||
+            (m.timestampMs > 0 && m.timestampMs <= m_readThrough[m.roomId]))
             continue;
         m_needRead = true;
         if (!follow)
@@ -300,7 +301,9 @@ void CMainDlg::Apply(const std::vector<Message>& items, const std::vector<std::s
             if (m_room.type != Channel::TYPE_DIRECT)
                 title += L"  ·  " + Utf8ToWide(m.sender.displayName);
             const bool mentioned = m.Mentions(m_self.userId, m_self.username);
-            const auto& body = !m.text.empty() ? m.text : !m.caption.empty() ? m.caption : m.attachment;
+            auto body = m.DisplayBody();
+            if (body.empty())
+                body = m.caption.empty() ? m.attachment : m.caption;
             Alert(m.roomId, m.sender.userId, m.messageId, title, Utf8ToWide(body), mentioned, m.sender.username);
         }
     }
@@ -332,8 +335,17 @@ void CMainDlg::ReadIfVisible()
     if (!m_initial || m_search || !m_view.AtEnd() || !Focused())
         return;
     DismissFlash(m_room.roomId);
-    if (m_reading || !m_needRead || !m_room.subscribed || GetTickCount64() < m_nextRead)
+    if (!m_needRead || !m_room.subscribed)
         return;
+    // 历史页可能先于同一批 DDP 通知到达。离开会话后也要忽略已读消息的迟到提醒。
+    const auto& records = m_pager.Messages();
+    auto& through = m_readThrough[m_room.roomId];
+    if (!records.empty())
+        through = (std::max)(through, records.back().timestampMs);
+    if (m_reading || GetTickCount64() < m_nextRead)
+        return;
+    for (size_t i = records.size() > 100 ? records.size() - 100 : 0; i < records.size(); ++i)
+        RememberNotification(records[i].messageId);
     m_needRead = false;
     m_reading = true;
     m_nextRead = GetTickCount64() + 1500;
@@ -410,7 +422,13 @@ void CMainDlg::Receive(const Event& e)
             m_store.Save(e.room, {}, {e.id});
         break;
     case Event::Notification:
-        if (e.room != m_room.roomId || !m_initial)
+        // 比较服务端时间，避免本机时钟偏差。缺少时间戳时依然按消息 ID 去重。
+        if (auto seen = m_readThrough.find(e.room);
+            seen != m_readThrough.end() && e.message.timestampMs > 0 && e.message.timestampMs <= seen->second)
+            break;
+        if (e.room == m_room.roomId && m_initial && Focused() && !m_search && m_view.AtEnd())
+            RememberNotification(e.id);
+        else if (e.room != m_room.roomId || !m_initial)
         {
             const bool mentioned = e.message.Mentions(m_self.userId, m_self.username);
             if (mentioned || !e.title.empty() || !e.body.empty())
@@ -422,6 +440,28 @@ void CMainDlg::Receive(const Event& e)
     }
 }
 
+void CMainDlg::ResolveMention()
+{
+    // 每次只发一个缺失资料请求，同一登录期间不反复查询不存在的用户。
+    if (m_lookupPending || m_pendingNames.empty())
+        return;
+    auto name = std::move(m_pendingNames.front());
+    m_pendingNames.pop_front();
+    if (m_view.HasName(name))
+        return;
+    m_lookupPending = true;
+    m_api->Profile({}, name, Bind([](CMainDlg& ui, const Action& result) {
+                       ui.m_lookupPending = false;
+                       if (ui.Invalid(result.sessionInvalid) || !result.success ||
+                           !ui.m_view.RememberName(result.user.username, result.user.displayName))
+                           return;
+                       if (ui.m_search)
+                           ui.m_view.Update(ui.m_results, false);
+                       else
+                           ui.Render(ui.m_view.AtEnd());
+                   }));
+}
+
 void CMainDlg::Avatars(const std::vector<Message>& items)
 {
     const auto now = GetTickCount64();
@@ -429,6 +469,16 @@ void CMainDlg::Avatars(const std::vector<Message>& items)
     for (const auto& m : items)
     {
         const auto& u = m.sender;
+        m_view.RememberName(u.username, u.displayName);
+        if (!m.isSystem && !m.removed && !m.encrypted)
+        {
+            for (const auto& [name, display] : m.mentionNames)
+                m_view.RememberName(name, display);
+            for (const auto& name : m.MentionNames())
+                if (!m_view.HasName(name) && m_pendingNames.size() < 64 && m_requestedNames.size() < 4096 &&
+                    m_requestedNames.insert(name).second)
+                    m_pendingNames.push_back(name);
+        }
         if (u.userId.empty() || u.username.empty() || m_avatarDue[u.userId] > now)
             continue;
         m_avatarDue[u.userId] = now + 24 * 3600000ULL;

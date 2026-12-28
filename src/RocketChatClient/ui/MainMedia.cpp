@@ -749,7 +749,8 @@ void CMainDlg::ViewAttachment(Message msg)
         if (!current || current->filePath != msg.filePath)
             return;
         std::wstring text =
-            L"文件名  " + Utf8ToWide(msg.attachment) + L"\r\n类型  " +
+            L"文件名  " + Utf8ToWide(msg.attachment) +
+            (msg.fileSize.empty() ? L"" : L"  ·  " + Utf8ToWide(msg.fileSize)) + L"\r\n类型  " +
             Utf8ToWide(msg.mime.empty() ? "application/octet-stream" : msg.mime) + L"\r\n上传者  " +
             Utf8ToWide(msg.sender.displayName.empty() ? msg.sender.username : msg.sender.displayName) + L"\r\n\r\n";
         if (!data)
@@ -781,7 +782,7 @@ void CMainDlg::ViewAttachment(Message msg)
     m_mediaBusy = true;
     Status(L"正在读取文本附件…");
     m_files.Preview(
-        m_api->GetSession(), msg,
+        m_api->GetSession(), msg, m_room.ConversationName(m_preferences.roomNotes),
         Bind([show, epoch = m_epoch, query = m_query](CMainDlg& ui, const MediaQueue::PreviewPtr& data) {
             ui.m_mediaBusy = false;
             if (epoch != ui.m_epoch || query != ui.m_query || ui.m_denied)
@@ -804,7 +805,7 @@ void CMainDlg::OpenMedia(const Message& msg)
     m_mediaBusy = true;
     Status(L"正在读取附件…");
     m_files.Preview(
-        session, msg,
+        session, msg, m_room.ConversationName(m_preferences.roomNotes),
         Bind([epoch = m_epoch, query = m_query, id = msg.messageId,
               path = msg.filePath](CMainDlg& ui, const MediaQueue::PreviewPtr& data) {
             ui.m_mediaBusy = false;
@@ -884,7 +885,7 @@ void CMainDlg::LoadThumbnail()
         return;
     m_thumbnailBusy = true;
     m_thumbnails.Thumbnail(
-        m_api->GetSession(), *m,
+        m_api->GetSession(), *m, m_room.ConversationName(m_preferences.roomNotes),
         Bind([epoch = m_epoch, query = m_query, id,
               path = m->filePath](CMainDlg& ui, const MediaQueue::PreviewPtr& data) {
             ui.m_thumbnailBusy = false;

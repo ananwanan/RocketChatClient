@@ -49,13 +49,13 @@ bool IsCaptionButton(int id)
 }
 }
 
-void CMainDlg::SetupShell()
+void CMainDlg::CreateShellFonts()
 {
-    m_formulaPreview.CreateEx(
-        0, AfxRegisterWndClass(0, ::LoadCursor(nullptr, IDC_ARROW)), L"公式预览", WS_CHILD | WS_CLIPSIBLINGS,
-        CRect(0, 0, 1, 1), this, IDC_FORMULA_PREVIEW);
     LOGFONT font{};
-    GetFont()->GetLogFont(&font);
+    for (auto* face : {&m_editFont, &m_labelFont, &m_smallFont, &m_chatTitle})
+        face->DeleteObject();
+    if (auto base = Theme::GetBodyFont())
+        base->GetLogFont(&font);
     font.lfHeight = -Theme::ChatPx(15);
     m_editFont.CreateFontIndirect(&font);
     font.lfHeight = -Theme::ChatPx(14);
@@ -65,6 +65,16 @@ void CMainDlg::SetupShell()
     font.lfHeight = -Theme::ChatPx(16);
     font.lfWeight = FW_SEMIBOLD;
     m_chatTitle.CreateFontIndirect(&font);
+    if (m_drawer.GetSafeHwnd())
+        for (int id : {IDC_ROOM_NOTE, IDC_GROUP_FILTER, IDC_GROUP_DETAILS})
+            m_drawer.GetDlgItem(id)->SetFont(&m_labelFont);
+}
+
+void CMainDlg::SetupShell()
+{
+    m_formulaPreview.CreateEx(
+        0, AfxRegisterWndClass(0, ::LoadCursor(nullptr, IDC_ARROW)), L"公式预览", WS_CHILD | WS_CLIPSIBLINGS,
+        CRect(0, 0, 1, 1), this, IDC_FORMULA_PREVIEW);
     m_tooltips.Create(this, TTS_ALWAYSTIP | TTS_NOPREFIX);
     m_tooltips.SetDelayTime(TTDT_INITIAL, 380);
     for (auto child = GetWindow(GW_CHILD); child; child = child->GetNextWindow())
@@ -209,7 +219,9 @@ void CMainDlg::Layout()
     };
     const auto rail = Box(layout.rail);
     const int cap = layout.caption.height / 2;
-    place(IDC_PROFILE, rail.right + 7, cap - 17, m_mini ? right - 215 - rail.right : (std::min)(right - 475, 410), 34);
+    place(
+        IDC_PROFILE, rail.right + 7, cap - 17,
+        m_mini ? (std::min)(right - 300 - rail.right, 148L) : (std::min)(right - 620, 262), 34);
     place(IDC_CONNECTION, right - 375, cap - 15, 175, 30, !m_mini);
     place(IDC_THEME, right - 189, cap - 16, 32, 32);
     place(IDC_MINIMIZE, right - 137, cap - 16, 44, 32);
@@ -307,7 +319,7 @@ void CMainDlg::Layout()
         PositionMembers();
     if (m_drawer.IsOpen())
         m_drawer.Arrange();
-    RedrawWindow(nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_FRAME | RDW_ALLCHILDREN);
+    RedrawWindow(nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN);
 }
 
 BOOL CMainDlg::OnEraseBkgnd(CDC*)

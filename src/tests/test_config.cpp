@@ -100,6 +100,7 @@ void AssertAllDefaults(const CConfig::Settings& s)
     TEST_ASSERT_EQ(s.messagePollIntervalSec, 5);
     TEST_ASSERT_EQ(s.unreadPollIntervalSec, 30);
     TEST_ASSERT(s.language == "zh-CN");
+    TEST_ASSERT(s.fontFamily.empty());
     TEST_ASSERT(s.serverHistory.empty());
 }
 
@@ -137,6 +138,7 @@ void TestSaveAndLoadRoundTrip()
     settings.messagePollIntervalSec = 10;
     settings.unreadPollIntervalSec = 60;
     settings.language = "en-US";
+    settings.fontFamily = "  微软雅黑  ";
     settings.chat["first"].mutedRooms.insert("channel");
     settings.chat["first"].mutedUsers.insert("member");
     settings.chat["first"].collapsed = "pd";
@@ -193,6 +195,7 @@ void TestSaveAndLoadRoundTrip()
     TEST_ASSERT_EQ(back.messagePollIntervalSec, 10);
     TEST_ASSERT_EQ(back.unreadPollIntervalSec, 60);
     TEST_ASSERT(back.language == "en-US");
+    TEST_ASSERT(back.fontFamily == "微软雅黑");
     TEST_ASSERT(back.chat.size() == 2);
     if (back.chat.count("first") && back.chat.count("second"))
     {
@@ -327,8 +330,8 @@ void TestWrongFieldTypesUseFieldDefaults()
         "language": 9.9,
         "serverHistory": "not-an-array",
         "chat": {
-            "first": {"roomNotes":{"room":"资料", "":"无效", "empty":" ", "bad":3, "null":null, "nul":"a\u0000b"}},
-            "second": {"roomNotes":["无效"], "dark":false, "soundEnabled":"false", "flashEnabled":0},
+            "first": {"attachmentProtection":1, "roomNotes":{"room":"资料", "":"无效", "empty":" ", "bad":3, "null":null, "nul":"a\u0000b"}},
+            "second": {"attachmentProtection":123, "roomNotes":["无效"], "dark":false, "soundEnabled":"false", "flashEnabled":0},
             "legacy": {"mutedRooms":["room"]}
         }
     })");
@@ -337,6 +340,9 @@ void TestWrongFieldTypesUseFieldDefaults()
     TEST_ASSERT(config.Initialize(WideToUtf8(dir), &error) == ConfigLoadResult::Loaded);
     AssertAllDefaults(config.GetSettings());
     const auto chat = config.GetSettings().chat;
+    TEST_ASSERT(chat.at("first").attachmentProtection == CConfig::AttachmentProtection::Content);
+    TEST_ASSERT(chat.at("second").attachmentProtection == CConfig::AttachmentProtection::Plain);
+    TEST_ASSERT(chat.at("legacy").attachmentProtection == CConfig::AttachmentProtection::Plain);
     TEST_ASSERT(chat.at("first").roomNotes.size() == 1);
     TEST_ASSERT(chat.at("first").roomNotes.at("room") == "资料");
     TEST_ASSERT(chat.at("second").roomNotes.empty() && !chat.at("second").dark);
@@ -435,8 +441,9 @@ void TestSetSettingsClampsAndTrims()
 
     CConfig::Settings s;
     s.serverUrl = "  https://trim.example.com  ";
-    s.messagePollIntervalSec = 0;                         // 低于下限 → 夹取
-    s.unreadPollIntervalSec = 999999;                     // 高于上限 → 夹取
+    s.messagePollIntervalSec = 0;      // 低于下限 → 夹取
+    s.unreadPollIntervalSec = 999999;  // 高于上限 → 夹取
+    s.fontFamily = std::string(32, 'x');
     s.language = "   ";                                   // 去空白后为空 → zh-CN
     s.serverHistory.assign(20, "https://x.example.com");  // 超限 → 截断
     config.SetSettings(s);
@@ -446,6 +453,7 @@ void TestSetSettingsClampsAndTrims()
     TEST_ASSERT_EQ(back.messagePollIntervalSec, CConfig::MIN_POLL_INTERVAL_SEC);
     TEST_ASSERT_EQ(back.unreadPollIntervalSec, CConfig::MAX_POLL_INTERVAL_SEC);
     TEST_ASSERT(back.language == "zh-CN");
+    TEST_ASSERT(back.fontFamily.empty());
     TEST_ASSERT_EQ(static_cast<int>(back.serverHistory.size()), CConfig::MAX_SERVER_HISTORY);
 
     s.messagePollIntervalSec = -5;  // 负值同样夹取
@@ -474,6 +482,14 @@ void TestSaveTwiceOverwrites()
     chat.mutedRooms.insert("quiet");
     chat.notifications = chat.previews = false;
     chat.dark = chat.directOnly = true;
+    TEST_ASSERT(!chat.autoTheme && !chat.recentDirect && !chat.recentGrouped && chat.attachmentDays == 30);
+    chat.autoTheme = chat.recentDirect = true;
+    chat.dayStart = 390;
+    chat.nightStart = 1230;
+    chat.attachmentDirectory = "D:\\附件缓存";
+    TEST_ASSERT(chat.attachmentProtection == CConfig::AttachmentProtection::Plain);
+    chat.attachmentProtection = CConfig::AttachmentProtection::Full;
+    chat.attachmentDays = 7;
     chat.background = "D:/聊天背景.jpg";
     config.SetSettings(s);
     TEST_ASSERT(config.Save());  // 覆盖已存在文件
@@ -482,6 +498,12 @@ void TestSaveTwiceOverwrites()
     TEST_ASSERT(config.GetSettings().serverUrl == "https://second.example.com");
     auto saved = config.GetSettings().chat.at("account");
     TEST_ASSERT(!saved.notifications && !saved.previews && saved.dark && saved.directOnly);
+    TEST_ASSERT(saved.autoTheme && saved.recentDirect && !saved.recentGrouped);
+    TEST_ASSERT(saved.attachmentProtection == CConfig::AttachmentProtection::Full);
+    TEST_ASSERT(saved.attachmentDirectory == chat.attachmentDirectory && saved.attachmentDays == 7);
+    TEST_ASSERT(saved.NightAt(389) && !saved.NightAt(390) && !saved.NightAt(1229) && saved.NightAt(1230));
+    std::swap(saved.dayStart, saved.nightStart);
+    TEST_ASSERT(!saved.NightAt(389) && saved.NightAt(390) && saved.NightAt(1229) && !saved.NightAt(1230));
     TEST_ASSERT(saved.background == chat.background && saved.mutedRooms.count("quiet"));
 
     RemoveTree(dir);

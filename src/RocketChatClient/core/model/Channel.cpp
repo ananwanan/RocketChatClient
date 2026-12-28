@@ -42,6 +42,8 @@ Channel Channel::FromJson(const nlohmann::json& channelJson)
         return channel;
     }
 
+    if (channelJson.contains("ls"))
+        channel.lastReadMs = ParseRocketTimestampToEpochMs(channelJson["ls"]);
     channel.encrypted = channelJson.contains("encrypted") && channelJson["encrypted"] == true;
     channel.roomId = GetStringField(channelJson, "_id");
     channel.name = GetStringField(channelJson, "name");
@@ -147,7 +149,9 @@ void Channel::SetLastPreview(const Message& message)
         const auto media = message.MediaType();
         label = media == Message::Media::Image ? "[图片]" : media == Message::Media::Video ? "[视频]" : "[文件]";
     }
-    const auto& text = message.text.empty() ? message.caption : message.text;
+    auto text = message.DisplayBody();
+    if (text.empty())
+        text = message.caption;
     if (text.empty() && label.empty())
         return;
     // 按 UTF-8 码点边界截断，合并换行与控制字符。长消息不会在会话列表里再保留一份全文。

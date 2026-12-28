@@ -122,10 +122,11 @@ void MediaQueue::Stop()
         m_thread.join();
 }
 
-bool MediaQueue::Add(std::function<void()> job)
+bool MediaQueue::Add(std::function<void()> job, bool configuration)
 {
     std::lock_guard<std::mutex> lock(m_mutex);
-    if (m_stop || m_jobs.size() >= 100)
+    // 切换保护方式不能因下载队列已满而丢失，否则之后的请求仍可能写入明文。
+    if (m_stop || (!configuration && m_jobs.size() >= 100))
         return false;
     m_jobs.push_back(std::move(job));
     m_wake.notify_one();
@@ -251,12 +252,18 @@ void MediaQueue::Upload(Session s, std::string room, Path file, Completion done,
         done(Error("文件队列已满"));
 }
 
-void MediaQueue::Download(Session s, std::string path, Path target, Completion done, DownloadProgressCallback progress)
+void MediaQueue::Download(
+    Session s,
+    Message message,
+    std::string roomName,
+    Path target,
+    Completion done,
+    DownloadProgressCallback progress)
 {
     if (!Add([=, this] {
             try
             {
-                auto r = Fetch(s, path, progress);
+                auto r = Fetch(s, message, roomName, progress);
                 if (r.result != HttpResult::Ok || r.statusCode != 200)
                     return done(Error("下载失败，请核对权限、地址或文件大小"));
                 auto tmp = target;
@@ -287,32 +294,148 @@ void MediaQueue::Download(Session s, std::string path, Path target, Completion d
         done(Error("文件队列已满"));
 }
 
+namespace
+{
+bool CacheHash(const std::string& key)
+{
+    return key.size() == 64 && key.find_first_not_of("0123456789abcdef") == std::string::npos;
+}
+
+}  // namespace
+
+MediaQueue::Path MediaQueue::DefaultCacheRoot()
+{
+    return Path(CConfig::Instance().GetConfigFilePath()).parent_path();
+}
+
+void MediaQueue::CacheFolder(std::string account, std::function<void(Path)> done)
+{
+    if (!Add([=, this] {
+            std::error_code ec;
+            if (!mCache.directory.empty() && mCacheAccount == account)
+            {
+                fs::create_directories(mCache.directory, ec);
+                if (!ec && fs::is_directory(mCache.directory, ec))
+                    return done(mCache.directory);
+            }
+            done({});
+        }))
+        done({});
+}
+
+void MediaQueue::ConfigureCache(
+    std::string account,
+    Path directory,
+    int days,
+    AttachmentCache::Protection protection,
+    bool cleanup)
+{
+    Add(
+        [=, this]() mutable {
+            mCache.directory.clear();
+            if (!CacheHash(account) || days < 0 || days > 3650)
+                return;
+            if (directory.empty())
+                directory = DefaultCacheRoot();
+            if (!directory.is_absolute() || GetDriveTypeW(directory.root_path().c_str()) != DRIVE_FIXED)
+                return;
+            directory /= L"RocketChatAttachments";
+            std::error_code ec;
+            fs::create_directories(directory, ec);
+            if (ec || !fs::is_directory(directory, ec) ||
+                (GetFileAttributesW(directory.c_str()) & FILE_ATTRIBUTE_REPARSE_POINT))
+                return;
+            directory /= account;
+            fs::create_directory(directory, ec);
+            if (ec || !fs::is_directory(directory, ec) ||
+                (GetFileAttributesW(directory.c_str()) & FILE_ATTRIBUTE_REPARSE_POINT))
+                return;
+            mCache.directory = directory;
+            mCacheAccount = account;
+            mCache.days = days;
+            mCache.protection = protection;
+            if (cleanup && days)
+                mCache.Cleanup(m_stop);
+        },
+        true);
+}
+
+void MediaQueue::ConvertCache(std::string account, std::function<void(AttachmentCache::Conversion)> done)
+{
+    if (!Add(
+            [=, this] {
+                AttachmentCache::Conversion result;
+                try
+                {
+                    if (account == mCacheAccount && !mCache.directory.empty())
+                        result = mCache.Convert(m_stop);
+                }
+                catch (...)
+                {
+                    result.complete = false;
+                }
+                done(result);
+            },
+            true))
+        done({});
+}
+
 HttpResponse MediaQueue::Fetch(
     const Session& session,
-    const std::string& path,
+    const Message& message,
+    const std::string& roomName,
     const DownloadProgressCallback& progress)
 {
-    Message file;
-    file.filePath = path;
-    auto allowed = file.UploadPath(session.serverUrl);
+    const auto allowed = message.UploadPath(session.serverUrl);
     if (allowed.empty())
     {
         HttpResponse r;
         r.result = HttpResult::InvalidUrl;
         return r;
     }
+    AttachmentCache::Entry entry;
+    if (session.loggedIn && !mCache.directory.empty() && !session.userId.empty() && !session.authToken.empty() &&
+        CacheKey(session.serverUrl + "\n" + session.userId) == mCacheAccount)
+    {
+        entry = {CacheKey(mCacheAccount + "\n" + allowed), message.roomId, roomName, message.attachment};
+        if (entry.fileName.empty() || entry.fileName == "附件" || entry.fileName == "引用图片")
+        {
+            // UploadPath 已校验百分号转义，并去掉查询参数和片段。
+            entry.fileName = allowed.substr(allowed.rfind('/') + 1);
+            if (!entry.fileName.empty())
+                UrlUnescapeA(entry.fileName.data(), nullptr, nullptr, URL_UNESCAPE_INPLACE);
+            entry.fileName.resize(strlen(entry.fileName.c_str()));
+        }
+        HttpResponse hit;
+        if (!entry.key.empty())
+            hit.body = mCache.Read(entry);
+        if (!hit.body.empty())
+        {
+            hit.statusCode = 200;
+            return hit;
+        }
+    }
     auto request = MakeRequest(session, allowed, true);
     request.downloadProgress = progress;
-    return Transfer(request);
+    auto response = Transfer(request);
+    if (!entry.key.empty() && response.result == HttpResult::Ok && response.statusCode == 200 &&
+        !response.body.empty() && response.body.size() <= MaxFile)
+        mCache.Write(entry, response.body);
+    return response;
 }
 
-void MediaQueue::Preview(Session session, Message message, PreviewDone done, DownloadProgressCallback progress)
+void MediaQueue::Preview(
+    Session session,
+    Message message,
+    std::string roomName,
+    PreviewDone done,
+    DownloadProgressCallback progress)
 {
     auto data = std::make_shared<PreviewData>();
     if (Add([=, this] {
             try
             {
-                auto response = Fetch(session, message.filePath, progress);
+                auto response = Fetch(session, message, roomName, progress);
                 if (response.result != HttpResult::Ok || response.statusCode != 200 || response.body.empty())
                     data->error = "附件读取失败，请检查访问权限和文件大小";
                 else if (message.MediaType() == Message::Media::Image)
@@ -554,13 +677,13 @@ void MediaQueue::UploadImage(Session s, std::string room, PreviewPtr image, Comp
         done(Error("文件队列已满"));
 }
 
-void MediaQueue::Thumbnail(Session s, Message message, PreviewDone done)
+void MediaQueue::Thumbnail(Session s, Message message, std::string roomName, PreviewDone done)
 {
     auto data = std::make_shared<PreviewData>();
     if (!Add([=, this] {
             try
             {
-                auto response = Fetch(s, message.filePath);
+                auto response = Fetch(s, message, roomName);
                 if (response.result == HttpResult::Ok && response.statusCode == 200)
                 {
                     if (message.MediaType() == Message::Media::Video)

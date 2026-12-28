@@ -1826,6 +1826,32 @@ void TestChannelModelParsing()
 /// \brief Message::FromJson 宽容解析（验收标准"单元测试覆盖解析"）。
 void TestMessageModelParsing()
 {
+    TEST_ASSERT(Message::FormatSize(0) == "0 B");
+    TEST_ASSERT(Message::FormatSize(1023) == "1023 B");
+    TEST_ASSERT(Message::FormatSize(1536) == "1.5 KB");
+    TEST_ASSERT(Message::FormatSize(1048576) == "1 MB");
+    TEST_ASSERT(Message::FormatSize(5ULL << 30) == "5 GB");
+    const auto quoted = Message::FromJson(nlohmann::json::parse(R"json({
+        "msg":"[ ](https://chat/channel/test?msg=Q1) @Alice https://example.test",
+        "mentions":[{"username":"alice","name":"张三"}],
+        "attachments":[{"message_link":"https://chat/channel/test?msg=Q1","author_name":"小明",
+        "attachments":[{"image_url":"/file-upload/id/a.png","image_type":"image/png"}]}]
+    })json"));
+    TEST_ASSERT(quoted.quoteId == "Q1" && quoted.DisplayBody() == "@Alice https://example.test");
+    TEST_ASSERT(
+        quoted.MediaType() == Message::Media::Image && quoted.UploadPath("https://chat") == "/file-upload/id/a.png");
+    TEST_ASSERT(quoted.WebLinks() == std::vector<std::string>{"https://example.test"});
+    TEST_ASSERT(quoted.MentionNames() == std::vector<std::string>{"alice"});
+    TEST_ASSERT(
+        Message::DisplayMentions("@Alice，@alice.dev @alice @bob me@alice \x60@alice\x60", quoted.mentionNames) ==
+        "@张三，@alice.dev @张三 @bob me@alice \x60@alice\x60");
+    TEST_ASSERT(
+        Message::DisplayMentions(
+            "👋 @Alice，@Bob.dev a@alice.com \x60@alice\x60 /@alice @here\n> @alice", quoted.mentionNames,
+            [](const std::string& token) { return "[" + token + "]"; }) ==
+        "👋 [@张三]，[@Bob.dev] a@alice.com \x60@alice\x60 /@alice @here\n> @alice");
+    TEST_ASSERT(quoted.text.find("[ ](") == 0);
+    TEST_ASSERT(Message::FromJson({{"file", {{"size", 2048}}}}).fileSize == "2 KB");
     {
         nlohmann::json file = {{"_id", "F1"}, {"rid", "R1"}, {"name", "a b.mp4"}, {"type", "video/mp4"}};
         auto entry = RocketChatClientApi::FileEntry(file, "R1");
@@ -2041,6 +2067,8 @@ void TestPersonalMentions()
     json.erase("u");
     TEST_ASSERT(!Message::FromJson(json).Mentions("self", "ananwanan"));
 
+    TEST_ASSERT(Channel::FromJson({{"ls", {{"$date", 1700000000123LL}}}}).lastReadMs == 1700000000123LL);
+    TEST_ASSERT(Channel::FromJson({{"ls", nullptr}}).lastReadMs == 0);
     const auto onlyMention = Channel::FromJson({{"userMentions", 2}, {"unread", 0}});
     TEST_ASSERT_EQ(onlyMention.userMentions, 2);
     TEST_ASSERT_EQ(onlyMention.unreadCount, 2);

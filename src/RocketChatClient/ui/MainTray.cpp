@@ -225,11 +225,13 @@ void CMainDlg::RunTrayCommand(TrayMenu::Command cmd)
         return EditProfile();
     case Cmd::Sound:
         m_preferences.soundEnabled = !m_preferences.soundEnabled;
-        return SavePreferences();
+        SavePreferences();
+        return;
     case Cmd::Flash:
         m_preferences.flashEnabled = !m_preferences.flashEnabled;
         ReconcileFlashes();
-        return SavePreferences();
+        SavePreferences();
+        return;
     case Cmd::Lock:
         if (m_tray && m_trayLock.Lock(this) && !m_closing)
         {
@@ -262,16 +264,21 @@ void CMainDlg::RunTrayCommand(TrayMenu::Command cmd)
     }
 }
 
-void CMainDlg::SavePreferences()
+bool CMainDlg::SavePreferences()
 {
     if (m_account.empty())
-        return Status(L"本机偏好仅在本次登录生效", true);
+    {
+        Status(L"本机偏好仅在本次登录生效", true);
+        return false;
+    }
     auto& config = CConfig::Instance();
     auto settings = config.GetSettings();
     settings.chat[m_account] = m_preferences;
     config.SetSettings(settings);
-    if (!config.Save())
-        Status(L"偏好写入失败，更改仅在本次登录生效", true);
+    if (config.Save())
+        return true;
+    Status(L"偏好写入失败，更改仅在本次登录生效", true);
+    return false;
 }
 
 bool CMainDlg::Muted(const Channel& c) const
@@ -370,6 +377,21 @@ bool CMainDlg::CanAlert(const std::string& room, const std::string& sender) cons
     return true;
 }
 
+bool CMainDlg::RememberNotification(const std::string& id)
+{
+    if (id.empty())
+        return true;
+    if (!m_notified.insert(id).second)
+        return false;
+    m_notificationOrder.push_back(id);
+    if (m_notificationOrder.size() > 4096)
+    {
+        m_notified.erase(m_notificationOrder.front());
+        m_notificationOrder.pop_front();
+    }
+    return true;
+}
+
 void CMainDlg::Alert(
     const std::string& room,
     const std::string& sender,
@@ -381,9 +403,7 @@ void CMainDlg::Alert(
 {
     // 当前会话增量、其他会话的 DDP 通知、断线后的未读变化都走同一出口。
     // 先去重再更新角标，避免已读后收到同一条推送又重新点亮。免打扰不影响未读。
-    if (m_notified.size() >= 1024)
-        m_notified.clear();
-    if (!id.empty() && !m_notified.insert(id).second)
+    if (!RememberNotification(id))
         return;
     if (mentioned && (m_live || room == m_room.roomId))
         MarkMention(room);
@@ -414,14 +434,27 @@ void CMainDlg::Alert(
         if (auto box = weak.lock())
             box->Post([room](CMainDlg& ui) { ui.RestoreWindow(room); });
     };
-    if (Desktop::Toast(title, body, open, m_preferences.soundEnabled))
+    // 一个会话只保留一条系统提醒，阅读时可以撤回尚在队列中的弹窗。
+    if (auto previous = m_hideToast.extract(room); !previous.empty())
+        previous.mapped()();
+    std::function<void()> hide;
+    if (Desktop::Toast(title, body, open, m_preferences.soundEnabled, hide))
+    {
+        if (m_hideToast.size() >= 64)
+        {
+            m_hideToast.begin()->second();
+            m_hideToast.erase(m_hideToast.begin());
+        }
+        m_hideToast.emplace(room, std::move(hide));
         return;
+    }
     if (m_tray)
     {
         NOTIFYICONDATA icon{sizeof(icon)};
         icon.hWnd = m_hWnd;
         icon.uID = 1;
         icon.uFlags = NIF_INFO;
+        icon.uFlags |= NIF_REALTIME;
         icon.dwInfoFlags = NIIF_INFO | NIIF_RESPECT_QUIET_TIME;
         if (!m_preferences.soundEnabled)
             icon.dwInfoFlags |= NIIF_NOSOUND;

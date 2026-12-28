@@ -27,6 +27,7 @@ struct Channel
     std::string peerUsername;            ///< 私聊对方用户名（服务器字段 username；频道为空）
     std::vector<std::string> usernames;  ///< 成员用户名（服务器字段 usernames；可能为空）
     long long lastMessageTsSec = 0;      ///< 最后活动时间，优先 lm 或 lastMessage.ts，其次 l 和创建时间 ts
+    long long lastReadMs = 0;            ///< 当前账号订阅的 ls，缺失时不能推断已读位置。
     int unreadCount = 0;                 ///< 未读数（服务器字段 alert：数字→原值、true→1、其余→0）
     int userMentions = 0;                ///< 订阅中的未读个人提及数，不含 @all 和 @here
 

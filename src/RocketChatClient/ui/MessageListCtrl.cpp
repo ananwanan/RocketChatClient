@@ -31,6 +31,69 @@
 namespace
 {
 
+// 先按原始消息识别提及，再取得 Markdown、表情和公式排版后的 UTF-16 位置。
+// 用独立的占位符保护显示名里的空格和 Markdown 符号，避免把代码中的相同用户名也染色。
+class MentionPreview
+{
+    static constexpr wchar_t FIRST = 0xe100, LAST = 0xf8ff;
+    std::vector<std::wstring> m_tokens;
+
+public:
+    void Mask(std::wstring& text, const std::map<std::string, std::string>& names)
+    {
+        m_tokens.clear();
+        if (text.find(L'@') == std::wstring::npos)
+            return;
+        const auto source = WideToUtf8(text);
+        if (text.find(L"&#") != std::wstring::npos ||
+            std::any_of(text.begin(), text.end(), [](wchar_t c) { return c >= FIRST && c <= LAST; }))
+        {
+            text = Utf8ToWide(Message::DisplayMentions(source, names));
+            return;
+        }
+        text = Utf8ToWide(Message::DisplayMentions(source, names, [&](const std::string& token) {
+            if (m_tokens.size() > LAST - FIRST)
+                return token;
+            const auto marker = static_cast<wchar_t>(FIRST + m_tokens.size());
+            m_tokens.push_back(Utf8ToWide(token));
+            return WideToUtf8(std::wstring(1, marker));
+        }));
+    }
+
+    void Restore(
+        std::wstring& text,
+        std::vector<Emoji::Mention>& mentions,
+        size_t offset,
+        std::vector<Latex::Span>* formulas = nullptr) const
+    {
+        if (m_tokens.empty())
+            return;
+        size_t formula = 0;
+        std::wstring out;
+        for (size_t i = 0; i < text.size(); ++i)
+        {
+            if (formulas && formula < formulas->size() && (*formulas)[formula].start == i)
+            {
+                auto& span = (*formulas)[formula++];
+                span.start = out.size();
+                out.append(text, i, span.length);
+                i += span.length - 1;
+                continue;
+            }
+            const auto index = static_cast<size_t>(text[i] - FIRST);
+            if (index >= m_tokens.size())
+                out += text[i];
+            else
+            {
+                const auto& token = m_tokens[index];
+                mentions.push_back({offset + out.size(), token.size()});
+                out += token;
+            }
+        }
+        text.swap(out);
+    }
+};
+
 // ---- 布局常量（像素）----
 const int kRowSideMargin = Theme::ChatPx(19);        ///< 行内容距控件左右边缘
 const int kAvatarSize = Theme::ChatPx(32);           ///< 头像占位圆形直径
@@ -222,12 +285,29 @@ void CMessageListCtrl::SetLoadMoreCallback(std::function<void()> callback)
 // 布局与滚动
 // ---------------------------------------------------------------------------
 
+bool CMessageListCtrl::RememberName(std::string username, const std::string& display)
+{
+    if (username.empty() || display.empty() || username == display)
+        return false;
+    for (auto& ch : username)
+        if (ch >= 'A' && ch <= 'Z')
+            ch += 'a' - 'A';
+    if (m_names[username] == display)
+        return false;
+    m_names[username] = display;
+    ++m_nameVersion;
+    return true;
+}
+
 bool CMessageListCtrl::CanReuse(const RowLayout& row, const Message& m) const
 {
     // Replies also depend on their parent, which may have been edited or paged in.
-    return !row.wasReply && m.threadId.empty() && !m.removed && row.timestampMs == m.timestampMs &&
-           row.senderId == m.sender.userId && row.isSystem == m.isSystem && row.edited == m.isEdited &&
-           row.replyCount == m.replyCount && row.attachment == m.attachment &&
+    return (row.nameVersion == m_nameVersion ||
+            (m.text.find('@') == std::string::npos && m.quotedText.find('@') == std::string::npos &&
+             m.caption.find('@') == std::string::npos)) &&
+           row.fileSize == m.fileSize && m.quoteId.empty() && !row.wasReply && m.threadId.empty() && !m.removed &&
+           row.timestampMs == m.timestampMs && row.senderId == m.sender.userId && row.isSystem == m.isSystem &&
+           row.edited == m.isEdited && row.replyCount == m.replyCount && row.attachment == m.attachment &&
            row.senderLabel == (m.sender.displayName.empty() ? m.sender.username : m.sender.displayName) &&
            row.sourceText == m.text && row.quotedText == m.quotedText && row.filePath == m.filePath &&
            row.encrypted == m.encrypted && row.media == m.MediaType() && row.caption == m.caption &&
@@ -237,7 +317,9 @@ bool CMessageListCtrl::CanReuse(const RowLayout& row, const Message& m) const
 CMessageListCtrl::RowLayout CMessageListCtrl::BuildRowLayout(const Message& message) const
 {
     RowLayout row;
-    row.id = message.messageId;
+    row.nameVersion = m_nameVersion;
+    row.fileSize = message.fileSize;
+    row.mediaId = row.id = message.messageId;
     row.senderId = message.sender.userId;
     row.timestampMs = message.timestampMs;
     row.isSystem = message.isSystem;
@@ -266,31 +348,37 @@ CMessageListCtrl::RowLayout CMessageListCtrl::BuildRowLayout(const Message& mess
     row.replyCount = message.replyCount;
     row.wasReply = !message.threadId.empty();
     row.senderLabel = message.sender.displayName.empty() ? message.sender.username : message.sender.displayName;
-    row.text = Utf8ToWide(message.text);
+    row.text = Utf8ToWide(message.DisplayBody());
     if (message.isSystem)
         Emoji::Expand(row.text);
     else if (!message.removed)
     {
-        row.formulas = Latex::Preview(row.text, [](std::wstring& display) {
+        MentionPreview preview;
+        row.formulas = Latex::Preview(row.text, [&](std::wstring& display) {
+            preview.Mask(display, m_names);
             Emoji::Expand(display);
             if (display.find_first_of(L"*_~\x60[]#|>\n") != std::wstring::npos || display.rfind(L"- ", 0) == 0)
                 display = Utf8ToWide(MarkdownPreview(WideToUtf8(display)));
         });
+        preview.Restore(row.text, row.mentions, 0, &row.formulas);
     }
     if (!message.removed && !message.quotedText.empty())
     {
-        auto quoted = Utf8ToWide(message.quotedText);
+        auto quoted = Utf8ToWide(Message::DisplayMentions(message.quotedText, m_names));
         Emoji::Expand(quoted);
         if (quoted.size() > 160)
             quoted = quoted.substr(0, 160) + L"…";
         row.PrependQuote(L"▎ " + quoted + L"\r\n");
     }
-    if (!message.caption.empty())
+    if (!message.removed && !message.caption.empty())
     {
         if (!row.text.empty())
             row.text += L"\r\n";
         auto caption = Utf8ToWide(message.caption);
+        MentionPreview preview;
+        preview.Mask(caption, m_names);
         Emoji::Expand(caption);
+        preview.Restore(caption, row.mentions, row.text.size());
         row.text += caption;
     }
     if (!message.attachment.empty())
@@ -303,6 +391,8 @@ CMessageListCtrl::RowLayout CMessageListCtrl::BuildRowLayout(const Message& mess
                  ? L"视频  "
                  : L"附件  ") +
             Utf8ToWide(message.attachment);
+        if (!message.fileSize.empty())
+            row.text += L"  ·  " + Utf8ToWide(message.fileSize);
     }
     if (message.replyCount > 0)
         row.text += L"\r\n↳ " + std::to_wstring(message.replyCount) + L" 条回复";
@@ -362,7 +452,7 @@ void CMessageListCtrl::ComputeRowGeometry(RowLayout& row, int clientWidth)
     const std::wstring body = row.text.empty() ? std::wstring(kAttachmentPlaceholder) : row.text;
     int measuredW = 0;
     int measuredH = 0;
-    row.emoji = Emoji::Measure(body, wrapWidth, measuredW, measuredH, row.formulas, row.quoteLength);
+    row.emoji = Emoji::Measure(body, wrapWidth, measuredW, measuredH, row.formulas, row.quoteLength, row.mentions);
     if (!row.emoji)
         MeasureText(body, wrapWidth, &measuredW, &measuredH);
 
@@ -542,7 +632,7 @@ void CMessageListCtrl::UpdateScrollbar()
     si.nMax = TotalHeight() > 0 ? TotalHeight() - 1 : 0;  // 位置域 = 0..(nMax - nPage + 1)
     si.nPage = clientHeight > 0 ? clientHeight : 1;
     si.nPos = m_scrollPos;
-    SetScrollInfo(SB_VERT, &si, TRUE);
+    SetScrollInfo(SB_VERT, &si, !Theme::Dark);
 }
 
 void CMessageListCtrl::ScrollByPixels(int deltaPixels)
@@ -764,7 +854,7 @@ std::string CMessageListCtrl::NextThumbnail() const
     {
         const auto& r = m_rows[i];
         if (!r.hidden && r.PreviewHeight() && !m_thumbnails.count(r.filePath))
-            return r.id;
+            return r.mediaId;
     }
     return {};
 }
@@ -1073,10 +1163,20 @@ void CMessageListCtrl::DrawRow(CDC* pDC, size_t index, int rowTop, int clientWid
     pDC->RestoreDC(saved);
 }
 
-void CMessageListCtrl::RefreshTheme()
+void CMessageListCtrl::RefreshTheme(bool fontChanged)
 {
     m_captionFont.DeleteObject();
     m_messageFont.DeleteObject();
+    if (fontChanged)
+    {
+        const auto position = Remember();
+        const bool follow = AtEnd();
+        RecomputeAllRows();
+        if (follow)
+            ToEnd();
+        else
+            Restore(position);
+    }
     Invalidate(FALSE);
 }
 
@@ -1214,6 +1314,7 @@ std::string CMessageListCtrl::Hit(CPoint screen, Part* part, std::string* avatar
 void CMessageListCtrl::ClearSelection()
 {
     m_anchor = m_caret = {};
+    m_pressedId.clear();
     m_dragging = false;
     if (GetSafeHwnd() && GetCapture() == this)
         ::ReleaseCapture();
@@ -1278,6 +1379,14 @@ void CMessageListCtrl::OnLButtonDown(UINT flags, CPoint pt)
         m_dragging = true;
         SetCapture();
     }
+    else
+    {
+        CPoint screen(pt);
+        ClientToScreen(&screen);
+        m_pressedId = Hit(screen, &m_pressedPart);
+        if (!m_pressedId.empty())
+            SetCapture();
+    }
     Invalidate(FALSE);
     CWnd::OnLButtonDown(flags, pt);
 }
@@ -1299,6 +1408,7 @@ void CMessageListCtrl::OnMouseMove(UINT flags, CPoint pt)
 void CMessageListCtrl::OnCaptureChanged(CWnd* window)
 {
     m_dragging = false;
+    m_pressedId.clear();
     CWnd::OnCaptureChanged(window);
 }
 
@@ -1317,12 +1427,31 @@ void CMessageListCtrl::OnLButtonUp(UINT flags, CPoint point)
     Part part;
     std::string avatarUserId;
     const auto id = Hit(point, &part, &avatarUserId);
+    // 表情弹窗可能在按下时关闭，不能把随后的单独抬起当成一次点击。
+    const bool matched = !id.empty() && id == m_pressedId && part == m_pressedPart && GetCapture() == this;
+    m_pressedId.clear();
+    if (GetCapture() == this)
+        ::ReleaseCapture();
+    if (!matched)
+        return;
     if (part == Part::Group)
         ToggleMessages(id);
     else if (m_activateAvatar && !avatarUserId.empty())
         m_activateAvatar(avatarUserId);
     else if (m_activate && (part == Part::Attachment || part == Part::Links))
-        m_activate(id, part == Part::Links);
+    {
+        if (part == Part::Attachment)
+        {
+            const auto row = std::find_if(m_rows.begin(), m_rows.end(), [&](const auto& r) { return r.id == id; });
+            if (row != m_rows.end())
+            {
+                const auto mediaId = row->mediaId;
+                m_activate(mediaId, false);
+            }
+        }
+        else
+            m_activate(id, true);
+    }
 }
 
 BOOL CMessageListCtrl::OnSetCursor(CWnd* window, UINT hit, UINT message)
@@ -1413,7 +1542,12 @@ void CMessageListCtrl::Update(const std::vector<Message>& messages, bool follow)
     for (size_t i = 0; i < m_rows.size(); ++i)
         oldRows.emplace(m_rows[i].id, i);
     for (const auto& m : messages)
+    {
         index[m.messageId] = &m;
+        RememberName(m.sender.username, m.sender.displayName);
+        for (const auto& [name, display] : m.mentionNames)
+            RememberName(name, display);
+    }
     const bool selecting = m_dragging || m_anchor != m_caret;
     auto snapshot = [&](Cursor c) {
         return selecting ? std::make_pair(m_rows[c.first].id, m_rows[c.first].text)
@@ -1429,6 +1563,33 @@ void CMessageListCtrl::Update(const std::vector<Message>& messages, bool follow)
         auto row = reuse ? std::move(m_rows[old->second]) : BuildRowLayout(m);
         if (reuse)
             oldRows.erase(old);
+        if (!m.quoteId.empty() && !m.removed && !m.encrypted)
+        {
+            auto found = index.find(m.quoteId);
+            const Message* source = found == index.end() ? nullptr : found->second;
+            if (source && (source->removed || source->encrypted || source->roomId != m.roomId || source == &m))
+                source = nullptr;
+            if (row.quotedText.empty())
+            {
+                std::wstring excerpt = L"引用消息";
+                if (source)
+                {
+                    excerpt = Utf8ToWide(
+                        source->sender.displayName + " · " + Message::DisplayMentions(source->DisplayBody(), m_names));
+                    if (excerpt.size() > 160)
+                        excerpt = excerpt.substr(0, 160) + L"…";
+                }
+                row.PrependQuote(L"▎ " + excerpt + L"\r\n");
+            }
+            if (source && row.filePath.empty() && source->MediaType() == Message::Media::Image &&
+                !source->UploadPath(m_server).empty())
+            {
+                row.mediaId = source->messageId;
+                row.filePath = source->filePath;
+                row.media = Message::Media::Image;
+                row.fileAction = L"预览引用图片";
+            }
+        }
         if (!m.threadId.empty())
         {
             auto parent = index.find(m.threadId);

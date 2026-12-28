@@ -4,6 +4,8 @@
 
 #include <nlohmann/json.hpp>
 
+#include <functional>
+#include <map>
 #include <string>
 #include <utility>
 #include <vector>
@@ -33,6 +35,19 @@ struct Message
     std::string caption;  ///< 文件说明，与可编辑的 msg 分开保存
     std::string filePath;
     std::string mime;
+    std::string quoteId, quoteLink, fileSize;
+    std::map<std::string, std::string> mentionNames;
+    /// 格式化附件大小，每 1024 进一档。
+    static std::string FormatSize(uint64_t bytes);
+    /// 去除引用前缀，原文仍用于编辑、复制和导出。
+    std::string DisplayBody() const;
+    /// 解析正文中的用户名，跳过邮件地址、代码和引用。
+    std::vector<std::string> MentionNames() const;
+    /// 用已知显示名替换提及，保留未知用户名。可选格式化函数只接收完整的 @显示名。
+    static std::string DisplayMentions(
+        const std::string& body,
+        const std::map<std::string, std::string>& names,
+        const std::function<std::string(const std::string&)>& format = {});
     std::string quotedText;  ///< 原生引用附件中的作者与内容
     enum class Media
     {

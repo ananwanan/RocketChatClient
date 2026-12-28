@@ -1,6 +1,8 @@
 #include "pch.h"
 #include "Theme.h"
 #include "resource.h"
+#include "core/util/CConfig.h"
+#include "TextConv.h"
 #include <cstdlib>
 #include <algorithm>
 #include <dwmapi.h>
@@ -77,6 +79,18 @@ LRESULT CALLBACK ScrollTheme(HWND window, UINT msg, WPARAM wp, LPARAM lp, UINT_P
     constexpr UINT repaint = WM_APP + 0x274;
     if (msg == WM_NCDESTROY)
         ::RemoveWindowSubclass(window, ScrollTheme, id);
+    // 无边框列表的非客户区只有垂直滚动条，避免系统先绘一帧白色轨道。
+    if (msg == WM_NCPAINT && Theme::Dark)
+    {
+        const int control = ::GetDlgCtrlID(window);
+        if ((control == IDC_MESSAGE_LIST || control == IDC_CHANNEL_LIST) &&
+            !(::GetWindowLongPtr(window, GWL_STYLE) & (WS_BORDER | WS_HSCROLL)) &&
+            !(::GetWindowLongPtr(window, GWL_EXSTYLE) & WS_EX_CLIENTEDGE))
+        {
+            PaintVerticalScroll(window);
+            return 0;
+        }
+    }
     if (msg == repaint)
     {
         PaintVerticalScroll(window);
@@ -179,34 +193,49 @@ void Theme::Initialize()
     iconResource = LoadFontResource(IDR_FA_SOLID);
     HIGHCONTRAST hc{sizeof(hc)};
     highContrast = ::SystemParametersInfo(SPI_GETHIGHCONTRAST, sizeof(hc), &hc, 0) && (hc.dwFlags & HCF_HIGHCONTRASTON);
+    SetFontFamily(Utf8ToWide(CConfig::Instance().GetSettings().fontFamily));
     LOGFONT lf{};
     lf.lfCharSet = DEFAULT_CHARSET;
     lf.lfQuality = CLEARTYPE_QUALITY;
-    lf.lfHeight = -14;
-    wcscpy_s(lf.lfFaceName, L"MiSans");
-    body.CreateFontIndirect(&lf);
-    if (!bodyResource && body.GetSafeHandle())
-    {
-        CWindowDC dc(nullptr);
-        auto old = dc.SelectObject(&body);
-        wchar_t actual[LF_FACESIZE]{};
-        ::GetTextFace(dc.GetSafeHdc(), LF_FACESIZE, actual);
-        dc.SelectObject(old);
-        if (_wcsicmp(actual, L"MiSans"))
-        {
-            body.DeleteObject();
-            wcscpy_s(lf.lfFaceName, L"Microsoft YaHei UI");
-            body.CreateFontIndirect(&lf);
-        }
-    }
-    lf.lfWeight = FW_SEMIBOLD;
-    lf.lfHeight = -17;
-    heading.CreateFontIndirect(&lf);
     lf.lfHeight = -13;
     lf.lfWeight = FW_BLACK;
     wcscpy_s(lf.lfFaceName, L"Font Awesome 6 Free Solid");
     if (iconResource)
         icons.CreateFontIndirect(&lf);
+}
+
+void Theme::SetFontFamily(const std::wstring& family)
+{
+    LOGFONT lf{};
+    lf.lfCharSet = DEFAULT_CHARSET;
+    lf.lfQuality = CLEARTYPE_QUALITY;
+    lf.lfHeight = -14;
+    CWindowDC dc(nullptr);
+    CFont next;
+    // 配置可从其他机器复制过来。核对实际字体，缺失时沿用默认回退顺序。
+    for (auto face : {family.c_str(), L"MiSans", L"Microsoft YaHei UI"})
+    {
+        if (!*face || wcslen(face) >= LF_FACESIZE)
+            continue;
+        wcscpy_s(lf.lfFaceName, face);
+        if (!next.CreateFontIndirect(&lf))
+            continue;
+        auto old = dc.SelectObject(&next);
+        wchar_t actual[LF_FACESIZE]{};
+        ::GetTextFace(dc.GetSafeHdc(), LF_FACESIZE, actual);
+        dc.SelectObject(old);
+        if (!_wcsicmp(actual, face) || !_wcsicmp(face, L"Microsoft YaHei UI"))
+            break;
+        next.DeleteObject();
+    }
+    if (!next.GetSafeHandle())
+        return;
+    body.DeleteObject();
+    body.Attach(next.Detach());
+    heading.DeleteObject();
+    lf.lfWeight = FW_SEMIBOLD;
+    lf.lfHeight = -17;
+    heading.CreateFontIndirect(&lf);
 }
 
 int Theme::ChatPx(int value)
@@ -353,6 +382,40 @@ LRESULT Theme::DrawSlider(const NMCUSTOMDRAW& draw)
     Round(draw.hdc, dot, radius, ink);
     if (::GetFocus() == slider && !(::SendMessage(slider, WM_QUERYUISTATE, 0, 0) & UISF_HIDEFOCUS))
         dc->DrawFocusRect(area);
+    return CDRF_SKIPDEFAULT;
+}
+
+LRESULT Theme::DrawCheck(const NMCUSTOMDRAW& draw)
+{
+    if (!Theme::Dark || draw.dwDrawStage != CDDS_PREPAINT)
+        return CDRF_DODEFAULT;
+    const bool checked = ::SendMessage(draw.hdr.hwndFrom, BM_GETCHECK, 0, 0) == BST_CHECKED;
+    const bool enabled = !!::IsWindowEnabled(draw.hdr.hwndFrom);
+    const auto ink = enabled ? Theme::Ink : Theme::Secondary;
+    const auto edge = draw.uItemState & (CDIS_HOT | CDIS_FOCUS) ? Theme::Accent : Theme::Secondary;
+    auto dc = CDC::FromHandle(draw.hdc);
+    const int saved = dc->SaveDC();
+    dc->FillSolidRect(&draw.rc, Theme::Surface);
+    const int y = (draw.rc.bottom - 16) / 2;
+    CRect box(0, y, 16, y + 16);
+    Theme::Round(draw.hdc, box, 5, checked && enabled ? Theme::Primary : edge);
+    if (checked)
+        Theme::Icon(draw.hdc, box, L'\uf00c', RGB(255, 255, 255));
+    else
+    {
+        box.DeflateRect(1, 1);
+        Theme::Round(draw.hdc, box, 4, Theme::Surface);
+    }
+    CRect text(draw.rc);
+    text.left += 24;
+    CString label;
+    auto button = CWnd::FromHandle(draw.hdr.hwndFrom);
+    button->GetWindowText(label);
+    dc->SetBkMode(TRANSPARENT);
+    dc->SelectObject(button->GetFont());
+    dc->SetTextColor(ink);
+    dc->DrawText(label, text, DT_SINGLELINE | DT_VCENTER);
+    dc->RestoreDC(saved);
     return CDRF_SKIPDEFAULT;
 }
 

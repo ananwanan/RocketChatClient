@@ -75,7 +75,7 @@ BOOL CRocketChatClientApp::InitInstance()
     // 初始化公共控件（Common Controls 6.0 清单依赖见 pch.h）
     INITCOMMONCONTROLSEX initCtrls;
     initCtrls.dwSize = sizeof(initCtrls);
-    initCtrls.dwICC = ICC_WIN95_CLASSES;
+    initCtrls.dwICC = ICC_WIN95_CLASSES | ICC_DATE_CLASSES;
     InitCommonControlsEx(&initCtrls);
 
     CWinAppEx::InitInstance();

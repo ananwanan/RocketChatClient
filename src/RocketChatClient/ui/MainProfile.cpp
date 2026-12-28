@@ -151,7 +151,8 @@ private:
         }
         Theme::Apply(*this);
         LOGFONT font{};
-        GetFont()->GetLogFont(&font);
+        if (auto base = Theme::GetBodyFont())
+            base->GetLogFont(&font);
         font.lfHeight = -20;
         font.lfWeight = FW_SEMIBOLD;
         m_heading.CreateFontIndirect(&font);
@@ -297,7 +298,7 @@ private:
             dc.DrawText(initial.c_str(), area, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
         }
         line(name, 100, 31, Theme::Ink, 29);
-        dc.SelectObject(GetFont());
+        dc.SelectObject(Theme::GetBodyFont());
         line(m_user.username.empty() ? L"" : Utf8ToWide("@" + m_user.username), 100, 59, Theme::Secondary);
 
         if (copyUsername)
@@ -364,7 +365,7 @@ private:
         Theme::Round(draw.hdc, area, 8, back);
         CString caption;
         GetDlgItemText(id, caption);
-        dc->SelectObject(GetFont());
+        dc->SelectObject(Theme::GetBodyFont());
         dc->SetTextColor(ink);
         dc->SetBkMode(TRANSPARENT);
         dc->DrawText(caption, area, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);

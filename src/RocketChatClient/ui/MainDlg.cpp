@@ -187,6 +187,10 @@ BOOL CMainDlg::OnInitDialog()
     m_account = CacheKey(session.serverUrl + "\n" + session.userId);
     if (const auto it = settings.chat.find(m_account); it != settings.chat.end())
         m_preferences = it->second;
+    ConfigureAttachments();
+    SYSTEMTIME local{};
+    GetLocalTime(&local);
+    m_preferences.dark = m_preferences.NightAt(local.wHour * 60 + local.wMinute);
     ApplyTheme();
     if (!m_preferences.background.empty())
         SetBackground(Utf8ToWide(m_preferences.background), false);
@@ -252,7 +256,10 @@ void CMainDlg::OnDestroy()
     if (AfxGetApp()->m_pMainWnd == this)
         AfxGetApp()->m_pMainWnd = nullptr;
     m_ready = false;
-    m_export.reset();
+    for (auto& [room, hide] : m_hideToast)
+        hide();
+    m_hideToast.clear();
+    CancelExport();
     KillTimer(ClockId);
     if (m_tray)
     {
@@ -336,10 +343,15 @@ void CMainDlg::OnTimer(UINT_PTR id)
     if (m_closing)
         return;
     const auto now = GetTickCount64();
+    if (m_preferences.autoTheme && IsWindowEnabled() && !m_menuOpen)
+        CheckSchedule();
+    if (now >= m_nextCleanup)
+        ConfigureAttachments();
     if (m_flashIcon && now >= m_nextFlash)
         ShowFlashFrame(!m_flashVisible);
     if (IsWindowVisible() && !IsIconic())
         LoadThumbnail();
+    ResolveMention();
     if (m_memberDue && now >= m_memberDue)
         FetchMembers(0);
     m_ddp.Select(m_api->GetSession(), m_room.roomId);
@@ -418,11 +430,21 @@ void CMainDlg::Refresh()
         {
             std::vector<std::string> allowed;
             for (const auto& c : out.channels)
+            {
                 if (c.subscribed && !c.encrypted)
                     allowed.push_back(c.roomId);
+                if (c.subscribed && c.lastReadMs > 0)
+                {
+                    auto& through = ui.m_readThrough[c.roomId];
+                    through = (std::max)(through, c.lastReadMs);
+                }
+            }
             std::sort(allowed.begin(), allowed.end());
             if (!ui.m_checkedSubscriptions || allowed != ui.m_authorized)
             {
+                if (!ui.m_checkedSubscriptions ||
+                    !std::includes(allowed.begin(), allowed.end(), ui.m_authorized.begin(), ui.m_authorized.end()))
+                    ui.CancelExport();
                 ui.m_checkedSubscriptions = true;
                 ui.m_authorized = allowed;
                 ui.m_store.KeepRooms(std::move(allowed));
@@ -430,6 +452,15 @@ void CMainDlg::Refresh()
         }
         if (ui.m_inboxStatus)
             ui.Status(L"");
+        if (out.completeSubscriptions && (!ui.m_hideToast.empty() || !ui.m_balloonRoom.empty()))
+        {
+            for (const auto& c : out.channels)
+                if (!c.unreadCount && (ui.m_hideToast.contains(c.roomId) || c.roomId == ui.m_balloonRoom) &&
+                    std::any_of(ui.m_rooms.begin(), ui.m_rooms.end(), [&](const Channel& previous) {
+                        return c.roomId == previous.roomId && previous.unreadCount;
+                    }))
+                    ui.DismissFlash(c.roomId);
+        }
         ui.m_rooms = out.channels;
         ui.ReconcileFlashes(out.completeSubscriptions);
         ui.m_hasInbox = true;
@@ -450,6 +481,7 @@ void CMainDlg::Refresh()
             if (current->encrypted != ui.m_room.encrypted ||
                 (out.completeSubscriptions && wasSubscribed && !current->subscribed))
             {
+                ui.CancelExport();
                 ui.m_store.Forget(current->roomId);
                 ui.Switch(*current);
             }
@@ -524,8 +556,12 @@ void CMainDlg::ShowRooms(const std::string& select, bool resetTop)
     const bool normal = !m_browsing && needle.IsEmpty();
     const auto& collapsed = normal ? m_preferences.collapsed : m_filteredCollapse;
     const auto& desired = select.empty() ? m_room.roomId : select;
+    const bool recent =
+        m_browsing || m_section == IDC_CHATS ||
+        (m_section == IDC_CONTACTS ? m_preferences.recentDirect : m_preferences.recentGrouped);
     const int row = m_list.SetChannels(
-        std::move(rows), collapsed, desired, !select.empty(), resetTop, false, !m_browsing && m_section == IDC_GROUPED);
+        std::move(rows), collapsed, desired, !select.empty(), resetTop, false, !m_browsing && m_section == IDC_GROUPED,
+        recent);
     for (int id : {IDC_CHATS, IDC_CONTACTS, IDC_GROUPED, IDC_CATALOG})
         GetDlgItem(id)->Invalidate(FALSE);
     m_drawer.Refresh();
@@ -616,7 +652,6 @@ void CMainDlg::Switch(const Channel& next)
     m_searchBar = false;
     if (!m_room.roomId.empty())
         m_drafts[m_room.roomId].text = Text(IDC_COMPOSE);
-    m_export.reset();
     ++m_epoch;
     ++m_query;
     ResetPreview();
@@ -966,6 +1001,7 @@ void CMainDlg::OnButton(UINT id)
         GetDlgItem(IDC_FILTER)->SetFocus();
         return;
     case IDC_THEME:
+        m_preferences.autoTheme = false;
         m_preferences.dark = !m_preferences.dark;
         ApplyTheme();
         SavePreferences();
@@ -1194,6 +1230,7 @@ void CMainDlg::OnContextMenu(CWnd* window, CPoint point)
         Quiet,
         Media,
         Link,
+        Jump,
         CopySelection
     };
 
@@ -1219,6 +1256,8 @@ void CMainDlg::OnContextMenu(CWnd* window, CPoint point)
     if (!selection.empty())
         menu.AppendMenu(MF_STRING, CopySelection, L"复制选中文字\tCtrl+C");
     menu.AppendMenu(MF_STRING, Copy, L"复制原文");
+    if (!m.quoteId.empty() && m_pager.Contains(m.quoteId))
+        menu.AppendMenu(MF_STRING, Jump, L"跳转到引用消息");
     if (!m.WebLinks().empty())
         menu.AppendMenu(MF_STRING, Link, L"打开链接…");
     if (!m_attachmentList && !readOnly && !m.isSystem)
@@ -1242,7 +1281,17 @@ void CMainDlg::OnContextMenu(CWnd* window, CPoint point)
     auto action = menu.TrackPopupMenu(TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_NONOTIFY, point.x, point.y, this);
     if (m_closing || epoch != m_epoch)
         return;
-    if (action == CopySelection)
+    if (action == Jump)
+    {
+        if (m_search)
+            CancelSearch();
+        auto position = m_view.Remember();
+        position.id = m.quoteId;
+        position.inset = -48;
+        position.folded.clear();
+        m_view.Restore(position);
+    }
+    else if (action == CopySelection)
     {
         if (!CopyText(m_hWnd, selection))
             Status(L"无法复制到剪贴板", true);
@@ -1277,7 +1326,8 @@ void CMainDlg::OnContextMenu(CWnd* window, CPoint point)
             if (!draft.edit.empty())
                 Set(IDC_COMPOSE, L"");
             draft = {};
-            auto excerpt = Utf8ToWide(m.text.empty() && m.caption.empty() ? m.attachment : m.Content());
+            const auto body = m.DisplayBody();
+            auto excerpt = Utf8ToWide(body.empty() ? (m.caption.empty() ? m.attachment : m.caption) : body);
             if (excerpt.size() > 220)
             {
                 excerpt.resize(220);
@@ -1295,6 +1345,20 @@ void CMainDlg::OnContextMenu(CWnd* window, CPoint point)
                     ch = L'＠';  // 摘录不应再次通知原文中的成员。
             }
             draft.quote = L"> " + excerpt + L"\n\n";
+            auto slug = m_room.type == Channel::TYPE_DIRECT ? m_room.peerUsername : m_room.name;
+            if (slug.empty())
+                slug = m_room.roomId;
+            if (!m.messageId.empty() && !slug.empty())
+            {
+                const auto route =
+                    m_room.type == Channel::TYPE_DIRECT ? "/direct/"
+                    : m_room.type == Channel::TYPE_PRIVATE
+                        ? "/group/"
+                        : "/channel/";
+                draft.quote = Utf8ToWide(
+                    "[ ](" + m_api->GetServerUrl() + route + Api::Escape(slug) + "?msg=" + Api::Escape(m.messageId) +
+                    ") ");
+            }
             draft.mode = L"引用 " + excerpt;
         }
         else if (action == Reply)
@@ -1447,14 +1511,7 @@ DownloadProgressCallback CMainDlg::DownloadStatus(const Message& msg, bool previ
         if (preview && (epoch != ui.m_epoch || query != ui.m_query || ui.m_denied || ui.m_room.encrypted))
             return;
         auto size = [](uint64_t bytes) {
-            CString text;
-            if (bytes >= 1024 * 1024)
-                text.Format(L"%.2f MiB", bytes / 1048576.0);
-            else if (bytes >= 1024)
-                text.Format(L"%.1f KiB", bytes / 1024.0);
-            else
-                text.Format(L"%u B", static_cast<unsigned>(bytes));
-            return std::wstring(text.GetString());
+            return Utf8ToWide(Message::FormatSize(bytes));
         };
         std::wstring text = label;
         if (progress.total)
@@ -1486,7 +1543,8 @@ void CMainDlg::Save(const Message& msg)
         return;
     Status(L"正在下载附件…");
     m_files.Download(
-        session, path, std::wstring(dialog.GetPathName().GetString()), Bind([](CMainDlg& ui, const Action& a) {
+        session, msg, m_room.ConversationName(m_preferences.roomNotes), std::wstring(dialog.GetPathName().GetString()),
+        Bind([](CMainDlg& ui, const Action& a) {
             ui.Status(a.success ? std::wstring(L"附件已保存") : Utf8ToWide(a.error), !a.success);
         }),
         DownloadStatus(msg, false));

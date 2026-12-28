@@ -19,6 +19,7 @@ struct Emoji::Layout
 {
     ComPtr<IDWriteTextLayout> run;
     DWRITE_TEXT_RANGE quote{};
+    std::vector<DWRITE_TEXT_RANGE> mentions;
 };
 
 namespace
@@ -138,7 +139,8 @@ std::shared_ptr<Emoji::Layout> Emoji::Measure(
     int& width,
     int& height,
     const std::vector<Latex::Span>& formulas,
-    size_t quoteLength)
+    size_t quoteLength,
+    std::span<const Mention> mentions)
 {
     auto symbol = [](wchar_t c) {
         return (c >= 0xd83c && c <= 0xd83e) || (c >= 0x2600 && c <= 0x27bf);
@@ -158,15 +160,16 @@ std::shared_ptr<Emoji::Layout> Emoji::Measure(
     LOGFONT lf{};
     if (auto font = Theme::GetBodyFont())
         font->GetLogFont(&lf);
-    const wchar_t* family = body.fonts ? L"MiSans" : lf.lfFaceName;
+    const wchar_t* family = lf.lfFaceName;
+    auto* embedded = !_wcsicmp(family, L"MiSans") ? body.fonts.Get() : nullptr;
     UINT32 index{};
     BOOL present = FALSE;
-    if (!body.fonts &&
+    if (!embedded &&
         (!body.system || !*family || FAILED(body.system->FindFamilyName(family, &index, &present)) || !present))
         family = L"Microsoft YaHei UI";
     const float size = static_cast<float>(Theme::ChatPx(MESSAGE_FONT_SIZE));
     if (FAILED(factory->CreateTextFormat(
-            family, body.fonts.Get(), DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL,
+            family, embedded, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL,
             single ? 30.f : size, L"zh-CN", &format)) ||
         FAILED(
             MathLayout::CreateLayout(
@@ -178,12 +181,14 @@ std::shared_ptr<Emoji::Layout> Emoji::Measure(
         layout->quote.length = static_cast<UINT32>((std::min)(quoteLength, text.size()));
         layout->run->SetFontSize(size - 2.f, layout->quote);
     }
+    for (const auto& mention : mentions)
+        layout->mentions.push_back({static_cast<UINT32>(mention.start), static_cast<UINT32>(mention.length)});
     for (UINT32 i = 0; i < text.size(); ++i)
     {
         if (!symbol(text[i]))
             continue;
         UINT32 n = IS_HIGH_SURROGATE(text[i]) && i + 1 < text.size() && IS_LOW_SURROGATE(text[i + 1]) ? 2 : 1;
-        if (body.fonts && body.system)
+        if (embedded && body.system)
             layout->run->SetFontCollection(body.system.Get(), {i, n});
         layout->run->SetFontFamilyName(L"Segoe UI Emoji", DWRITE_TEXT_RANGE{i, n});
     }
@@ -244,6 +249,19 @@ bool Emoji::Draw(
         quoteInk->SetOpacity(.82f);
         layout.run->SetDrawingEffect(quoteInk.Get(), layout.quote);
     }
+    ComPtr<ID2D1SolidColorBrush> mentionInk;
+    const auto mentionColor =
+        !Theme::Dark ? RGB(0, 80, 177)
+        : background == Theme::Self
+            ? RGB(255, 234, 125)
+            : RGB(117, 201, 255);
+    if (!layout.mentions.empty() && SUCCEEDED(target->CreateSolidColorBrush(color(mentionColor), &mentionInk)))
+    {
+        for (const auto& range : layout.mentions)
+            layout.run->SetDrawingEffect(mentionInk.Get(), range);
+        if (count)
+            layout.run->SetDrawingEffect(nullptr, {first, count});
+    }
     target->BeginDraw();
     target->Clear(color(background));
     for (const auto& s : spans)
@@ -251,6 +269,9 @@ bool Emoji::Draw(
     MathLayout::DrawTextLayout(target.Get(), origin, layout.run.Get(), ink.Get());
     if (quoteInk)
         layout.run->SetDrawingEffect(nullptr, layout.quote);
+    if (mentionInk)
+        for (const auto& range : layout.mentions)
+            layout.run->SetDrawingEffect(nullptr, range);
     if (SUCCEEDED(target->EndDraw()))
         return true;
     target.Reset();

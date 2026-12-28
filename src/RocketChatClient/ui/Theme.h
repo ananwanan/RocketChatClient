@@ -19,6 +19,8 @@ int ChatPx(int value);
 void SetDark(bool dark);
 HBRUSH ControlColor(CDC* dc, UINT type, HBRUSH fallback);
 void Initialize();
+/// 按配置创建全局正文字体与标题字体。空名称恢复默认。
+void SetFontFamily(const std::wstring& family);
 void Shutdown();
 CFont* GetBodyFont();
 void Apply(CDialogEx& dialog);
@@ -34,6 +36,8 @@ COLORREF AvatarColor(const std::string& id);
 /// 绘制主窗口的线条图标，保留按钮本身的中文名称供辅助技术读取。
 void Symbol(HDC dc, const CRect& rect, int id, COLORREF color, bool active = false);
 LRESULT DrawButton(const NMCUSTOMDRAW& draw);
+/// 绘制深色主题下的原生复选按钮。
+LRESULT DrawCheck(const NMCUSTOMDRAW& draw);
 /// 保留水平滑块的原生命中、键盘和捕获，只绘制主题轨道和当前位置。
 LRESULT DrawSlider(const NMCUSTOMDRAW& draw);
 }

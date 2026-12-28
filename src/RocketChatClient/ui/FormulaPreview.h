@@ -10,6 +10,9 @@ public:
     /// 复用气泡排版，按可用空间限制高度，过长时启用系统垂直滚动条。
     int Measure(int width, int limit);
 
+    /// 下次布局以当前全局字体重新测量。
+    void ResetFont() { m_layout.reset(); }
+
 private:
     std::wstring m_text;
     std::vector<Latex::Span> m_spans;

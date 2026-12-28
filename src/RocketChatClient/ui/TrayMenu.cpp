@@ -12,7 +12,6 @@
 namespace
 {
 using TrayMenu::Command;
-constexpr COLORREF BACKGROUND = RGB(34, 34, 34);
 constexpr int FIRST_BUTTON = 100;
 
 struct Item
@@ -88,7 +87,7 @@ void DrawStatus(HDC dc, Command command, int x, int y, float scale, bool selecte
         g.ResetTransform();
         g.TranslateTransform(static_cast<float>(tick), static_cast<float>(y));
         g.ScaleTransform(scale, scale);
-        pen.SetColor(Color(230, 234, 241));
+        pen.SetColor(Theme::Dark ? Color(230, 234, 241) : Color(0, 101, 202));
         g.DrawLine(&pen, -5, 0, -2, 3);
         g.DrawLine(&pen, -2, 3, 5, -4);
     }
@@ -150,7 +149,7 @@ private:
 
     int Count() const { return static_cast<int>(m_items.size()); }
 
-    COLORREF Background() const { return TOOLS ? (Theme::Dark ? RGB(38, 38, 38) : Theme::Panel) : BACKGROUND; }
+    COLORREF Background() const { return Theme::Dark ? RGB(38, 38, 38) : Theme::Panel; }
 
     bool Layout(CRect anchor, CRect work)
     {
@@ -337,7 +336,7 @@ private:
         const int saved = dc.SaveDC();
         dc.FillSolidRect(r, Background());
         if (item.enabled && (index == m_hot || (button.itemState & ODS_SELECTED)))
-            Theme::Round(dc, r, Px(5), TOOLS ? (Theme::Dark ? RGB(57, 57, 57) : Theme::Selected) : RGB(48, 48, 48));
+            Theme::Round(dc, r, Px(5), Theme::Dark ? RGB(57, 57, 57) : Theme::Selected);
         dc.SetBkMode(TRANSPARENT);
         if constexpr (TOOLS)
             DrawTool(dc, r, item, index < QUICK);
@@ -405,13 +404,13 @@ private:
             r.left += Px(30);
         }
         dc.SelectObject(&m_font);
-        dc.SetTextColor(RGB(248, 248, 248));
+        dc.SetTextColor(Theme::Ink);
         constexpr UINT FORMAT = DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX;
         dc.DrawText(item.text, -1, r, FORMAT);
         for (const auto& shortcut : SHORTCUTS)
             if (item.command == shortcut.command)
             {
-                dc.SetTextColor(RGB(159, 163, 172));
+                dc.SetTextColor(Theme::Secondary);
                 dc.DrawText(shortcut.text, -1, r, FORMAT | DT_RIGHT);
             }
     }
@@ -420,8 +419,8 @@ private:
     {
         CRect r;
         GetClientRect(r);
-        const COLORREF border = TOOLS ? (Theme::Dark ? RGB(78, 78, 78) : Theme::Border) : RGB(58, 58, 58);
-        const COLORREF rule = TOOLS ? (Theme::Dark ? RGB(56, 56, 56) : Theme::Border) : RGB(48, 48, 48);
+        const COLORREF border = Theme::Dark ? RGB(78, 78, 78) : Theme::Border;
+        const COLORREF rule = Theme::Dark ? RGB(56, 56, 56) : Theme::Border;
         dc.FillSolidRect(r, border);
         r.DeflateRect(1, 1);
         Theme::Round(dc, r, Px(9), Background());

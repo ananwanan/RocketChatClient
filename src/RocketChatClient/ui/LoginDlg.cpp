@@ -151,35 +151,7 @@ void CLoginDlg::OnDrawButton(UINT id, NMHDR* header, LRESULT* result)
         *result = Theme::DrawButton(draw);
         return;
     }
-    *result = CDRF_DODEFAULT;
-    if (!Theme::Dark || draw.dwDrawStage != CDDS_PREPAINT)
-        return;
-    const bool checked = IsDlgButtonChecked(id) == BST_CHECKED;
-    const bool enabled = !!::IsWindowEnabled(header->hwndFrom);
-    const auto ink = enabled ? Theme::Ink : Theme::Secondary;
-    const auto edge = draw.uItemState & (CDIS_HOT | CDIS_FOCUS) ? Theme::Accent : Theme::Secondary;
-    auto dc = CDC::FromHandle(draw.hdc);
-    const int saved = dc->SaveDC();
-    dc->FillSolidRect(&draw.rc, Theme::Surface);
-    CRect box(0, 5, 16, 21);
-    Theme::Round(draw.hdc, box, 5, checked && enabled ? Theme::Primary : edge);
-    if (checked)
-        Theme::Icon(draw.hdc, box, L'\uf00c', RGB(255, 255, 255));
-    else
-    {
-        box.DeflateRect(1, 1);
-        Theme::Round(draw.hdc, box, 4, Theme::Surface);
-    }
-    CRect text(draw.rc);
-    text.left += 24;
-    CString label;
-    GetDlgItemText(id, label);
-    dc->SetBkMode(TRANSPARENT);
-    dc->SelectObject(GetFont());
-    dc->SetTextColor(ink);
-    dc->DrawText(label, text, DT_SINGLELINE | DT_VCENTER);
-    dc->RestoreDC(saved);
-    *result = CDRF_SKIPDEFAULT;
+    *result = Theme::DrawCheck(draw);
 }
 
 BOOL CLoginDlg::OnInitDialog()

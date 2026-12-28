@@ -12,6 +12,7 @@
 #define IDD_SEND_IMAGE                 109
 #define IDD_TRAY_LOCK                  110
 #define IDD_TRAY_UNLOCK                111
+#define IDD_SYSTEM_SETTINGS            113
 #define IDD_TRAY_CAPTURE               112
 #define IDC_IMAGE_TARGET               1083
 #define IDC_IMAGE_FILENAME             1084
@@ -83,6 +84,21 @@
 #define IDC_MEDIA_FULLSCREEN  1182
 #define IDC_FORMULA_PREVIEW   1183
 
+#define IDC_AUTO_THEME            1190
+#define IDC_DAY_TIME              1191
+#define IDC_NIGHT_TIME            1192
+#define IDC_RECENT_DIRECT         1193
+#define IDC_RECENT_GROUPED        1194
+#define IDC_ATTACHMENT_DIR        1195
+#define IDC_PICK_DIR              1196
+#define IDC_RETENTION             1197
+#define IDC_ATTACHMENT_PROTECTION 1198
+#define IDC_CONVERT_CACHE         1199
+#define IDC_FONT_FAMILY           1201
+#define IDC_DAY_MINUTE            1202
+#define IDC_NIGHT_MINUTE          1203
+#define IDC_CONVERT_HINT          1204
+
 #define IDC_CHATS         1160
 #define IDC_CONTACTS      1161
 #define IDC_GROUPED       1162
@@ -105,7 +121,7 @@
 #ifndef APSTUDIO_READONLY_SYMBOLS
 #define _APS_NEXT_RESOURCE_VALUE 132
 #define _APS_NEXT_COMMAND_VALUE  32771
-#define _APS_NEXT_CONTROL_VALUE  1184
+#define _APS_NEXT_CONTROL_VALUE  1205
 #define _APS_NEXT_SYMED_VALUE    101
 #endif
 #endif

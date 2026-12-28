@@ -131,7 +131,8 @@ bool Desktop::Toast(
     const std::wstring& title,
     const std::wstring& body,
     std::function<void()> activate,
-    bool soundEnabled)
+    bool soundEnabled,
+    std::function<void()>& hide)
 {
     if (!initialized)
         return false;
@@ -181,7 +182,12 @@ bool Desktop::Toast(
             }
         });
         auto notification = toast.try_as<ToastAbi::IToastNotification>();
-        return notification && ToastSucceeded(notifier->Show(notification.get()));
+        if (!notification || !ToastSucceeded(notifier->Show(notification.get())))
+            return false;
+        hide = [notifier, notification] {
+            notifier->Hide(notification.get());
+        };
+        return true;
     }
     catch (...)
     {

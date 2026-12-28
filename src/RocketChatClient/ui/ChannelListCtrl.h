@@ -27,7 +27,8 @@ public:
         bool reveal,
         bool resetTop,
         bool selectFirst,
-        bool grouped = true);
+        bool grouped,
+        bool recent);
     /// 更新一个可见联系人的在线标记，不重置选择、焦点或滚动位置。
     void SetPresence(const std::string& id, const std::string& value);
     /// 返回分组标题的类型，非标题返回空字符。
@@ -57,6 +58,10 @@ public:
 
 protected:
     virtual void PreSubclassWindow() override;  ///< 句柄就绪时设扩展样式与列
+
+    afx_msg void OnRButtonDown(UINT, CPoint) {}
+
+    afx_msg void OnRButtonUp(UINT flags, CPoint point);
     afx_msg void OnMouseMove(UINT flags, CPoint point);
     afx_msg void OnMouseLeave();
     afx_msg BOOL OnMouseWheel(UINT flags, short delta, CPoint point);

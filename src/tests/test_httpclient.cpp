@@ -27,6 +27,8 @@
 #include "core/net/MediaQueue.h"
 
 #include <winsock2.h>
+#include "core/util/CacheKey.h"
+#include "core/util/CConfig.h"
 
 #pragma comment(lib, "ws2_32.lib")
 
@@ -1284,6 +1286,136 @@ Result WaitForMedia(Start start)
     return ready ? result.get() : Result{};
 }
 
+/// 文件名来自服务器，不能允许覆盖同名文件、路径穿越或设备名。
+void TestAttachmentNames()
+{
+    namespace fs = std::filesystem;
+    const auto root =
+        fs::temp_directory_path() /
+        ("RocketChatNames-" + std::to_string(GetCurrentProcessId()) + "-" + std::to_string(GetTickCount64()));
+    std::error_code ec;
+    const bool created = fs::create_directory(root, ec);
+    TEST_ASSERT(created);
+    if (!created)
+        return;
+    AttachmentCache cache{root, 1};
+    AttachmentCache::Entry a{CacheKey("a"), "room-1", "项目:甲", "计划.txt"};
+    AttachmentCache::Entry b{CacheKey("b"), "room-1", "项目:甲", "计划.txt"};
+    AttachmentCache::Entry c{CacheKey("c"), "room-2", "项目?甲", "计划.txt"};
+    cache.Write(a, "first");
+    cache.Write(b, "second");
+    cache.Write(c, "third");
+    const auto room = root / L"项目_甲";
+    TEST_ASSERT(fs::is_regular_file(room / L"计划.txt"));
+    TEST_ASSERT(fs::is_regular_file(room / L"计划 (2).txt"));
+    TEST_ASSERT(cache.Read(a) == "first" && cache.Read(b) == "second" && cache.Read(c) == "third");
+    TEST_ASSERT(std::distance(fs::directory_iterator(root), fs::directory_iterator{}) == 2);
+
+    AttachmentCache::Entry device{CacheKey("d"), "room-3", "..", "CON.txt. "};
+    cache.Write(device, "device");
+    TEST_ASSERT(fs::is_regular_file(root / L"未命名会话" / L"_CON.txt") && cache.Read(device) == "device");
+    AttachmentCache::Entry unsafe{CacheKey("e"), "room-3", "..", "../bad\\path:stream.txt"};
+    cache.Write(unsafe, "safe");
+    TEST_ASSERT(cache.Read(unsafe) == "safe");
+    TEST_ASSERT(fs::is_regular_file(root / L"未命名会话" / L".._bad_path_stream.txt"));
+    AttachmentCache::Entry shortcut{CacheKey("shortcut"), "room-1", "项目:甲", "链接.lnk"};
+    cache.Write(shortcut, "shortcut");
+    TEST_ASSERT(!fs::exists(room / L"链接.lnk") && fs::is_regular_file(room / L"链接.lnk.download"));
+    TEST_ASSERT(cache.Read(shortcut) == "shortcut");
+    const auto first = room / L"计划.txt";
+    std::ofstream(first) << "user edit";
+    fs::last_write_time(first, fs::file_time_type::clock::now() - std::chrono::hours(72), ec);
+    cache.Cleanup(std::atomic<bool>{false});
+    TEST_ASSERT(fs::exists(first) && cache.Read(a).empty());
+    fs::remove_all(root, ec);
+    TEST_ASSERT(!ec);
+}
+
+void TestAttachmentConversion()
+{
+    namespace fs = std::filesystem;
+    using Mode = AttachmentCache::Protection;
+    const auto root =
+        fs::temp_directory_path() /
+        ("RocketConvert-" + std::to_string(GetCurrentProcessId()) + "-" + std::to_string(GetTickCount64()));
+    const bool created = fs::create_directory(root);
+    TEST_ASSERT(created);
+    if (!created)
+        return;
+    AttachmentCache cache{root, 0};
+    const AttachmentCache::Entry a{CacheKey("a"), "room", "工作组", "示例.png"};
+    const AttachmentCache::Entry b{CacheKey("b"), "room", "工作组", "示例.png"};
+    const auto room = root / L"工作组";
+    const auto original = room / L"示例.png";
+    const auto full = root / (a.key + ".rcache");
+    const auto content = room / L"示例.png.rcache";
+    const std::string bytes("png\0binary", 10);
+    cache.Write(a, bytes);
+    cache.Write(b, "other");
+    fs::last_write_time(original, fs::file_time_type::clock::now() - std::chrono::hours(36));
+    const auto stamp = fs::last_write_time(original);
+    cache.protection = Mode::Content;
+    std::atomic<bool> stop{true};
+    TEST_ASSERT(!cache.Convert(stop).complete && fs::exists(original));
+    stop = false;
+    for (auto mode : {Mode::Content, Mode::Full, Mode::Plain, Mode::Full, Mode::Content, Mode::Plain})
+    {
+        cache.protection = mode;
+        const auto result = cache.Convert(stop);
+        TEST_ASSERT(result.complete && result.converted == 2 && result.skipped == 0);
+        TEST_ASSERT(cache.Read(a) == bytes && cache.Read(b) == "other");
+        TEST_ASSERT(fs::exists(room) == (mode != Mode::Full));
+        TEST_ASSERT(fs::exists(original) == (mode == Mode::Plain));
+        TEST_ASSERT(fs::exists(content) == (mode == Mode::Content));
+        TEST_ASSERT(fs::exists(full) == (mode == Mode::Full));
+        auto path = mode == Mode::Plain ? original : mode == Mode::Content ? content : full;
+        TEST_ASSERT(fs::exists(path) && fs::last_write_time(path) == stamp);
+        TEST_ASSERT(cache.Convert(stop).converted == 0);
+    }
+
+    // 同一附件曾以两种方式保存，锁定时不删除原件，重试后合并相同内容。
+    cache.protection = Mode::Full;
+    cache.Write(a, bytes);
+    HANDLE busy = CreateFileW(original.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
+    TEST_ASSERT(busy != INVALID_HANDLE_VALUE);
+    if (busy != INVALID_HANDLE_VALUE)
+    {
+        const auto partial = cache.Convert(stop);
+        TEST_ASSERT(partial.complete && partial.skipped == 1 && partial.converted == 1 && fs::exists(original));
+        CloseHandle(busy);
+        const auto retry = cache.Convert(stop);
+        TEST_ASSERT(retry.complete && retry.converted == 1 && !retry.skipped && !fs::exists(room));
+        TEST_ASSERT(cache.Read(a) == bytes && cache.Read(b) == "other");
+        cache.protection = Mode::Plain;
+        TEST_ASSERT(cache.Convert(stop).converted == 2);
+    }
+
+    // 旧版全加密只写入原始字节的 DPAPI 密文，和仅加密内容的格式相同。
+    cache.protection = Mode::Content;
+    cache.Write(a, bytes);
+    fs::rename(content, full);
+    std::ofstream(original) << "user edit";
+    const auto personal = room / L"自存.txt";
+    std::ofstream(personal) << "personal";
+    auto result = cache.Convert(stop);
+    TEST_ASSERT(result.complete && result.converted == 2 && result.skipped == 1);
+    TEST_ASSERT(fs::exists(original) && fs::exists(personal) && !fs::exists(full));
+    TEST_ASSERT(cache.Read(a) == bytes && cache.Read(b) == "other");
+    TEST_ASSERT(fs::exists(root / L"旧版附件" / (a.key + ".bin.rcache")));
+    cache.protection = Mode::Full;
+    cache.Write(b, "conflict");
+    result = cache.Convert(stop);
+    TEST_ASSERT(result.converted == 1 && result.skipped == 2);
+    TEST_ASSERT(cache.Read(b) == "conflict" && cache.Read(a) == bytes);
+    cache.protection = Mode::Content;
+    TEST_ASSERT(cache.Read(b) == "other");
+    std::ofstream(full) << "damaged";
+    TEST_ASSERT(cache.Convert(stop).skipped == 3 && fs::exists(full));
+    std::error_code ec;
+    fs::remove_all(root, ec);
+    TEST_ASSERT(!ec);
+}
+
 /// 经真实工作队列发送同一份剪贴板和磁盘 PNG，校验服务器收到的正文以及视频预览与保存的进度。
 void TestMediaQueue()
 {
@@ -1333,23 +1465,125 @@ void TestMediaQueue()
     Message video;
     video.filePath = "/file-upload/id/test.mp4";
     const auto preview = WaitForMedia<MediaQueue::PreviewPtr>([&](auto done) {
-        queue.Preview(session, video, done, [&](DownloadProgress p) { previewProgress.push_back(p); });
+        queue.Preview(session, video, "群聊", done, [&](DownloadProgress p) { previewProgress.push_back(p); });
     });
     const auto target = dir / "test.mp4";
     const auto saved = WaitForMedia<MediaQueue::Action>([&](auto done) {
-        queue.Download(session, video.filePath, target, done, [&](DownloadProgress p) { saveProgress.push_back(p); });
+        queue.Download(session, video, "群聊", target, done, [&](DownloadProgress p) { saveProgress.push_back(p); });
     });
     if (!server.posterClip.empty())
     {
         video.filePath = "/file-upload/id/poster.mp4";
         const auto poster =
-            WaitForMedia<MediaQueue::PreviewPtr>([&](auto done) { queue.Thumbnail(session, video, done); });
+            WaitForMedia<MediaQueue::PreviewPtr>([&](auto done) { queue.Thumbnail(session, video, "群聊", done); });
         TEST_ASSERT(poster && poster->width == 360 && poster->height == 202);
         TEST_ASSERT(poster && poster->pixels.size() == 360 * 202 * 4 && poster->bytes.empty());
     }
+    const auto account = CacheKey(session.serverUrl + "\n" + session.userId);
+    const auto folder = dir / "RocketChatAttachments" / account;
+    queue.ConfigureCache(account, dir, 2, AttachmentCache::Protection::Full);
+    TEST_ASSERT(MediaQueue::DefaultCacheRoot() == fs::path(CConfig::Instance().GetConfigFilePath()).parent_path());
+    const auto configured = WaitForMedia<MediaQueue::Path>([&](auto done) { queue.CacheFolder(account, done); });
+    TEST_ASSERT(configured == folder && fs::is_directory(configured));
+    TEST_ASSERT(WaitForMedia<MediaQueue::Path>([&](auto done) { queue.CacheFolder("other", done); }).empty());
+    video.filePath = "/file-upload/id/test.mp4";
+    auto get = [&](const MediaQueue::Session& current) {
+        return WaitForMedia<MediaQueue::PreviewPtr>([&](auto done) { queue.Preview(current, video, "群聊", done); });
+    };
+    const auto before = server.RequestHits();
+    const auto firstCache = get(session);
+    TEST_ASSERT(firstCache && firstCache->bytes == VIDEO_BYTES);
+    const auto cached = folder / (CacheKey(account + "\n" + video.filePath) + ".rcache");
+    TEST_ASSERT(fs::is_regular_file(cached));
+    TEST_ASSERT(fs::file_size(cached, error) > VIDEO_BYTES.size() && !error);
+    queue.ConfigureCache(account, dir, 2, AttachmentCache::Protection::Full);
+    const auto again = get(session);
+    TEST_ASSERT(again && again->bytes == VIDEO_BYTES && server.RequestHits() == before + 1);
+    auto other = session;
+    other.userId = "another";
+    get(other);
+    TEST_ASSERT(server.RequestHits() == before + 2);
+    std::ofstream(cached, std::ios::binary) << "corrupt";
+    const auto repaired = get(session);
+    TEST_ASSERT(repaired && repaired->bytes == VIDEO_BYTES && server.RequestHits() == before + 3);
+    const auto old = fs::file_time_type::clock::now() - std::chrono::hours(72);
+    const auto unrelated = folder / "keep.txt";
+    std::ofstream(unrelated) << "keep";
+    fs::last_write_time(unrelated, old, error);
+    fs::last_write_time(cached, old, error);
+    queue.ConfigureCache(account, dir, 2, AttachmentCache::Protection::Full);
+    const auto downloaded =
+        WaitForMedia<MediaQueue::Action>([&](auto done) { queue.Download(session, video, "群聊", target, done); });
+    TEST_ASSERT(downloaded.success && fs::is_regular_file(cached));
+    const auto refreshed = get(session);
+    TEST_ASSERT(refreshed && refreshed->bytes == VIDEO_BYTES && server.RequestHits() == before + 4);
+    TEST_ASSERT(fs::exists(unrelated));
+    auto convert = [&](const std::string& user) {
+        return WaitForMedia<AttachmentCache::Conversion>([&](auto done) { queue.ConvertCache(user, done); });
+    };
+    TEST_ASSERT(!convert("other").complete);
+    TEST_ASSERT(convert(account).complete && fs::exists(cached));
+    // 切换保存方式不改写已有文件。明文缓存可直接读取，下载、预览和缩略图共享。
+    TEST_ASSERT_EQ(server.RequestHits(), server.posterClip.empty() ? 8 : 9);
+    const auto previous = server.RequestHits();
+    auto read = [](const fs::path& path) {
+        std::ifstream stream(path, std::ios::binary);
+        return std::string(std::istreambuf_iterator<char>(stream), std::istreambuf_iterator<char>());
+    };
+    video.roomId = "room-a";
+    video.attachment = "演示视频.mp4";
+    video.filePath += "?ignored=1";
+    const auto room = folder / L"群聊";
+    const auto plain = room / L"演示视频.mp4";
+    const auto content = room / L"演示视频.mp4.rcache";
+    queue.ConfigureCache(account, dir, 2);
+    const auto original = get(session);
+    TEST_ASSERT(original && original->bytes == VIDEO_BYTES && read(plain) == VIDEO_BYTES);
+    TEST_ASSERT(fs::exists(cached));
+    video.filePath = "/file-upload/id/test.mp4";
+    auto reuse =
+        WaitForMedia<MediaQueue::Action>([&](auto done) { queue.Download(session, video, "群聊", target, done); });
+    TEST_ASSERT(reuse.success && server.RequestHits() == previous + 1);
+
+    queue.ConfigureCache(account, dir, 2, AttachmentCache::Protection::Content);
+    const auto firstProtected = get(session);
+    TEST_ASSERT(firstProtected && firstProtected->bytes == VIDEO_BYTES);
+    const auto encrypted = read(content);
+    TEST_ASSERT(encrypted.size() > VIDEO_BYTES.size() && encrypted.find(VIDEO_BYTES) == std::string::npos);
+    const auto secondProtected = get(session);
+    TEST_ASSERT(secondProtected && secondProtected->bytes == VIDEO_BYTES && server.RequestHits() == previous + 2);
+    TEST_ASSERT(read(plain) == VIDEO_BYTES);
+    queue.ConfigureCache(account, dir, 2, AttachmentCache::Protection::Full);
+    const auto full = get(session);
+    TEST_ASSERT(full && full->bytes == VIDEO_BYTES && server.RequestHits() == previous + 2);
+
+    queue.ConfigureCache(account, dir, 2);
+    std::ofstream(plain) << "edited";
+    const auto reloaded = get(session);
+    const auto numbered = room / L"演示视频 (2).mp4";
+    TEST_ASSERT(reloaded && reloaded->bytes == VIDEO_BYTES && server.RequestHits() == previous + 3);
+    TEST_ASSERT(read(plain) == "edited" && read(numbered) == VIDEO_BYTES);
+    const auto personal = room / L"其他.mp4";
+    std::ofstream(personal) << "personal";
+    for (const auto& file : {plain, content, numbered, personal})
+        fs::last_write_time(file, old, error);
+    queue.ConfigureCache(account, dir, 0);
+    const auto retained = get(session);
+    TEST_ASSERT(retained && retained->bytes == VIDEO_BYTES && server.RequestHits() == previous + 3);
+    queue.ConfigureCache(account, dir, 2);
+    WaitForMedia<MediaQueue::Path>([&](auto done) { queue.CacheFolder(account, done); });
+    TEST_ASSERT(!fs::exists(numbered) && !fs::exists(content));
+    TEST_ASSERT(read(plain) == "edited" && read(personal) == "personal");
+    video.roomId.clear();
+    const auto hits = server.RequestHits();
+    const auto migrated = convert(account);
+    TEST_ASSERT(migrated.complete && migrated.converted == 1 && migrated.skipped == 0 && !fs::exists(cached));
+    const auto local = get(session);
+    TEST_ASSERT(local && local->bytes == VIDEO_BYTES && server.RequestHits() == hits);
     queue.Stop();
     server.Stop();
-    TEST_ASSERT_EQ(server.RequestHits(), server.posterClip.empty() ? 4 : 5);  // 每次操作只发一次请求。
+    fs::remove_all(folder, error);
+    fs::remove(folder.parent_path(), error);
     TEST_ASSERT(preview && preview->error.empty() && preview->bytes == VIDEO_BYTES);
     TEST_ASSERT(saved.success);
     {
@@ -1490,6 +1724,8 @@ int RunHttpClientTests()
     TestInvalidUrl();
     TestLargeSlowBody();
     TestDownloadProgress();
+    TestAttachmentNames();
+    TestAttachmentConversion();
     TestMediaQueue();
     TestTwoClientsIndependent();
     TestShutdownDeliversAllCallbacks();

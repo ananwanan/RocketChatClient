@@ -1360,6 +1360,7 @@ std::vector<Channel> JoinInbox(
                     return role == "owner" || role == "moderator";
                 });
             c.encrypted = c.encrypted || meta.encrypted;
+            c.lastReadMs = meta.lastReadMs;
             c.unreadCount = meta.unreadCount;
             c.userMentions = meta.userMentions;
             c.muted = Str(sub, "desktopNotifications") == "nothing" || Flag(sub, "disableNotifications");
@@ -1760,7 +1761,7 @@ Message RocketChatClientApi::FileEntry(const nlohmann::json& file, const std::st
         entry.timestampMs = ParseRocketTimestampToEpochMs(file["uploadedAt"]);
     entry.timestampSec = entry.timestampMs / 1000;
     if (file.contains("size") && file["size"].is_number_unsigned())
-        entry.text = std::to_string(file["size"].get<unsigned long long>()) + " B";
+        entry.fileSize = Message::FormatSize(file["size"].get<uint64_t>());
     return entry;
 }
 

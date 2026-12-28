@@ -11,7 +11,8 @@ bool Toast(
     const std::wstring& title,
     const std::wstring& body,
     std::function<void()> activate,
-    bool soundEnabled = true);
+    bool soundEnabled,
+    std::function<void()>& hide);
 std::wstring DumpDirectory();
 void InstallCrashHandler();
 }

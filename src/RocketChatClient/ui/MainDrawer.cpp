@@ -407,9 +407,9 @@ void CMainDlg::CRoomDrawer::Refresh()
     Row(PinRoom).SetCheck(prefs.pinnedRooms.contains(m_roomId) ? BST_CHECKED : BST_UNCHECKED);
     Row(QuietRoom).SetCheck(prefs.mutedRooms.contains(m_roomId) ? BST_CHECKED : BST_UNCHECKED);
     Row(QuietUser).SetCheck(prefs.mutedUsers.contains(m_owner->m_room.peerId) ? BST_CHECKED : BST_UNCHECKED);
-    for (int id : {Files, Export})
-        Row(id).EnableWindow(usable);
-    Row(Export).SetWindowText(m_owner->m_export ? L"取消导出聊天记录" : L"导出聊天记录");
+    Row(Files).EnableWindow(usable);
+    Row(Export).EnableWindow(!m_owner->m_cacheBusy);
+    Row(Export).SetWindowText(m_owner->m_export ? L"取消导出聊天记录" : L"导出全部聊天记录");
     Row(Members).SetWindowText((L"查看" + Count() + L"群成员").c_str());
     const bool bulletin = m_page == Page::Bulletin;
     const bool editable = bulletin && CanEditAnnouncement();

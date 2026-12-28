@@ -61,10 +61,19 @@ std::wstring RoomName(const Channel& c)
 }  // namespace
 
 BEGIN_MESSAGE_MAP(CChannelListCtrl, CListCtrl)
+    ON_WM_RBUTTONDOWN()
+    ON_WM_RBUTTONUP()
     ON_WM_MOUSEMOVE()
     ON_WM_MOUSELEAVE()
     ON_WM_MOUSEWHEEL()
 END_MESSAGE_MAP()
+
+void CChannelListCtrl::OnRButtonUp(UINT, CPoint point)
+{
+    // 原生列表会先改变选中项，迷你窗随即隐藏整个列表。右键直接按坐标定位菜单。
+    ClientToScreen(&point);
+    GetParent()->SendMessage(WM_CONTEXTMENU, reinterpret_cast<WPARAM>(m_hWnd), MAKELPARAM(point.x, point.y));
+}
 
 void CChannelListCtrl::SetHover(int row)
 {
@@ -121,7 +130,8 @@ int CChannelListCtrl::SetChannels(
     bool reveal,
     bool resetTop,
     bool selectFirst,
-    bool grouped)
+    bool grouped,
+    bool recent)
 {
     // 未读、在线状态会频繁刷新。不能 DeleteAllItems 或反复设置焦点，否则原生控件会滚回顶部。
     const int top = GetTopIndex();
@@ -138,13 +148,13 @@ int CChannelListCtrl::SetChannels(
             restore = static_cast<int>(rows.size());
         rows.push_back({false, c.type, false, FormatName(c), i});
     };
+    std::stable_sort(channels.begin(), channels.end(), [recent](const Channel& a, const Channel& b) {
+        if (a.pinned != b.pinned)
+            return a.pinned;
+        return recent && a.lastMessageTsSec > b.lastMessageTsSec;
+    });
     if (!grouped)
     {
-        std::stable_sort(channels.begin(), channels.end(), [](const Channel& a, const Channel& b) {
-            if (a.pinned != b.pinned)
-                return a.pinned;
-            return a.lastMessageTsSec > b.lastMessageTsSec;
-        });
         for (int i = 0; i < static_cast<int>(channels.size()); ++i)
             addRoom(i);
         // 在顶部的用户应能看到刚移动到最前面的会话，翻阅中则保持阅读位置。
@@ -189,7 +199,9 @@ int CChannelListCtrl::SetChannels(
         }
     }
 
-    SetRedraw(FALSE);
+    const bool resize = IsWindowVisible() && GetItemCount() != static_cast<int>(rows.size());
+    if (resize)
+        SetRedraw(FALSE);
     auto old = std::move(m_rows);
     m_rows = std::move(rows);
     m_channels = std::move(channels);
@@ -214,7 +226,8 @@ int CChannelListCtrl::SetChannels(
         if (active >= 0)
             SetItemState(active, LVIS_SELECTED | LVIS_FOCUSED, LVIS_SELECTED | LVIS_FOCUSED);
     }
-    SetRedraw(TRUE);
+    if (resize)
+        SetRedraw(TRUE);
     CRect client;
     GetClientRect(client);
     if (GetColumnWidth(0) != client.Width() - 1)

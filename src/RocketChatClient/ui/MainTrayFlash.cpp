@@ -72,6 +72,17 @@ void CMainDlg::UpdateFlashIcon()
 
 void CMainDlg::DismissFlash(const std::string& room)
 {
+    if (auto toast = m_hideToast.extract(room); !toast.empty())
+        toast.mapped()();
+    if (m_tray && !room.empty() && m_balloonRoom == room)
+    {
+        NOTIFYICONDATA icon{sizeof(icon)};
+        icon.hWnd = m_hWnd;
+        icon.uID = 1;
+        icon.uFlags = NIF_INFO;
+        ::Shell_NotifyIcon(NIM_MODIFY, &icon);
+        m_balloonRoom.clear();
+    }
     if (m_flashes.RemoveIf([&](const auto& entry) { return entry.room == room; }))
         UpdateFlashIcon();
 }

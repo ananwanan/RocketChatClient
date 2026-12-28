@@ -79,23 +79,24 @@ void CEmojiPicker::Open(CWnd& owner, CWnd& button, Callback insert)
                 WS_EX_TOOLWINDOW, AfxRegisterWndClass(CS_DROPSHADOW, ::LoadCursor(nullptr, IDC_ARROW)), L"选择表情",
                 WS_POPUP | WS_CLIPCHILDREN, CRect(0, 0, 0, 0), &owner, 0))
             return;
-        LOGFONT font{};
-        if (auto body = Theme::GetBodyFont())
-            body->GetLogFont(&font);
-        font.lfHeight = -ChatPx(13);
-        m_labelFont.CreateFontIndirect(&font);
         if (!m_search.Create(WS_CHILD | ES_AUTOHSCROLL, CRect(0, 0, 0, 0), this, SEARCH_ID))
         {
             DestroyWindow();
             return;
         }
-        m_search.SetFont(&m_labelFont);
         m_search.LimitText(64);
         m_search.SetCueBanner(L"输入表情或短码，如 smile", TRUE);
         if (m_hint.Create(this, TTS_ALWAYSTIP | TTS_NOPREFIX))
             m_hint.SetDelayTime(TTDT_INITIAL, 400);
         ::SetWindowSubclass(button.m_hWnd, EmojiButton, 1, reinterpret_cast<DWORD_PTR>(m_hWnd));
     }
+    m_labelFont.DeleteObject();
+    LOGFONT font{};
+    if (auto body = Theme::GetBodyFont())
+        body->GetLogFont(&font);
+    font.lfHeight = -ChatPx(13);
+    m_labelFont.CreateFontIndirect(&font);
+    m_search.SetFont(&m_labelFont);
     CRect anchor;
     button.GetWindowRect(anchor);
     MONITORINFO info{sizeof(info)};

@@ -2,6 +2,8 @@
 #define NOMINMAX
 #endif
 #include "HistoryStore.h"
+#include "core/model/Timestamp.h"
+#include <fstream>
 #include "core/util/CacheKey.h"
 #include "core/util/CLogger.h"
 #include <wincrypt.h>
@@ -155,14 +157,14 @@ Bytes Pack(const Message& m)
     // Never serialize a complete REST response, signed file URL or session credentials.
     Json record = Json::array(
         {m.text, m.sender.userId, m.sender.username, m.sender.displayName, m.isSystem, m.isEdited, m.threadId,
-         m.replyCount, m.attachment, m.quotedText, m.caption, m.mentions});
+         m.replyCount, m.attachment, m.quotedText, m.caption, m.mentions, m.quoteId, m.fileSize, m.mentionNames});
     return Json::to_cbor(record);
 }
 
 bool Unpack(Message& m, const Bytes& bytes)
 {
     auto record = Json::from_cbor(bytes, true, false);
-    if (!record.is_array() || (record.size() != 9 && record.size() != 10 && record.size() != 12))
+    if (!record.is_array() || (record.size() != 9 && record.size() != 10 && record.size() != 12 && record.size() != 15))
         return false;
     record.at(0).get_to(m.text);
     record.at(1).get_to(m.sender.userId);
@@ -175,7 +177,13 @@ bool Unpack(Message& m, const Bytes& bytes)
     record.at(8).get_to(m.attachment);
     if (record.size() >= 10)
         record.at(9).get_to(m.quotedText);
-    if (record.size() == 12)
+    if (record.size() == 15)
+    {
+        record.at(12).get_to(m.quoteId);
+        record.at(13).get_to(m.fileSize);
+        record.at(14).get_to(m.mentionNames);
+    }
+    if (record.size() >= 12)
     {
         record.at(10).get_to(m.caption);
         record.at(11).get_to(m.mentions);
@@ -359,6 +367,7 @@ struct Database
         const std::vector<std::string>& removed,
         long long afterMs = -1,
         long long throughMs = 0);
+    void ExportAll(HistoryStore::ExportJob& job);
     void Index(const std::string& rid);
     void Read(const std::string& rid, const std::string& term, int offset, int count, Result& result);
 };
@@ -533,6 +542,184 @@ void Database::Store(
         }
     }
     tx.Commit();
+}
+
+// 在目标目录独占创建临时文件，失败或取消时不动原文件。导出库没有内部缓存的密文和删除标记。
+struct ExportOutput
+{
+    fs::path temporary;
+    std::ofstream stream;
+    std::unique_ptr<sqlite3, decltype(&sqlite3_close_v2)> db{nullptr, sqlite3_close_v2};
+    std::unique_ptr<Query> insert;
+    bool json = false;
+
+    ~ExportOutput()
+    {
+        insert.reset();
+        db.reset();
+        if (stream.is_open())
+            stream.close();
+        if (!temporary.empty())
+            DeleteFileW(temporary.c_str());
+    }
+
+    void Open(const fs::path& target)
+    {
+        const auto ext = target.extension().wstring();
+        json = !_wcsicmp(ext.c_str(), L".jsonl");
+        const bool sqlite =
+            !_wcsicmp(ext.c_str(), L".sqlite3") || !_wcsicmp(ext.c_str(), L".sqlite") || !_wcsicmp(ext.c_str(), L".db");
+        if (!sqlite && !json && _wcsicmp(ext.c_str(), L".txt"))
+            throw std::runtime_error("invalid export format");
+        auto name = target.wstring() + L".rocket-" + std::to_wstring(GetCurrentProcessId()) + L"-" +
+                    std::to_wstring(GetTickCount64()) + L".part";
+        HANDLE file = CreateFileW(name.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (file == INVALID_HANDLE_VALUE)
+            throw std::runtime_error("cannot create export");
+        CloseHandle(file);
+        temporary = std::move(name);
+        if (!sqlite)
+        {
+            stream.open(temporary, std::ios::binary);
+            if (!json)
+                stream << "\xef\xbb\xbf";
+            return;
+        }
+        sqlite3* raw = nullptr;
+        const auto status = sqlite3_open_v2(
+            reinterpret_cast<const char*>(temporary.u8string().c_str()), &raw,
+            SQLITE_OPEN_READWRITE | SQLITE_OPEN_PRIVATECACHE, nullptr);
+        db.reset(raw);
+        Check(status);
+        Exec(
+            raw,
+            "PRAGMA journal_mode=MEMORY; BEGIN;"
+            "CREATE TABLE messages("
+            "roomId TEXT, roomName TEXT, id TEXT, timestampMs INTEGER, time TEXT, userId TEXT,"
+            "username TEXT, sender TEXT, text TEXT, edited INTEGER, system INTEGER, threadId TEXT,"
+            "replyCount INTEGER, quoteId TEXT, quote TEXT, attachment TEXT, fileSize TEXT, caption TEXT,"
+            "mentions TEXT, mentionNames TEXT, PRIMARY KEY(roomId,id)) STRICT;"
+            "CREATE INDEX room_time ON messages(roomId,timestampMs);");
+        insert = std::make_unique<Query>(raw, "INSERT INTO messages VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)");
+    }
+
+    void Write(const Message& m, const std::string& roomName)
+    {
+        const auto date = RocketIsoUtc(m.timestampMs);
+        const auto& sender = m.sender.displayName.empty() ? m.sender.username : m.sender.displayName;
+        if (insert)
+        {
+            insert->Reset();
+            insert->Bind(1, m.roomId);
+            insert->Bind(2, roomName);
+            insert->Bind(3, m.messageId);
+            insert->Bind(4, m.timestampMs);
+            insert->Bind(5, date);
+            insert->Bind(6, m.sender.userId);
+            insert->Bind(7, m.sender.username);
+            insert->Bind(8, sender);
+            insert->Bind(9, m.text);
+            insert->Bind(10, m.isEdited);
+            insert->Bind(11, m.isSystem);
+            insert->Bind(12, m.threadId);
+            insert->Bind(13, m.replyCount);
+            insert->Bind(14, m.quoteId);
+            insert->Bind(15, m.quotedText);
+            insert->Bind(16, m.attachment);
+            insert->Bind(17, m.fileSize);
+            insert->Bind(18, m.caption);
+            insert->Bind(19, Json(m.mentions).dump());
+            insert->Bind(20, Json(m.mentionNames).dump());
+            insert->Step();
+            return;
+        }
+        if (json)
+        {
+            const Json record = {
+                {"id", m.messageId},
+                {"roomId", m.roomId},
+                {"roomName", roomName},
+                {"time", date},
+                {"userId", m.sender.userId},
+                {"sender", sender},
+                {"text", m.text},
+                {"username", m.sender.username},
+                {"quote", m.quotedText},
+                {"threadId", m.threadId},
+                {"edited", m.isEdited},
+                {"system", m.isSystem},
+                {"attachment", m.attachment},
+                {"mime", m.mime},
+                {"caption", m.caption},
+                {"fileSize", m.fileSize},
+                {"quoteId", m.quoteId},
+                {"replyCount", m.replyCount},
+                {"mentions", m.mentions},
+                {"mentionNames", m.mentionNames},
+                {"timestampMs", m.timestampMs}};
+            stream << record.dump() << "\r\n";
+        }
+        else
+        {
+            stream << "[" << date << "] [" << roomName << " / " << m.roomId << "] " << sender
+                   << (m.isEdited ? "（已编辑）" : "") << "\r\n";
+            if (!m.quotedText.empty())
+                stream << "> " << m.quotedText << "\r\n";
+            if (!m.text.empty() || !m.caption.empty())
+                stream << m.Content() << "\r\n";
+            if (!m.attachment.empty())
+                stream << "[附件] " << m.attachment << "\r\n";
+            stream << "\r\n";
+        }
+        if (!stream)
+            throw std::runtime_error("export write failed");
+    }
+
+    void Finish(HistoryStore::ExportJob& job)
+    {
+        if (db)
+        {
+            insert.reset();
+            Exec(db.get(), "COMMIT");
+            db.reset();
+        }
+        else
+        {
+            stream.close();
+            if (!stream)
+                throw std::runtime_error("export close failed");
+        }
+        if (job.stopped.exchange(true))
+            return;
+        if (!MoveFileExW(temporary.c_str(), job.target.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
+            throw std::runtime_error("export replace failed");
+        temporary.clear();
+    }
+};
+
+void Database::ExportAll(HistoryStore::ExportJob& job)
+{
+    if (job.stopped)
+        return;
+    // 不允许把明文输出覆盖到本机的账号缓存目录。
+    if (!path.empty() && fs::exists(path.parent_path()) && fs::equivalent(path.parent_path(), job.target.parent_path()))
+        throw std::runtime_error("reserved history directory");
+    ExportOutput output;
+    Query rows(
+        Handle(), "SELECT rid,mid,ts,version,payload FROM history WHERE payload IS NOT NULL ORDER BY ts DESC,id DESC");
+    while (!job.stopped && rows.Step())
+    {
+        Message m;
+        if (!Decode(rows, rows.Text(0), m))
+            throw std::runtime_error("unreadable export row");
+        if (!job.written)
+            output.Open(job.target);
+        const auto name = job.roomNames.find(m.roomId);
+        output.Write(m, name == job.roomNames.end() ? m.roomId : name->second);
+        ++job.written;
+    }
+    if (job.written && !job.stopped)
+        output.Finish(job);
 }
 
 void Database::Index(const std::string& rid)
@@ -772,6 +959,17 @@ void HistoryStore::Read(std::string room, std::string term, int offset, int coun
             db.Read(room, term, offset, count, out);
         },
         std::move(done), true);
+}
+
+void HistoryStore::ExportAll(std::shared_ptr<ExportJob> job, Done done)
+{
+    if (!m_worker || !job)
+    {
+        if (done)
+            done({});
+        return;
+    }
+    m_worker->Post([job = std::move(job)](Database& db, Result&) { db.ExportAll(*job); }, std::move(done));
 }
 
 void HistoryStore::Forget(std::string room)

@@ -111,6 +111,17 @@ std::string TrimCopy(const std::string& text)
     return text.substr(begin, end - begin + 1);
 }
 
+std::string NormalizeFont(std::string name)
+{
+    name = TrimCopy(name);
+    if (name.empty() || name.front() == '@' || name.size() > 4 * LF_FACESIZE ||
+        name.find_first_of("\r\n\0", 0, 3) != std::string::npos)
+        return {};
+    const int size =
+        MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, name.data(), static_cast<int>(name.size()), nullptr, 0);
+    return size > 0 && size < LF_FACESIZE ? name : std::string{};
+}
+
 // 房间 ID 不做改写，单行备注与编辑框使用同一长度限制。
 void NormalizeRoomNotes(std::map<std::string, std::string>& notes)
 {
@@ -339,6 +350,20 @@ ConfigLoadResult CConfig::LoadLocked(std::string* errorMessage)
                         prefs.roomNotes.emplace(id, note.get<std::string>());
                 NormalizeRoomNotes(prefs.roomNotes);
             }
+            auto bounded = [&](const char* field, int fallback, int maximum) {
+                const auto it = entry.find(field);
+                return it != entry.end() && it->is_number_integer() && *it >= 0 && *it <= maximum
+                           ? it->get<int>()
+                           : fallback;
+            };
+            prefs.autoTheme = FieldValue<bool>(entry, "autoTheme", false);
+            prefs.nightStart = bounded("nightStart", 1200, 1439);
+            prefs.dayStart = bounded("dayStart", 420, 1439);
+            prefs.recentDirect = FieldValue<bool>(entry, "recentDirect", false);
+            prefs.recentGrouped = FieldValue<bool>(entry, "recentGrouped", false);
+            prefs.attachmentDirectory = FieldValue<std::string>(entry, "attachmentDirectory", {});
+            prefs.attachmentProtection = static_cast<AttachmentProtection>(bounded("attachmentProtection", 0, 2));
+            prefs.attachmentDays = bounded("attachmentDays", 30, 3650);
             prefs.thumbnails = FieldValue<bool>(entry, "thumbnails", true);
             prefs.background = FieldValue<std::string>(entry, "background", {});
             prefs.notifications = FieldValue<bool>(entry, "notifications", true);
@@ -354,6 +379,7 @@ ConfigLoadResult CConfig::LoadLocked(std::string* errorMessage)
         ClampInterval(FieldValue<int>(j, "messagePollIntervalSec", m_settings.messagePollIntervalSec));
     m_settings.unreadPollIntervalSec =
         ClampInterval(FieldValue<int>(j, "unreadPollIntervalSec", m_settings.unreadPollIntervalSec));
+    m_settings.fontFamily = NormalizeFont(FieldValue<std::string>(j, "fontFamily", std::string{}));
     m_settings.language = FieldValue<std::string>(j, "language", std::string("zh-CN"));
     if (m_settings.language.empty())
     {
@@ -419,15 +445,30 @@ bool CConfig::Save(std::string* errorMessage)
     j["rememberMe"] = m_settings.rememberMe;
     j["messagePollIntervalSec"] = m_settings.messagePollIntervalSec;
     j["unreadPollIntervalSec"] = m_settings.unreadPollIntervalSec;
+    j["fontFamily"] = m_settings.fontFamily;
     j["language"] = m_settings.language;
     for (const auto& [key, prefs] : m_settings.chat)
         j["chat"][key] = {
-            {"pinnedRooms", prefs.pinnedRooms},     {"mutedRooms", prefs.mutedRooms},
-            {"mutedUsers", prefs.mutedUsers},       {"roomNotes", prefs.roomNotes},
-            {"collapsed", prefs.collapsed},         {"background", prefs.background},
-            {"notifications", prefs.notifications}, {"previews", prefs.previews},
-            {"soundEnabled", prefs.soundEnabled},   {"flashEnabled", prefs.flashEnabled},
-            {"directOnly", prefs.directOnly},       {"dark", prefs.dark},
+            {"pinnedRooms", prefs.pinnedRooms},
+            {"mutedRooms", prefs.mutedRooms},
+            {"mutedUsers", prefs.mutedUsers},
+            {"roomNotes", prefs.roomNotes},
+            {"collapsed", prefs.collapsed},
+            {"background", prefs.background},
+            {"notifications", prefs.notifications},
+            {"previews", prefs.previews},
+            {"soundEnabled", prefs.soundEnabled},
+            {"flashEnabled", prefs.flashEnabled},
+            {"directOnly", prefs.directOnly},
+            {"dark", prefs.dark},
+            {"autoTheme", prefs.autoTheme},
+            {"nightStart", prefs.nightStart},
+            {"dayStart", prefs.dayStart},
+            {"recentDirect", prefs.recentDirect},
+            {"recentGrouped", prefs.recentGrouped},
+            {"attachmentDirectory", prefs.attachmentDirectory},
+            {"attachmentDays", prefs.attachmentDays},
+            {"attachmentProtection", static_cast<int>(prefs.attachmentProtection)},
             {"thumbnails", prefs.thumbnails}};
     const std::string text = j.dump(4) + "\n";
 
@@ -484,6 +525,7 @@ void CConfig::SetSettings(const Settings& settings)
         NormalizeRoomNotes(entry.second.roomNotes);
     m_settings.serverUrl = TrimCopy(m_settings.serverUrl);
     m_settings.username = TrimCopy(m_settings.username);
+    m_settings.fontFamily = NormalizeFont(m_settings.fontFamily);
     m_settings.language = TrimCopy(m_settings.language);
     if (m_settings.language.empty())
     {
