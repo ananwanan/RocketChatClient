@@ -142,6 +142,8 @@ void TestSaveAndLoadRoundTrip()
     settings.chat["first"].mutedRooms.insert("channel");
     settings.chat["first"].mutedUsers.insert("member");
     settings.chat["first"].collapsed = "pd";
+    TEST_ASSERT(!settings.chat["first"].messageFolding);
+    settings.chat["first"].messageFolding = true;
     settings.chat["first"].soundEnabled = false;
     settings.chat["second"].flashEnabled = false;
     settings.chat["second"].collapsed = "c";
@@ -210,6 +212,7 @@ void TestSaveAndLoadRoundTrip()
         TEST_ASSERT(back.chat.at("first").mutedRooms.count("channel"));
         TEST_ASSERT(back.chat.at("first").mutedUsers.count("member"));
         TEST_ASSERT(back.chat.at("first").collapsed == "pd");
+        TEST_ASSERT(back.chat.at("first").messageFolding && !back.chat.at("second").messageFolding);
         TEST_ASSERT(back.chat.at("second").mutedUsers.empty());
         TEST_ASSERT(back.chat.at("second").collapsed == "c");
     }
@@ -331,7 +334,7 @@ void TestWrongFieldTypesUseFieldDefaults()
         "serverHistory": "not-an-array",
         "chat": {
             "first": {"attachmentProtection":1, "roomNotes":{"room":"资料", "":"无效", "empty":" ", "bad":3, "null":null, "nul":"a\u0000b"}},
-            "second": {"attachmentProtection":123, "roomNotes":["无效"], "dark":false, "soundEnabled":"false", "flashEnabled":0},
+            "second": {"messageFolding":"true", "attachmentProtection":123, "roomNotes":["无效"], "dark":false, "soundEnabled":"false", "flashEnabled":0},
             "legacy": {"mutedRooms":["room"]}
         }
     })");
@@ -342,6 +345,7 @@ void TestWrongFieldTypesUseFieldDefaults()
     const auto chat = config.GetSettings().chat;
     TEST_ASSERT(chat.at("first").attachmentProtection == CConfig::AttachmentProtection::Content);
     TEST_ASSERT(chat.at("second").attachmentProtection == CConfig::AttachmentProtection::Plain);
+    TEST_ASSERT(!chat.at("second").messageFolding && !chat.at("legacy").messageFolding);
     TEST_ASSERT(chat.at("legacy").attachmentProtection == CConfig::AttachmentProtection::Plain);
     TEST_ASSERT(chat.at("first").roomNotes.size() == 1);
     TEST_ASSERT(chat.at("first").roomNotes.at("room") == "资料");

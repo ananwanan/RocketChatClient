@@ -78,6 +78,7 @@ public:
         std::string collapsed, background;
         bool thumbnails = true;
         bool autoTheme = false, recentDirect = false, recentGrouped = false;
+        bool messageFolding = false;            ///< 显示连续发言的展开与收起按钮。
         int nightStart = 1200, dayStart = 420;  ///< 本地时间自午夜起的分钟数。
         std::string attachmentDirectory;
         AttachmentProtection attachmentProtection = AttachmentProtection::Plain;

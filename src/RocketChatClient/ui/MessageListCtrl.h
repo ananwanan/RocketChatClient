@@ -61,6 +61,9 @@ public:
     ReadingPosition Remember() const;
     void Restore(const ReadingPosition& position);
 
+    /// 切换连续发言的折叠功能，保留阅读位置，关闭时展开全部消息。
+    void SetMessageFolding(bool enabled);
+
     bool AtEnd() const { return MaxScroll() - m_scrollPos < 12; }
 
     void ToEnd();
@@ -246,11 +249,15 @@ private:
     bool TextCursor(CPoint pt, Cursor& cursor, bool start) const;
     std::pair<UINT32, UINT32> Selection(size_t index) const;
     void ClearSelection();
+
+    bool CanFold(const RowLayout& row) const { return m_messageFolding && row.groupSize > 1; }
+
     CRect GroupRect(const RowLayout& row, int top, int width) const;
     void ToggleMessages(const std::string& id);
     void RevealNewTail(const std::string& previousTail);
     std::function<void(const std::string&, bool)> m_activate;
     std::function<void(const std::string&)> m_activateAvatar;
+    bool m_messageFolding = false;
     std::set<std::string> m_folded;
     int m_lastClientHeight = 0;
     std::map<std::string, MediaQueue::Pixels> m_images;

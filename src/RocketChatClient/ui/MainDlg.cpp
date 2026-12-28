@@ -189,6 +189,7 @@ BOOL CMainDlg::OnInitDialog()
     m_account = CacheKey(session.serverUrl + "\n" + session.userId);
     if (const auto it = settings.chat.find(m_account); it != settings.chat.end())
         m_preferences = it->second;
+    m_view.SetMessageFolding(m_preferences.messageFolding);
     ConfigureAttachments();
     SYSTEMTIME local{};
     GetLocalTime(&local);

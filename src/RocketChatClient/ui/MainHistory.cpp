@@ -106,6 +106,7 @@ private:
         CheckDlgButton(IDC_AUTO_THEME, prefs.autoTheme);
         CheckDlgButton(IDC_RECENT_DIRECT, prefs.recentDirect);
         CheckDlgButton(IDC_RECENT_GROUPED, prefs.recentGrouped);
+        CheckDlgButton(IDC_MESSAGE_FOLDING, prefs.messageFolding);
         const auto root = prefs.attachmentDirectory.empty() ? m_defaultRoot : Utf8ToWide(prefs.attachmentDirectory);
         SetDlgItemText(IDC_ATTACHMENT_DIR, root.c_str());
         SetDlgItemInt(IDC_RETENTION, prefs.attachmentDays, FALSE);
@@ -243,6 +244,7 @@ private:
         prefs.attachmentProtection = static_cast<CConfig::AttachmentProtection>(choice);
         prefs.recentDirect = IsDlgButtonChecked(IDC_RECENT_DIRECT) == BST_CHECKED;
         prefs.recentGrouped = IsDlgButtonChecked(IDC_RECENT_GROUPED) == BST_CHECKED;
+        prefs.messageFolding = IsDlgButtonChecked(IDC_MESSAGE_FOLDING) == BST_CHECKED;
         CDialogEx::OnOK();
     }
 
@@ -286,9 +288,11 @@ private:
     afx_msg void OnDraw(UINT id, NMHDR* header, LRESULT* result)
     {
         const auto& draw = *reinterpret_cast<NMCUSTOMDRAW*>(header);
-        *result = id == IDC_AUTO_THEME || id == IDC_CONVERT_CACHE || id == IDC_RECENT_DIRECT || id == IDC_RECENT_GROUPED
-                      ? Theme::DrawCheck(draw)
-                      : Theme::DrawButton(draw);
+        *result =
+            id == IDC_AUTO_THEME || id == IDC_CONVERT_CACHE || id == IDC_RECENT_DIRECT || id == IDC_RECENT_GROUPED ||
+                    id == IDC_MESSAGE_FOLDING
+                ? Theme::DrawCheck(draw)
+                : Theme::DrawButton(draw);
     }
     DECLARE_MESSAGE_MAP()
 };
@@ -300,6 +304,7 @@ BEGIN_MESSAGE_MAP(CSettingsDlg, CDialogEx)
     ON_NOTIFY_RANGE(NM_CUSTOMDRAW, IDC_CONVERT_CACHE, IDC_CONVERT_CACHE, &CSettingsDlg::OnDraw)
     ON_NOTIFY_RANGE(NM_CUSTOMDRAW, IDC_AUTO_THEME, IDC_AUTO_THEME, &CSettingsDlg::OnDraw)
     ON_NOTIFY_RANGE(NM_CUSTOMDRAW, IDC_RECENT_DIRECT, IDC_RECENT_GROUPED, &CSettingsDlg::OnDraw)
+    ON_NOTIFY_RANGE(NM_CUSTOMDRAW, IDC_MESSAGE_FOLDING, IDC_MESSAGE_FOLDING, &CSettingsDlg::OnDraw)
 END_MESSAGE_MAP()
 }  // namespace
 
@@ -313,6 +318,10 @@ void CMainDlg::SystemSettings()
     m_preferences.nightStart = dialog.prefs.nightStart;
     m_preferences.recentDirect = dialog.prefs.recentDirect;
     m_preferences.recentGrouped = dialog.prefs.recentGrouped;
+    m_preferences.messageFolding = dialog.prefs.messageFolding;
+    if (!m_preferences.messageFolding)
+        m_returnPosition.folded.clear();
+    m_view.SetMessageFolding(m_preferences.messageFolding);
     m_preferences.attachmentDirectory = std::move(dialog.prefs.attachmentDirectory);
     m_preferences.attachmentDays = dialog.prefs.attachmentDays;
     m_preferences.attachmentProtection = dialog.prefs.attachmentProtection;

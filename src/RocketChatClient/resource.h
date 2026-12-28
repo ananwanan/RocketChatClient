@@ -98,6 +98,7 @@
 #define IDC_DAY_MINUTE            1202
 #define IDC_NIGHT_MINUTE          1203
 #define IDC_CONVERT_HINT          1204
+#define IDC_MESSAGE_FOLDING       1205
 
 #define IDC_CHATS         1160
 #define IDC_CONTACTS      1161
@@ -121,7 +122,7 @@
 #ifndef APSTUDIO_READONLY_SYMBOLS
 #define _APS_NEXT_RESOURCE_VALUE 132
 #define _APS_NEXT_COMMAND_VALUE  32771
-#define _APS_NEXT_CONTROL_VALUE  1205
+#define _APS_NEXT_CONTROL_VALUE  1206
 #define _APS_NEXT_SYMED_VALUE    101
 #endif
 #endif

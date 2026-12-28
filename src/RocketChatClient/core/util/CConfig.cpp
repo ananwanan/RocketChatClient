@@ -361,6 +361,7 @@ ConfigLoadResult CConfig::LoadLocked(std::string* errorMessage)
             prefs.dayStart = bounded("dayStart", 420, 1439);
             prefs.recentDirect = FieldValue<bool>(entry, "recentDirect", false);
             prefs.recentGrouped = FieldValue<bool>(entry, "recentGrouped", false);
+            prefs.messageFolding = FieldValue<bool>(entry, "messageFolding", false);
             prefs.attachmentDirectory = FieldValue<std::string>(entry, "attachmentDirectory", {});
             prefs.attachmentProtection = static_cast<AttachmentProtection>(bounded("attachmentProtection", 0, 2));
             prefs.attachmentDays = bounded("attachmentDays", 30, 3650);
@@ -466,6 +467,7 @@ bool CConfig::Save(std::string* errorMessage)
             {"dayStart", prefs.dayStart},
             {"recentDirect", prefs.recentDirect},
             {"recentGrouped", prefs.recentGrouped},
+            {"messageFolding", prefs.messageFolding},
             {"attachmentDirectory", prefs.attachmentDirectory},
             {"attachmentDays", prefs.attachmentDays},
             {"attachmentProtection", static_cast<int>(prefs.attachmentProtection)},

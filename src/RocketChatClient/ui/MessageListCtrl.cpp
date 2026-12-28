@@ -504,7 +504,7 @@ void CMessageListCtrl::RebuildPrefixSums()
         while (end < m_rows.size() && Grouped(m_rows[end], &m_rows[end - 1]))
             ++end;
         head.groupSize = end - i;
-        head.folded = head.groupSize > 1 && m_folded.count(head.id);
+        head.folded = CanFold(head) && m_folded.count(head.id);
         // 翻页、删除或编辑会改变相邻关系，即使复用了正文布局也须重算时间标签。
         head.showTime =
             !head.timeText.empty() &&
@@ -523,7 +523,7 @@ void CMessageListCtrl::RebuildPrefixSums()
             }
             row.headerY = row.showTime ? kTimeBand : row.grouped ? 0 : 6;
             const bool header =
-                !row.grouped && !row.isSystem && (!row.isSelf || row.edited || row.groupSize > 1 || !row.showTime);
+                !row.grouped && !row.isSystem && (!row.isSelf || row.edited || CanFold(row) || !row.showTime);
             row.bubbleY = row.headerY + (header ? kHeaderHeight + kHeaderGap : 0);
             row.height = row.bubbleY + (row.isSystem ? kSystemRowHeight : row.bubbleH + kRowGap);
             m_prefix[j + 1] = m_prefix[j] + (row.hidden ? 0 : row.height);
@@ -544,9 +544,20 @@ void CMessageListCtrl::RevealNewTail(const std::string& previousTail)
         m_folded.erase(m_rows[head].id);
 }
 
+void CMessageListCtrl::SetMessageFolding(bool enabled)
+{
+    if (m_messageFolding == enabled)
+        return;
+    m_messageFolding = enabled;
+    if (!enabled)
+        m_folded.clear();
+    if (!m_rows.empty())
+        Restore(Remember());
+}
+
 void CMessageListCtrl::ToggleMessages(const std::string& id)
 {
-    if (id.empty())
+    if (!m_messageFolding || id.empty())
         return;
     ClearSelection();
     if (!m_folded.erase(id))
@@ -1025,7 +1036,7 @@ void CMessageListCtrl::DrawHeader(CDC* dc, const RowLayout& row, int top, int wi
 
     CRect header(kRowSideMargin, avatar.top, width - kRowSideMargin, avatar.top + kHeaderHeight);
     const UINT flags = DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS;
-    if (row.groupSize > 1)
+    if (CanFold(row))
     {
         CRect region = GroupRect(row, top, width);
         const auto caption = std::wstring(row.folded ? L"展开 " : L"收起 ") + std::to_wstring(row.groupSize) + L" 条";
@@ -1306,7 +1317,7 @@ std::string CMessageListCtrl::Hit(CPoint screen, Part* part, std::string* avatar
         return {};
     const int bottom = top + row.bubbleY + row.bubbleH;
     Part result = Part::Body;
-    if (row.groupSize > 1 && GroupRect(row, top, bounds.Width()).PtInRect(screen))
+    if (CanFold(row) && GroupRect(row, top, bounds.Width()).PtInRect(screen))
         result = Part::Group;
     else if (!row.grouped && !row.isSystem && AvatarRect(row, top, bounds.Width()).PtInRect(screen))
     {
@@ -1516,7 +1527,8 @@ CMessageListCtrl::ReadingPosition CMessageListCtrl::Remember() const
 
 void CMessageListCtrl::Restore(const ReadingPosition& position)
 {
-    m_folded = position.folded;
+    if (m_messageFolding)
+        m_folded = position.folded;
     RevealNewTail(position.tail);
     RebuildPrefixSums();
     m_scrollPos = MaxScroll();
