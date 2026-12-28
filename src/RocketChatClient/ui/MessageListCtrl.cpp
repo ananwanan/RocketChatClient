@@ -30,7 +30,6 @@
 
 namespace
 {
-
 // 先按原始消息识别提及，再取得 Markdown、表情和公式排版后的 UTF-16 位置。
 // 用独立的占位符保护显示名里的空格和 Markdown 符号，避免把代码中的相同用户名也染色。
 class MentionPreview
@@ -163,6 +162,7 @@ BEGIN_MESSAGE_MAP(CMessageListCtrl, CWnd)
     ON_WM_SETCURSOR()
     ON_WM_ERASEBKGND()
     ON_WM_SIZE()
+    ON_WM_NCHITTEST()
     ON_WM_VSCROLL()
     ON_WM_MOUSEWHEEL()
     ON_WM_KEYDOWN()
@@ -203,6 +203,7 @@ void CMessageListCtrl::SetSelfUser(const std::string& userId, const std::string&
         row.isSelf = !row.isSystem && !m_selfUserId.empty() && !row.senderId.empty() && row.senderId == m_selfUserId;
     }
     RecomputeAllRows();
+    UpdateScrollbar();
     if (::IsWindow(m_hWnd))
     {
         InvalidateRect(nullptr, TRUE);
@@ -218,7 +219,7 @@ void CMessageListCtrl::SetEmptyHint(const std::wstring& text)
     }
 }
 
-void CMessageListCtrl::SetMessages(const std::vector<Message>& oldestFirst)
+void CMessageListCtrl::SetMessages(const std::vector<Message>& oldestFirst, bool loading)
 {
     ClearSelection();
     m_folded.clear();
@@ -232,7 +233,9 @@ void CMessageListCtrl::SetMessages(const std::vector<Message>& oldestFirst)
 
     RecomputeAllRows();
     m_scrollPos = MaxScroll();  // 滚动到底部（最新消息可见，聊天惯例）
-    UpdateScrollbar();
+    // 内容立即清空，等待缓存或首页的实际范围，避免先禁用滑块又立即启用。
+    if (!loading || !Theme::Dark || !m_rows.empty())
+        UpdateScrollbar();
     if (::IsWindow(m_hWnd))
     {
         InvalidateRect(nullptr, TRUE);
@@ -489,7 +492,6 @@ void CMessageListCtrl::RecomputeAllRows()
     RebuildPrefixSums();
 
     m_scrollPos = ClampInt(m_scrollPos, 0, MaxScroll());
-    UpdateScrollbar();
 }
 
 void CMessageListCtrl::RebuildPrefixSums()
@@ -620,19 +622,29 @@ void CMessageListCtrl::UpdateScrollbar()
     {
         return;
     }
-    int clientHeight = 0;
     CRect rc;
     GetClientRect(&rc);
-    clientHeight = rc.Height();
+    const int clientHeight = (std::max)(1, rc.Height());
+    const int height = TotalHeight();
 
     SCROLLINFO si = {};
     si.cbSize = sizeof(si);
     si.fMask = SIF_RANGE | SIF_PAGE | SIF_POS | SIF_DISABLENOSCROLL;
     si.nMin = 0;
-    si.nMax = TotalHeight() > 0 ? TotalHeight() - 1 : 0;  // 位置域 = 0..(nMax - nPage + 1)
-    si.nPage = clientHeight > 0 ? clientHeight : 1;
+    si.nMax = (std::max)(0, height - 1);  // 位置域 = 0..(nMax - nPage + 1)
+    si.nPage = clientHeight;
     si.nPos = m_scrollPos;
+    // SIF_DISABLENOSCROLL 切换可用状态时，即使 bRedraw 为 FALSE，系统仍会直接画一次滚动条。
+    const bool changing =
+        Theme::Dark && IsWindowVisible() && ((GetScrollLimit(SB_VERT) > 0) != (height > clientHeight));
+    if (changing)
+        SetRedraw(FALSE);
     SetScrollInfo(SB_VERT, &si, !Theme::Dark);
+    if (changing)
+    {
+        SetRedraw(TRUE);
+        RedrawWindow(nullptr, nullptr, RDW_FRAME | RDW_INVALIDATE);
+    }
 }
 
 void CMessageListCtrl::ScrollByPixels(int deltaPixels)
@@ -712,6 +724,13 @@ void CMessageListCtrl::OnSize(UINT /*nType*/, int /*cx*/, int /*cy*/)
         m_scrollPos = ClampInt(m_scrollPos, 0, MaxScroll());
     UpdateScrollbar();
     Invalidate(FALSE);
+}
+
+LRESULT CMessageListCtrl::OnNcHitTest(CPoint point)
+{
+    // 等待新会话时保留的滑块仅用于显示，不能拖动旧会话的滚动范围。
+    const auto hit = CWnd::OnNcHitTest(point);
+    return hit == HTVSCROLL && m_rows.empty() && Theme::Dark ? HTNOWHERE : hit;
 }
 
 void CMessageListCtrl::OnVScroll(UINT nSBCode, UINT nPos, CScrollBar* /*pScrollBar*/)

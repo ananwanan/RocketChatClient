@@ -7,6 +7,8 @@
 #include <algorithm>
 #include <dwmapi.h>
 #include <gdiplus.h>
+#include <uxtheme.h>
+#pragma comment(lib, "uxtheme.lib")
 #pragma comment(lib, "dwmapi.lib")
 #pragma comment(lib, "gdiplus.lib")
 
@@ -34,9 +36,12 @@ void PaintVerticalScroll(HWND window)
     ::OffsetRect(&bar, -frame.left, -frame.top);
     const int arrow = info.dxyLineButton;
     const int middle = (bar.left + bar.right) / 2;
-    HDC dc = ::GetWindowDC(window);
-    if (!dc)
+    if (::IsRectEmpty(&bar))
         return;
+    // 轨道与滑块一起提交，避免每次刷新时先擦掉上一帧的滑块。
+    CWindowDC target(CWnd::FromHandle(window));
+    CMemDC buffer(target, CRect(bar));
+    HDC dc = buffer.GetDC().GetSafeHdc();
     const auto brush = static_cast<HBRUSH>(::GetStockObject(DC_BRUSH));
     const auto old = ::SetDCBrushColor(dc, Theme::Surface);
     ::FillRect(dc, &bar, brush);
@@ -71,7 +76,6 @@ void PaintVerticalScroll(HWND window)
             color(3, hover && cursor.y >= frame.top + thumb.top && cursor.y < frame.top + thumb.bottom));
     }
     ::SetDCBrushColor(dc, old);
-    ::ReleaseDC(window, dc);
 }
 
 LRESULT CALLBACK ScrollTheme(HWND window, UINT msg, WPARAM wp, LPARAM lp, UINT_PTR id, DWORD_PTR)
@@ -79,11 +83,11 @@ LRESULT CALLBACK ScrollTheme(HWND window, UINT msg, WPARAM wp, LPARAM lp, UINT_P
     constexpr UINT repaint = WM_APP + 0x274;
     if (msg == WM_NCDESTROY)
         ::RemoveWindowSubclass(window, ScrollTheme, id);
-    // 无边框列表的非客户区只有垂直滚动条，避免系统先绘一帧白色轨道。
+    // 这些无边框控件的非客户区只有垂直滚动条，避免系统先绘一帧白色轨道。
     if (msg == WM_NCPAINT && Theme::Dark)
     {
         const int control = ::GetDlgCtrlID(window);
-        if ((control == IDC_MESSAGE_LIST || control == IDC_CHANNEL_LIST) &&
+        if ((control == IDC_MESSAGE_LIST || control == IDC_CHANNEL_LIST || control == IDC_COMPOSE) &&
             !(::GetWindowLongPtr(window, GWL_STYLE) & (WS_BORDER | WS_HSCROLL)) &&
             !(::GetWindowLongPtr(window, GWL_EXSTYLE) & WS_EX_CLIENTEDGE))
         {
@@ -310,6 +314,10 @@ COLORREF Theme::AvatarColor(const std::string& id)
 
 void Theme::ApplyScroll(HWND hwnd)
 {
+    // 系统主题会在滚动范围变化后继续播放浅色动画，覆盖 WM_NCPAINT 中的深色轨道。
+    const int id = ::GetDlgCtrlID(hwnd);
+    if (id == IDC_MESSAGE_LIST || id == IDC_COMPOSE)
+        ::SetWindowTheme(hwnd, Dark ? L"" : nullptr, Dark ? L"" : nullptr);
     if (Dark)
         ::SetWindowSubclass(hwnd, ScrollTheme, 1, 0);
     else

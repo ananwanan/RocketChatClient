@@ -361,7 +361,16 @@ LRESULT CMainDlg::ComposeEdit::WindowProc(UINT message, WPARAM wp, LPARAM lp)
     // 多行编辑框收到 WM_SETTEXT 时不会发送 EN_CHANGE。切换会话、编辑和发送清空时立即同步。
     if (message == WM_SETTEXT || (message == WM_TIMER && wp == FORMULA_TIMER))
     {
+        // 恢复长草稿时，原生编辑框会在 WM_SETTEXT 内同步重画浅色滚动条。
+        const bool batch = message == WM_SETTEXT && Theme::Dark && IsWindowVisible();
+        if (batch)
+            SetRedraw(FALSE);
         const auto result = message == WM_SETTEXT ? CEdit::WindowProc(message, wp, lp) : 0;
+        if (batch)
+        {
+            SetRedraw(TRUE);
+            RedrawWindow(nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_FRAME);
+        }
         KillTimer(FORMULA_TIMER);
         auto owner = static_cast<CMainDlg*>(GetParent());
         if (owner && owner->m_ready && !owner->m_closing && owner->m_formulaPreview.SetDraft(owner->Text(IDC_COMPOSE)))

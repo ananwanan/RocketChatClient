@@ -42,7 +42,11 @@ void CMainDlg::HistoryPage(bool older)
                             Utf8ToWide(out.message),
                         true);
                 if (!ui.m_search)
+                {
+                    if (!older && !ui.m_view.GetRowCount())
+                        ui.m_view.SetMessages({});
                     ui.m_view.SetEmptyHint(L"暂时无法读取历史，按 F5 重试");
+                }
                 ui.m_nextPoll = GetTickCount64() + 5000;
                 return;
             }

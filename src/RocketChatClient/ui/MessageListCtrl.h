@@ -35,7 +35,8 @@ public:
 
     /// \brief 整体替换消息并滚动到底部（切换频道/首次加载）。
     /// \param oldestFirst 消息序列（旧→新，MessagePager::Messages 语义）
-    void SetMessages(const std::vector<Message>& oldestFirst);
+    /// \param loading 切换会话等待首页时保留滑块，直到新消息、空结果或失败通知到达。
+    void SetMessages(const std::vector<Message>& oldestFirst, bool loading = false);
 
     /// \brief 前插一批更早的消息并保持当前视口位置（上拉分页结果落地）。
     ///        按原首条消息正文的实际位置补偿时间标签及连续发言合并造成的高度变化。
@@ -110,6 +111,7 @@ protected:
     afx_msg BOOL OnSetCursor(CWnd* window, UINT hit, UINT message);
     afx_msg BOOL OnEraseBkgnd(CDC* pDC);
     afx_msg void OnSize(UINT nType, int cx, int cy);
+    afx_msg LRESULT OnNcHitTest(CPoint point);
     afx_msg void OnVScroll(UINT nSBCode, UINT nPos, CScrollBar* pScrollBar);
     afx_msg BOOL OnMouseWheel(UINT nFlags, short zDelta, CPoint pt);
     afx_msg void OnKeyDown(UINT nChar, UINT nRepCnt, UINT nFlags);

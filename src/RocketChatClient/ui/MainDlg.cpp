@@ -686,7 +686,7 @@ void CMainDlg::Switch(const Channel& next)
     CloseMembers();
     UpdateRoomTitle();
     Set(IDC_CONNECTION, next.roomId.empty() ? L"未选择会话" : L"轮询同步 · 正在订阅");
-    m_view.SetMessages({});
+    m_view.SetMessages({}, !next.roomId.empty());
     m_returnPosition = {};
     m_view.SetEmptyHint(next.roomId.empty() ? L"" : L"正在加载历史消息…");
     Controls();
