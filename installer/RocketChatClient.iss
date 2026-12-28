@@ -3,6 +3,9 @@
 #define Version "2.0.0"
 #define ExeName "RocketChatClient.exe"
 #define Root ".."
+#ifndef BinaryDir
+  #define BinaryDir Root + "\build\x64\Release"
+#endif
 [Setup]
 AppId={{F9B22057-FC1B-477E-AFCE-7353BDEE1D4D}
 AppName={#AppName}
@@ -25,13 +28,20 @@ SolidCompression=yes
 CloseApplications=yes
 RestartApplications=no
 
+[Languages]
+#if FileExists(AddBackslash(CompilerPath) + "Languages\ChineseSimplified.isl")
+Name: "chinesesimplified"; MessagesFile: "compiler:Languages\ChineseSimplified.isl"
+#endif
+Name: "english"; MessagesFile: "compiler:Default.isl"
+
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 
 [Files]
-Source: "{#Root}\build\x64\Release\{#ExeName}"; DestDir: "{app}"; Flags: ignoreversion
-Source: "{#Root}\build\x64\Release\microtex\fonts\*.ttf"; DestDir: "{app}\microtex\fonts"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{#BinaryDir}\{#ExeName}"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#BinaryDir}\microtex\fonts\*.ttf"; DestDir: "{app}\microtex\fonts"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "{#Root}\README.md"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#Root}\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreversion
 Source: "{#Root}\third_party\NOTICE.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Root}\third_party\licenses\*"; DestDir: "{app}\licenses"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "{#Root}\third_party\gemoji\LICENSE"; DestDir: "{app}\licenses"; DestName: "gemoji-LICENSE"; Flags: ignoreversion

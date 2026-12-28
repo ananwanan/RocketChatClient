@@ -120,6 +120,14 @@
     </ResourceCompile>
   </ItemDefinitionGroup>
   <Import Project="..\OfflineDeps.props" />
+  <ItemGroup>
+    <ThirdPartyLicense Include="$(RocketVendor)licenses\**\*" />
+  </ItemGroup>
+  <Target Name="CopyLicenses" AfterTargets="Build">
+    <Copy SourceFiles="$(ProjectDir)..\..\LICENSE;$(RocketVendor)NOTICE.txt;$(RocketVendor)gemoji\LICENSE"
+          DestinationFiles="$(OutDir)LICENSE.txt;$(OutDir)NOTICE.txt;$(OutDir)licenses\gemoji-LICENSE" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="@(ThirdPartyLicense)" DestinationFiles="@(ThirdPartyLicense->'$(OutDir)licenses\%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" />
+  </Target>
   <PropertyGroup>
     <MiSansZip>$(ProjectDir)..\..\MiSans.zip</MiSansZip>
   </PropertyGroup>

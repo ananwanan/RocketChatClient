@@ -1,6 +1,6 @@
 # RocketChatClient · Rocket.Chat 4.8 内网桌面客户端
 
-这是 Windows 10 1607 及以上和 Windows 11 x64 的 MFC 客户端源码。目标服务端为 Rocket.Chat 4.8.x，接口按 4.8.0 源码核对。交付范围覆盖原规划 M3 至 M6 的客户端代码、安装脚本和运维文档。Debug 和 Release x64 均已通过构建和本地测试，模拟服务器验证范围见[开发里程碑](docs/02-开发里程碑.md)。真实服务器联调、完整界面验收和安装包验证仍待进行。
+这是 Windows 10 1607 及以上和 Windows 11 x64 的 MFC 客户端源码。目标服务端为 Rocket.Chat 4.8.x，接口按 4.8.0 源码核对。交付范围覆盖原规划 M3 至 M6 的客户端代码、安装脚本和运维文档。Debug 和 Release x64 均已通过构建和本地测试，模拟服务器验证范围见[开发里程碑](docs/02-开发里程碑.md)。已生成 Windows x64 安装包，真实服务器联调和全新系统安装、卸载验收仍待进行。
 
 ## 本版改动
 
@@ -28,7 +28,7 @@
 2. 打开 `src\RocketChatClient\RocketChatClient.sln`，将 `RocketChatClient` 设为启动项目。选择 **Release | x64**，生成主项目即可。
 3. 运行 `build\x64\Release\RocketChatClient.exe`。Release 使用静态 MFC 和 /MT，Debug 延续动态 MFC 和 /MDd。源码为 UTF-8，构建不调用 NuGet、vcpkg 或在线下载。
 
-**手动复制客户端时，请将 EXE 同级的 `microtex\fonts\` 目录、第三方声明和许可证一起分发。** 构建时自动复制数学字体。缺少这些字体时，相应公式会显示为源码。
+**手动复制客户端时，请将 EXE 同级的 `microtex\fonts\` 目录、第三方声明和许可证一起分发。** 构建时自动复制数学字体、LICENSE.txt、NOTICE.txt 和 licenses 目录。缺少这些字体时，相应公式会显示为源码。
 
 项目根目录有 `MiSans.zip` 时，资源编译前会从中取出 `MiSans/ttf/MiSans-Regular.ttf` 并嵌入程序。字体仅在客户端进程中加载。缺少压缩包时优先使用系统已安装的 MiSans，其次使用微软雅黑 UI。图标字体随项目提供。
 
@@ -137,6 +137,10 @@ $$
 
 可以退出后编辑 `messagePollIntervalSec` 和 `unreadPollIntervalSec`，范围为 1 至 3600 秒。切换服务器和退出会取消未完成的文件传输。另存的附件由用户自行保管。
 
+## 开源协议与第三方声明
+
+RocketChatClient 采用 MIT 许可证（安装目录中的 `LICENSE.txt`）。在“工具 → 系统设置 → 开源协议与第三方声明”中可以离线阅读项目许可证原文及第三方组件清单（`NOTICE.txt`），并打开程序旁的 licenses 目录。第三方代码、字体、图标和表情图片分别遵循各自的许可。内置表情图片来自 EmojiOne 2.2.7，署名与许可见 `licenses/emojione-2.2.7.md`。
+
 ## 生成安装包
 
 只在制作安装程序的开发机安装 Inno Setup 6.3 或更高的兼容版本。Inno Setup 是构建工具。项目运行不依赖它。
@@ -147,7 +151,7 @@ $$
 .\Build.ps1 -Installer -IsccPath 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe'
 ```
 
-安装包输出到 `build\installer\RocketChatClient-2.0.0-x64.exe`，安装范围为当前 Windows 用户。开始菜单快捷方式带 AppUserModelID，可选桌面快捷方式。以下为生成安装包后的静默操作示例。
+打包脚本会在 `build\package\x64\Release` 中重新生成客户端，避免覆盖正在使用的开发版。安装包输出到 `build\installer\RocketChatClient-2.0.0-x64.exe`，安装范围为当前 Windows 用户。开始菜单快捷方式带 AppUserModelID，可选桌面快捷方式。以下为生成安装包后的静默操作示例。
 
 ```powershell
 Start-Process -Wait -FilePath '.\build\installer\RocketChatClient-2.0.0-x64.exe' -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART'

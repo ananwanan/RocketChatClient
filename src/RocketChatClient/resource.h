@@ -13,6 +13,9 @@
 #define IDD_TRAY_LOCK                  110
 #define IDD_TRAY_UNLOCK                111
 #define IDD_SYSTEM_SETTINGS            113
+#define IDD_LICENSES                   132
+#define IDR_CLIENT_LICENSE             133
+#define IDR_THIRD_PARTY_NOTICE         134
 #define IDD_TRAY_CAPTURE               112
 #define IDC_IMAGE_TARGET               1083
 #define IDC_IMAGE_FILENAME             1084
@@ -99,6 +102,9 @@
 #define IDC_NIGHT_MINUTE          1203
 #define IDC_CONVERT_HINT          1204
 #define IDC_MESSAGE_FOLDING       1205
+#define IDC_SHOW_LICENSES         1206
+#define IDC_LICENSE_TEXT          1207
+#define IDC_LICENSE_FOLDER        1208
 
 #define IDC_CHATS         1160
 #define IDC_CONTACTS      1161
@@ -120,9 +126,9 @@
 
 #ifdef APSTUDIO_INVOKED
 #ifndef APSTUDIO_READONLY_SYMBOLS
-#define _APS_NEXT_RESOURCE_VALUE 132
+#define _APS_NEXT_RESOURCE_VALUE 135
 #define _APS_NEXT_COMMAND_VALUE  32771
-#define _APS_NEXT_CONTROL_VALUE  1206
+#define _APS_NEXT_CONTROL_VALUE  1209
 #define _APS_NEXT_SYMED_VALUE    101
 #endif
 #endif

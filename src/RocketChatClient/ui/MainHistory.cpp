@@ -76,6 +76,74 @@ int CALLBACK CollectFont(const LOGFONT* font, const TEXTMETRIC*, DWORD type, LPA
     }
 }
 
+// 嵌入仓库原文，即使便携版缺少附带目录，也可离线查看许可和第三方清单。
+CString LicenseText(UINT id)
+{
+    const auto module = AfxGetResourceHandle();
+    const auto resource = ::FindResource(module, MAKEINTRESOURCE(id), RT_RCDATA);
+    const auto bytes = resource ? static_cast<const char*>(::LockResource(::LoadResource(module, resource))) : nullptr;
+    if (!bytes)
+        return L"未找到内置声明，请查看安装目录中的 LICENSE.txt 和 NOTICE.txt。";
+    CString text(Utf8ToWide(std::string(bytes, ::SizeofResource(module, resource))).c_str());
+    text.Replace(L"\r\n", L"\n");
+    text.Replace(L"\n", L"\r\n");
+    return text;
+}
+
+class CLicensesDlg final : public CDialogEx
+{
+public:
+    explicit CLicensesDlg(CWnd* owner) : CDialogEx(IDD_LICENSES, owner) {}
+
+private:
+    BOOL OnInitDialog() override
+    {
+        CDialogEx::OnInitDialog();
+        Theme::Apply(*this);
+        CenterWindow();
+        const auto text =
+            LicenseText(IDR_CLIENT_LICENSE) + L"\r\n第三方组件与资源\r\n\r\n" + LicenseText(IDR_THIRD_PARTY_NOTICE);
+        SetDlgItemText(IDC_LICENSE_TEXT, text);
+        GetDlgItem(IDOK)->SetFocus();
+        return FALSE;
+    }
+
+    afx_msg void OnOpenFolder()
+    {
+        std::wstring path(32768, L'\0');
+        const auto length = ::GetModuleFileNameW(nullptr, path.data(), static_cast<DWORD>(path.size()));
+        if (length && length < path.size())
+        {
+            path.resize(length);
+            path.replace(path.rfind(L'\\') + 1, std::wstring::npos, L"licenses");
+            if (::GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES &&
+                reinterpret_cast<INT_PTR>(
+                    ::ShellExecuteW(m_hWnd, L"explore", path.c_str(), nullptr, nullptr, SW_SHOWNORMAL)) > 32)
+                return;
+        }
+        MessageBox(L"无法打开程序目录下的 licenses 文件夹，请检查安装文件是否完整。");
+    }
+
+    afx_msg HBRUSH OnCtlColor(CDC* dc, CWnd* child, UINT type)
+    {
+        return Theme::ControlColor(dc, type, CDialogEx::OnCtlColor(dc, child, type));
+    }
+
+    afx_msg void OnDraw(NMHDR* header, LRESULT* result)
+    {
+        *result = Theme::DrawButton(*reinterpret_cast<NMCUSTOMDRAW*>(header));
+    }
+
+    DECLARE_MESSAGE_MAP()
+};
+
+BEGIN_MESSAGE_MAP(CLicensesDlg, CDialogEx)
+    ON_WM_CTLCOLOR()
+    ON_BN_CLICKED(IDC_LICENSE_FOLDER, &CLicensesDlg::OnOpenFolder)
+    ON_NOTIFY(NM_CUSTOMDRAW, IDOK, &CLicensesDlg::OnDraw)
+    ON_NOTIFY(NM_CUSTOMDRAW, IDC_LICENSE_FOLDER, &CLicensesDlg::OnDraw)
+END_MESSAGE_MAP()
+
 class CSettingsDlg final : public CDialogEx
 {
 public:
@@ -172,6 +240,11 @@ private:
 
     BOOL OnCommand(WPARAM wp, LPARAM lp) override
     {
+        if (LOWORD(wp) == IDC_SHOW_LICENSES)
+        {
+            CLicensesDlg(this).DoModal();
+            return TRUE;
+        }
         if (LOWORD(wp) == IDC_AUTO_THEME)
         {
             for (int id : {IDC_DAY_TIME, IDC_DAY_MINUTE, IDC_NIGHT_TIME, IDC_NIGHT_MINUTE})
@@ -301,6 +374,7 @@ BEGIN_MESSAGE_MAP(CSettingsDlg, CDialogEx)
     ON_WM_DRAWITEM()
     ON_NOTIFY_RANGE(NM_CUSTOMDRAW, IDOK, IDCANCEL, &CSettingsDlg::OnDraw)
     ON_NOTIFY_RANGE(NM_CUSTOMDRAW, IDC_PICK_DIR, IDC_PICK_DIR, &CSettingsDlg::OnDraw)
+    ON_NOTIFY_RANGE(NM_CUSTOMDRAW, IDC_SHOW_LICENSES, IDC_SHOW_LICENSES, &CSettingsDlg::OnDraw)
     ON_NOTIFY_RANGE(NM_CUSTOMDRAW, IDC_CONVERT_CACHE, IDC_CONVERT_CACHE, &CSettingsDlg::OnDraw)
     ON_NOTIFY_RANGE(NM_CUSTOMDRAW, IDC_AUTO_THEME, IDC_AUTO_THEME, &CSettingsDlg::OnDraw)
     ON_NOTIFY_RANGE(NM_CUSTOMDRAW, IDC_RECENT_DIRECT, IDC_RECENT_GROUPED, &CSettingsDlg::OnDraw)

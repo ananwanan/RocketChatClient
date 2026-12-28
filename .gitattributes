@@ -12,5 +12,6 @@ src/OfflineDeps.props whitespace=cr-at-eol
 src/RocketChatClient/*.vcxproj* whitespace=cr-at-eol
 third_party/NOTICE.txt whitespace=cr-at-eol
 installer/*.iss whitespace=cr-at-eol
+Build.ps1 whitespace=cr-at-eol
 # 保持源码及许可原始字节，以便在启用 autocrlf 的工作区核对离线校验表。
 third_party/** -text
