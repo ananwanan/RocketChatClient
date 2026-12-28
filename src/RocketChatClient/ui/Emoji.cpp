@@ -1,5 +1,6 @@
 #include "pch.h"
 #include "Emoji.h"
+#include "JoyPixels.h"
 #include "Theme.h"
 #include "MathLayout.h"
 #include <algorithm>
@@ -24,10 +25,6 @@ struct Emoji::Layout
 
 namespace
 {
-const Emoji::Alias aliases[] = {
-#include "../../../third_party/gemoji/aliases.inc"
-};
-
 // AddFontMemResourceEx 只对 GDI 可见，给 DirectWrite 注册同一份 MiSans。
 struct BodyFonts
 {
@@ -65,65 +62,6 @@ struct BodyFonts
 };
 }
 
-std::span<const Emoji::Alias> Emoji::Aliases()
-{
-    return aliases;
-}
-
-void Emoji::Expand(std::wstring& text)
-{
-    if (text.find(L':') == std::wstring::npos)
-        return;
-    std::wstring result;
-    size_t from = 0, fence = 0;
-    for (size_t i = 0; i < text.size(); ++i)
-    {
-        if (text[i] == L'\\' && !fence)
-        {
-            ++i;
-            continue;
-        }
-        if (text[i] == L'\x60')
-        {
-            size_t n = 1;
-            while (i + n < text.size() && text[i + n] == L'\x60')
-                ++n;
-            if (!fence || fence == n)
-                fence = fence ? 0 : n;
-            i += n - 1;
-            continue;
-        }
-        if (fence || text[i] != L':')
-            continue;
-        if (text.compare(i, 3, L"://") == 0)
-        {
-            i = text.find_first_of(L" \r\n\t)>", i);
-            if (i == std::wstring::npos)
-                break;
-            continue;
-        }
-        auto end = text.find(L':', i + 1);
-        if (end == std::wstring::npos)
-            break;
-        const std::wstring_view name(text.data() + i + 1, end - i - 1);
-        auto p =
-            std::lower_bound(std::begin(aliases), std::end(aliases), name, [](const Alias& a, std::wstring_view key) {
-                return a.name < key;
-            });
-        if (p == std::end(aliases) || p->name != name)
-            continue;
-        result.append(text, from, i - from);
-        result += p->value;
-        from = end + 1;
-        i = end;
-    }
-    if (from)
-    {
-        result.append(text, from);
-        text.swap(result);
-    }
-}
-
 UINT32 Emoji::Caret(const Layout& layout, int x, int y)
 {
     BOOL trailing{}, inside{};
@@ -142,9 +80,6 @@ std::shared_ptr<Emoji::Layout> Emoji::Measure(
     size_t quoteLength,
     std::span<const Mention> mentions)
 {
-    auto symbol = [](wchar_t c) {
-        return (c >= 0xd83c && c <= 0xd83e) || (c >= 0x2600 && c <= 0x27bf);
-    };
     if (text.empty())
         return {};
     static ComPtr<IDWriteFactory> factory;
@@ -156,7 +91,7 @@ std::shared_ptr<Emoji::Layout> Emoji::Measure(
     static BodyFonts body(factory.Get());
     auto layout = std::make_shared<Layout>();
     ComPtr<IDWriteTextFormat> format;
-    const bool single = text.size() <= 2 && symbol(text[0]);
+    const bool single = JoyPixels::IsEmoji(text);
     LOGFONT lf{};
     if (auto font = Theme::GetBodyFont())
         font->GetLogFont(&lf);
@@ -170,7 +105,7 @@ std::shared_ptr<Emoji::Layout> Emoji::Measure(
     const float size = static_cast<float>(Theme::ChatPx(MESSAGE_FONT_SIZE));
     if (FAILED(factory->CreateTextFormat(
             family, embedded, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL,
-            single ? 30.f : size, L"zh-CN", &format)) ||
+            single ? size * 2 : size, L"zh-CN", &format)) ||
         FAILED(
             MathLayout::CreateLayout(
                 factory.Get(), format.Get(), text, formulas, static_cast<float>(wrap - 2), &layout->run)))
@@ -183,15 +118,7 @@ std::shared_ptr<Emoji::Layout> Emoji::Measure(
     }
     for (const auto& mention : mentions)
         layout->mentions.push_back({static_cast<UINT32>(mention.start), static_cast<UINT32>(mention.length)});
-    for (UINT32 i = 0; i < text.size(); ++i)
-    {
-        if (!symbol(text[i]))
-            continue;
-        UINT32 n = IS_HIGH_SURROGATE(text[i]) && i + 1 < text.size() && IS_LOW_SURROGATE(text[i + 1]) ? 2 : 1;
-        if (embedded && body.system)
-            layout->run->SetFontCollection(body.system.Get(), {i, n});
-        layout->run->SetFontFamilyName(L"Segoe UI Emoji", DWRITE_TEXT_RANGE{i, n});
-    }
+    JoyPixels::Apply(layout->run.Get(), text, formulas, embedded ? body.system.Get() : nullptr);
     DWRITE_TEXT_METRICS metrics{};
     if (FAILED(layout->run->GetMetrics(&metrics)))
         return {};

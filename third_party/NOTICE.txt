@@ -101,6 +101,20 @@ Font Awesome Free 6.7.2 — SIL Open Font License 1.1 (font)
   https://github.com/FortAwesome/Font-Awesome/tree/6.7.2
   licenses/fontawesome-free-6.7.2.txt
 
+JoyPixels emoji-toolkit 11.0.0 — MIT (non-artwork only)
+  Copyright (c) JoyPixels Inc.
+  https://registry.npmjs.org/emoji-toolkit/-/emoji-toolkit-11.0.0.tgz
+  joypixels-11.0.0/aliases.inc and sprites.inc are generated from emoji.json.
+  licenses/joypixels-11.0.0.md and licenses/joypixels-MIT.txt
+  No JoyPixels 11 artwork is distributed.
+
+EmojiOne 2.2.7 artwork by EmojiOne — CC BY 4.0
+  https://registry.npmjs.org/emojione/-/emojione-2.2.7.tgz
+  https://creativecommons.org/licenses/by/4.0/
+  joypixels-11.0.0/emojione-2.2.7.bin concatenates unmodified PNG images
+  from assets/png/ for embedding. Images are scaled for display.
+  licenses/emojione-2.2.7.md
+
 GitHub gemoji — MIT
   gemoji/aliases.inc (Unicode and alias data with Rocket.Chat additions)
   https://github.com/github/gemoji/tree/fadaeaf1f1a9be82b321316a6c5502e43138b2f6

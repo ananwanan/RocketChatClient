@@ -15,6 +15,9 @@ HRESULT CreateLayout(
     float width,
     IDWriteTextLayout** result) noexcept;
 
+/// 仅供内嵌对象在同步绘制回调期间借用，其他时间返回空。
+ID2D1RenderTarget* DrawingTarget() noexcept;
+
 /// 在当前绘制批次中用正文画刷绘制文本、彩色字形与内嵌公式。
 void DrawTextLayout(ID2D1RenderTarget* target, D2D1_POINT_2F origin, IDWriteTextLayout* layout, ID2D1Brush* ink);
 }

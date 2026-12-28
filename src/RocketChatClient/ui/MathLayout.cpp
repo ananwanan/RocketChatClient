@@ -344,6 +344,11 @@ HRESULT MathLayout::CreateLayout(
     }
 }
 
+ID2D1RenderTarget* MathLayout::DrawingTarget() noexcept
+{
+    return paint.target;
+}
+
 void MathLayout::DrawTextLayout(
     ID2D1RenderTarget* target,
     D2D1_POINT_2F origin,

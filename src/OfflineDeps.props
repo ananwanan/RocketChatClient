@@ -2,6 +2,7 @@
 <Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <PropertyGroup>
     <RocketVendor>$(MSBuildThisFileDirectory)..\third_party\</RocketVendor>
+    <JoyPixelsData>$(RocketVendor)joypixels-11.0.0</JoyPixelsData>
     <RocketMicroTeX>$(RocketVendor)microtex-0e3707f6\</RocketMicroTeX>
     <MicroTeXIncludes>$(RocketMicroTeX)src;$(RocketVendor)tinyxml2-11.0.0</MicroTeXIncludes>
     <MicroTeXDefines>BUILD_WIN32;_HAS_STD_BYTE=0;_CRT_SECURE_NO_WARNINGS</MicroTeXDefines>
@@ -13,6 +14,9 @@
     <ClCompile>
       <AdditionalIncludeDirectories>$(RocketVendor)lodepng-20261207;$(RocketVendor)stb_image_resize-2.53;$(RocketVendor)clay-0.14;$(RocketVendor)nanosvg-239e102e;$(RocketVendor)json-3.12.0\include;$(RocketVendor)spdlog-1.17.0\include;$(RocketVendor)fmt-12.2.1\include;$(RocketVendor)sqlite3;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
+    <ResourceCompile>
+      <AdditionalIncludeDirectories>$(JoyPixelsData);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ResourceCompile>
   </ItemDefinitionGroup>
   <!-- 两个工程使用各自的 CRT 与中间目录。只收录 MicroTeX 的核心、内建排版表和 GDI+ 后端。 -->
   <ItemGroup>

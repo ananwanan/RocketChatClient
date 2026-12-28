@@ -2,6 +2,7 @@
 #include "EmojiPicker.h"
 #include "ChatLayout.h"
 #include "Emoji.h"
+#include "JoyPixels.h"
 #include "Theme.h"
 #include "resource.h"
 #include <algorithm>
@@ -84,8 +85,8 @@ void CEmojiPicker::Open(CWnd& owner, CWnd& button, Callback insert)
             DestroyWindow();
             return;
         }
-        m_search.LimitText(64);
-        m_search.SetCueBanner(L"输入表情或短码，如 smile", TRUE);
+        m_search.LimitText(128);
+        m_search.SetCueBanner(L"搜索表情或 JoyPixels 短码，如 smile", TRUE);
         if (m_hint.Create(this, TTS_ALWAYSTIP | TTS_NOPREFIX))
             m_hint.SetDelayTime(TTDT_INITIAL, 400);
         ::SetWindowSubclass(button.m_hWnd, EmojiButton, 1, reinterpret_cast<DWORD_PTR>(m_hWnd));
@@ -575,6 +576,8 @@ void CEmojiPicker::Paint()
                 target->FillRoundedRectangle(D2D1::RoundedRect(area, 8.f, 8.f), ink.Get());
                 ink->SetColor(color(Theme::Ink));
             }
+            if (JoyPixels::Draw(target.Get(), text, area, float(ChatPx(27))))
+                return;
             target->DrawText(
                 text.data(), static_cast<UINT32>(text.size()), format.Get(), area, ink.Get(),
                 D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT | D2D1_DRAW_TEXT_OPTIONS_CLIP);

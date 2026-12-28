@@ -40,7 +40,7 @@ private:
         int top = 0;
     };
 
-    // 字符串均来自常量分类表或 gemoji，不引用编辑框的临时文本。
+    // 字符串均来自常量分类表或离线短码表，不引用编辑框的临时文本。
     std::vector<std::wstring_view> m_recent;
     std::vector<Cell> m_cells;
     std::vector<Section> m_sections;

@@ -1,6 +1,7 @@
 #include "pch.h"
 #include "Theme.h"
 #include "MainDlg.h"
+#include "JoyPixels.h"
 #include "TextConv.h"
 #include "app/Desktop.h"
 #include "core/util/CacheKey.h"
@@ -134,6 +135,7 @@ BOOL CMainDlg::OnInitDialog()
 {
     CDialogEx::OnInitDialog();
     Theme::Apply(*this);
+    JoyPixels::LoadPack(CConfig::Instance().GetConfigFilePath());
     m_box->hwnd = m_hWnd;
     auto icon = AfxGetApp()->LoadIcon(IDR_MAINFRAME);
     SetIcon(icon, TRUE);
@@ -343,6 +345,12 @@ void CMainDlg::OnTimer(UINT_PTR id)
     if (m_closing)
         return;
     const auto now = GetTickCount64();
+    if (JoyPixels::TakePack())
+    {
+        m_view.RefreshTheme(true);
+        if (m_emojiPicker.GetSafeHwnd())
+            m_emojiPicker.Invalidate(FALSE);
+    }
     if (m_preferences.autoTheme && IsWindowEnabled() && !m_menuOpen)
         CheckSchedule();
     if (now >= m_nextCleanup)

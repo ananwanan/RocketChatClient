@@ -53,6 +53,9 @@ int RunLayoutTests();
 /// 公式定界、内嵌排版和回退用例。
 int RunLatexTests();
 
+/// 表情短码、图片及布局测试。
+int RunEmojiTests();
+
 namespace
 {
 
@@ -150,12 +153,15 @@ int main()
     std::printf("[test_latex]\n");
     const int latexFailures = RunLatexTests();
 
+    std::printf("[test_emoji]\n");
+    const int emojiFailures = RunEmojiTests();
+
     const int total = testutil::AssertionCount();
     const int failed = testutil::FailureCount();
     std::printf(
-        "\n汇总：%d 条断言，%d 条失败（json:%d logger:%d config:%d credstore:%d httpclient:%d api:%d pager:%d tray:%d latex:%d image:%d layout:%d history:%d）\n",
+        "\n汇总：%d 条断言，%d 条失败（json:%d logger:%d config:%d credstore:%d httpclient:%d api:%d pager:%d tray:%d latex:%d image:%d layout:%d history:%d emoji:%d）\n",
         total, failed, jsonFailures, loggerFailures, configFailures, credstoreFailures, httpFailures, apiFailures,
-        pagerFailures, trayFailures, latexFailures, imageFailures, layoutFailures, historyFailures);
+        pagerFailures, trayFailures, latexFailures, imageFailures, layoutFailures, historyFailures, emojiFailures);
 
     return failed == 0 ? 0 : 1;
 }

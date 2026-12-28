@@ -110,6 +110,9 @@
       <SDLCheck>false</SDLCheck>
       <PreprocessorDefinitions>SQLITE_THREADSAFE=1;SQLITE_ENABLE_FTS5;SQLITE_OMIT_LOAD_EXTENSION;SQLITE_TEMP_STORE=3;SQLITE_DQS=0;_CRT_SECURE_NO_WARNINGS;_CRT_NONSTDC_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
+    <ClCompile Include="test_emoji.cpp">
+      <LanguageStandard>stdcpp20</LanguageStandard>
+    </ClCompile>
     <ClCompile Include="test_latex.cpp" />
     <ClCompile Include="..\RocketChatClient\core\util\Latex.cpp">
       <ObjectFileName>$(IntDir)RocketLatex.obj</ObjectFileName>
@@ -124,6 +127,17 @@
     <ClInclude Include="..\RocketChatClient\core\util\ImageCodec.h" />
     <ClCompile Include="..\RocketChatClient\core\util\ImageCodec.cpp">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <PreprocessorDefinitions>$(LodePngDefines);%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+    <ResourceCompile Include="..\RocketChatClient\JoyPixels.rc" />
+    <ClInclude Include="..\RocketChatClient\ui\JoyPixels.h" />
+    <ClCompile Include="..\RocketChatClient\ui\EmojiData.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <LanguageStandard>stdcpp20</LanguageStandard>
+    </ClCompile>
+    <ClCompile Include="..\RocketChatClient\ui\JoyPixels.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <LanguageStandard>stdcpp20</LanguageStandard>
       <PreprocessorDefinitions>$(LodePngDefines);%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
     <ClCompile Include="..\RocketChatClient\ui\MathLayout.cpp">

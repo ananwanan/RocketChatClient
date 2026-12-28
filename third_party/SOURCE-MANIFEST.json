@@ -1172,5 +1172,46 @@
     "license_url": "https://raw.githubusercontent.com/nothings/stb_image_resize/72be8edf031995a812fb4779a64abd2421190c2c/LICENSE",
     "license_file": "licenses/stb_image_resize-2.53.txt",
     "license_sha256": "bebfe904b14301657e4e5d655c811d51fd31b97c455b9cc2d8600d6bac6cff63"
+  },
+  {
+    "library": "JoyPixels emoji-toolkit (data only)",
+    "version": "11.0.0",
+    "source_url": "https://registry.npmjs.org/emoji-toolkit/-/emoji-toolkit-11.0.0.tgz",
+    "archive_bytes": 582472,
+    "archive_sha256": "fb31f2e045c565a177812b2acd10ecc74dde894b7a4195a580a659dd93134cbc",
+    "generator": "src/vendor-config/joypixels/generate.py",
+    "files": [
+      {
+        "file": "joypixels-11.0.0/aliases.inc",
+        "file_bytes": 281522,
+        "file_sha256": "7b33ffbc51c6f823320f5e168eb5ccd4f1706f8fb37d1f4e8b32800d9d9491b3"
+      },
+      {
+        "file": "joypixels-11.0.0/sprites.inc",
+        "file_bytes": 207187,
+        "file_sha256": "8a10077e1ba8ab1bfe739504f82b218dc3c29599958790c7dc79f39e7e10c620"
+      }
+    ],
+    "license": "MIT",
+    "license_file": "licenses/joypixels-11.0.0.md",
+    "license_sha256": "cac82d09fbc768b5bc70bf944b77570de5fb082f2f8ef932ecc7e02c27c92aca"
+  },
+  {
+    "library": "EmojiOne PNG artwork",
+    "version": "2.2.7",
+    "source_url": "https://registry.npmjs.org/emojione/-/emojione-2.2.7.tgz",
+    "archive_bytes": 94196568,
+    "archive_sha256": "5fe002738e6e276f49ac37783799d2feab99a6131fdedccfa56569d745449ae5",
+    "generator": "src/vendor-config/joypixels/generate.py",
+    "files": [
+      {
+        "file": "joypixels-11.0.0/emojione-2.2.7.bin",
+        "file_bytes": 1971393,
+        "file_sha256": "0a43c233639d9ec0d8bbf9ba631881ba1a476749e2c296cc86646d3e8950c084"
+      }
+    ],
+    "license": "CC-BY-4.0",
+    "license_file": "licenses/emojione-2.2.7.md",
+    "license_sha256": "9aaa7c35bd2533a3300dad79c01d0254f464152b273b4f6fa51f38dfb6df0ae4"
   }
 ]

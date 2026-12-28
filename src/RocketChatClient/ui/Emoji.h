@@ -1,5 +1,6 @@
 #pragma once
 #include "core/util/Latex.h"
+#include <windows.h>
 #include <memory>
 #include <span>
 #include <string>
@@ -36,7 +37,7 @@ std::shared_ptr<Layout> Measure(
     const std::vector<Latex::Span>& formulas = {},
     size_t quoteLength = 0,
     std::span<const Mention> mentions = {});
-/// 启用系统彩色字形，目标不可用时返回 false 交回 GDI。
+/// 绘制内嵌表情和系统彩色字形，目标不可用时返回 false 交回 GDI。
 bool Draw(
     const Layout& layout,
     HDC dc,
