@@ -14,6 +14,7 @@
 #include "core/ddp/DdpClient.h"
 #include "core/net/MediaQueue.h"
 #include "core/storage/HistoryStore.h"
+#include "core/storage/DraftStore.h"
 #include "core/util/CConfig.h"
 #include <map>
 #include <set>
@@ -102,6 +103,7 @@ private:
         std::string room, text, reply, edit;
         std::wstring file, label;
         MediaQueue::PreviewPtr clipboard;
+        UINT64 draftVersion = 0;  ///< 仅清除本次实际消费的普通草稿版本。
     };
 
     static bool CopyText(HWND owner, const std::wstring& text);
@@ -304,6 +306,11 @@ private:
     void CancelSearch();
     void Controls();
     void Send();
+    void CaptureDraft();
+    void QueueDraft(const std::string& room, std::string text);
+    void FlushDrafts();
+    void FinishDraft(const Pending& pending);
+    void RestoreDrafts(const DraftStore::Result& result);
     void Submit(Pending pending);
     void Complete(const Pending& pending, const Action& result);
     void Upload(const std::wstring& path, bool dump);
@@ -369,6 +376,7 @@ private:
     MediaQueue m_images, m_files, m_thumbnails;
     DdpClient m_ddp;
     HistoryStore m_store;
+    DraftStore m_draftStore;
     bool m_persistent = false, m_canPersist = false, m_cacheBusy = true;
     bool m_localSearch = false, m_denied = false;
     UINT64 m_previewTicket = 0;
@@ -393,6 +401,17 @@ private:
     std::vector<std::string> m_earlyDeleted;
     std::string m_term;
     std::map<std::string, Draft> m_drafts;
+
+    struct SavedDraft
+    {
+        std::string text;
+        UINT64 version = 0;
+    };
+
+    std::map<std::string, SavedDraft> m_savedDrafts;
+    std::set<std::string> m_touchedDrafts, m_dirtyDrafts;
+    UINT64 m_draftSequence = 0, m_draftDue = 0;
+    bool m_draftSaveError = false;
     std::map<std::string, std::deque<Pending>> m_failed;
     std::map<std::string, unsigned> m_sending;
     std::map<std::string, UINT64> m_avatarDue, m_profileDue;

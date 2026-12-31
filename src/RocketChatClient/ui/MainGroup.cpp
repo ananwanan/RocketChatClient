@@ -187,6 +187,8 @@ void CMainDlg::ChangeMembership(bool dissolve)
         if (ui.m_room.roomId == room.roomId)
             ui.Switch({});
         ui.m_drafts.erase(room.roomId);
+        ui.QueueDraft(room.roomId, {});
+        ui.FlushDrafts();
         ui.ShowRooms();
         ui.Status(dissolve ? L"群聊已解散" : hide ? L"已关闭多人私聊，成员身份未改变" : L"已退出群聊");
     });

@@ -129,12 +129,93 @@ void CMainDlg::OnComposeChanged()
 {
     if (!m_ready || m_closing)
         return;
+    CaptureDraft();
     // 连续输入只排版最后一份草稿，保留原生编辑框的选区、撤销和输入法状态。
     m_compose.SetTimer(FORMULA_TIMER, 120, nullptr);
     CloseMembers();
     int start, end;
     if (MentionToken(start, end, m_memberFilter))
         m_memberDue = GetTickCount64() + 160;
+}
+
+void CMainDlg::QueueDraft(const std::string& room, std::string text)
+{
+    if (room.empty())
+        return;
+    m_savedDrafts[room] = {std::move(text), ++m_draftSequence};
+    m_touchedDrafts.insert(room);
+    m_dirtyDrafts.insert(room);
+    m_draftDue = GetTickCount64() + 500;
+}
+
+void CMainDlg::CaptureDraft()
+{
+    if (m_room.roomId.empty() || !m_compose.GetSafeHwnd())
+        return;
+    auto& draft = m_drafts[m_room.roomId];
+    auto value = Text(IDC_COMPOSE);
+    if (draft.text == value)
+        return;
+    draft.text = std::move(value);
+    // 编辑、引用与线程模式有服务端目标，不能在下次登录时降级成普通消息。
+    if (draft.mode.empty() && !m_room.encrypted)
+        QueueDraft(m_room.roomId, WideToUtf8(draft.text));
+}
+
+void CMainDlg::FlushDrafts()
+{
+    m_draftDue = 0;
+    auto dirty = std::move(m_dirtyDrafts);
+    m_dirtyDrafts.clear();
+    for (const auto& room : dirty)
+    {
+        const auto& draft = m_savedDrafts.at(room);
+        m_draftStore.Save(
+            room, draft.text, Bind([room, version = draft.version](CMainDlg& ui, const DraftStore::Result& result) {
+                const auto it = ui.m_savedDrafts.find(room);
+                if (it == ui.m_savedDrafts.end() || it->second.version != version)
+                    return;
+                if (!result.success)
+                {
+                    ui.m_dirtyDrafts.insert(room);
+                    ui.m_draftDue = GetTickCount64() + 5000;
+                    if (!ui.m_draftSaveError)
+                        ui.Status(L"草稿保存失败，将自动重试；退出前请复制需要保留的内容", true);
+                    ui.m_draftSaveError = true;
+                }
+                else
+                    ui.m_draftSaveError = false;
+            }));
+    }
+}
+
+void CMainDlg::FinishDraft(const Pending& pending)
+{
+    const auto it = m_savedDrafts.find(pending.room);
+    if (pending.draftVersion && it != m_savedDrafts.end() && it->second.version == pending.draftVersion)
+    {
+        QueueDraft(pending.room, {});
+        FlushDrafts();
+    }
+}
+
+void CMainDlg::RestoreDrafts(const DraftStore::Result& result)
+{
+    for (const auto& [room, text] : result.drafts)
+    {
+        // 即使本次编辑结果为空，也不能让迟到的读取恢复已清空的旧草稿。
+        if (m_touchedDrafts.contains(room))
+            continue;
+        auto& draft = m_drafts[room];
+        if (!draft.mode.empty() || !draft.text.empty() || (room == m_room.roomId && m_room.encrypted))
+            continue;
+        m_savedDrafts[room] = {text, ++m_draftSequence};
+        draft.text = Utf8ToWide(text);
+        if (room == m_room.roomId)
+            Set(IDC_COMPOSE, draft.text);
+    }
+    if (!result.success)
+        Status(L"部分本地草稿无法读取，已保留可恢复内容", true);
 }
 
 void CMainDlg::PositionMembers()
@@ -249,6 +330,9 @@ void CMainDlg::ConfirmImage(Pending p)
     }
     if (!p.text.empty() && !original.empty() && original == Text(IDC_COMPOSE))
     {
+        CaptureDraft();
+        p.draftVersion = m_savedDrafts[p.room].version;
+        FlushDrafts();
         m_drafts[p.room].text.clear();
         Set(IDC_COMPOSE, L"");
     }
@@ -373,6 +457,8 @@ LRESULT CMainDlg::ComposeEdit::WindowProc(UINT message, WPARAM wp, LPARAM lp)
         }
         KillTimer(FORMULA_TIMER);
         auto owner = static_cast<CMainDlg*>(GetParent());
+        if (message == WM_SETTEXT && owner && owner->m_ready && !owner->m_closing)
+            owner->CaptureDraft();
         if (owner && owner->m_ready && !owner->m_closing && owner->m_formulaPreview.SetDraft(owner->Text(IDC_COMPOSE)))
             owner->Layout();
         return result;

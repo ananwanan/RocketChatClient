@@ -212,8 +212,8 @@ void CMainDlg::RunTrayCommand(TrayMenu::Command cmd)
         return SetTrayStatus(cmd);
     case Cmd::Offline:
         if (MessageBox(
-                L"离线会注销当前账号并返回登录页，未发送的草稿和传输任务将丢失。继续吗？", L"离线",
-                MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2) == IDYES &&
+                L"离线会注销当前账号并返回登录页。普通文字草稿会保留，其他编辑状态和文件传输任务不会保留。继续吗？",
+                L"离线", MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2) == IDYES &&
             !m_closing)
         {
             m_closing = true;

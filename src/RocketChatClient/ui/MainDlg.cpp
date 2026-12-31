@@ -198,6 +198,9 @@ BOOL CMainDlg::OnInitDialog()
     if (!m_preferences.background.empty())
         SetBackground(Utf8ToWide(m_preferences.background), false);
     SendDlgItemMessage(IDC_SEARCH_TERM, EM_SETLIMITTEXT, 512);
+    m_draftStore.Start(
+        session.serverUrl, session.userId,
+        Bind([](CMainDlg& ui, const DraftStore::Result& result) { ui.RestoreDrafts(result); }));
     m_store.Start(session.serverUrl, session.userId, Bind([](CMainDlg& ui, const HistoryStore::Result& result) {
                       ui.m_persistent = result.persistent;
                       ui.m_canPersist = result.canPersist;
@@ -253,6 +256,8 @@ BOOL CMainDlg::OnInitDialog()
 
 void CMainDlg::OnDestroy()
 {
+    CaptureDraft();
+    FlushDrafts();
     m_closing = true;
     m_emojiPicker.Close();
     m_drawer.Close();
@@ -278,6 +283,7 @@ void CMainDlg::OnDestroy()
         m_box->queue.clear();
     }
     m_store.Stop();
+    m_draftStore.Stop();
     m_ddp.Stop();
     m_thumbnails.Stop();
     m_files.Stop();
@@ -346,6 +352,8 @@ void CMainDlg::OnTimer(UINT_PTR id)
     if (m_closing)
         return;
     const auto now = GetTickCount64();
+    if (m_draftDue && now >= m_draftDue)
+        FlushDrafts();
     if (JoyPixels::TakePack())
     {
         m_view.RefreshTheme(true);
@@ -659,8 +667,8 @@ void CMainDlg::Switch(const Channel& next)
     m_emojiPicker.Close();
     ShowDrawer(false);
     m_searchBar = false;
-    if (!m_room.roomId.empty())
-        m_drafts[m_room.roomId].text = Text(IDC_COMPOSE);
+    CaptureDraft();
+    FlushDrafts();
     ++m_epoch;
     ++m_query;
     ResetPreview();
@@ -1037,8 +1045,8 @@ void CMainDlg::OnButton(UINT id)
         return Choose(false, true);
     case IDC_SERVER:
         if (MessageBox(
-                L"将结束当前会话。未发送的草稿、失败队列及正在传输的文件不会保留。继续吗？", L"切换服务器或账号",
-                MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2) == IDYES)
+                L"将结束当前会话。普通文字草稿会保留；编辑、引用、线程回复及文件传输任务不会保留。继续吗？",
+                L"切换服务器或账号", MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2) == IDYES)
         {
             m_closing = true;
             EndDialog(ID_SWITCH);
@@ -1095,6 +1103,7 @@ void CMainDlg::OnButton(UINT id)
         if (!draft.edit.empty())
             Set(IDC_COMPOSE, L"");
         draft = {};
+        CaptureDraft();
         Controls();
         break;
     }
@@ -1127,6 +1136,8 @@ void CMainDlg::OnButton(UINT id)
         queue.pop_front();
         if (choice == IDYES)
             Submit(p);
+        else
+            FinishDraft(p);
         Controls();
         break;
     }
@@ -1140,6 +1151,7 @@ void CMainDlg::Send()
     auto value = Text(IDC_COMPOSE);
     if (Trim(value).empty())
         return;
+    CaptureDraft();
     auto& draft = m_drafts[m_room.roomId];
     Pending p;
     p.room = m_room.roomId;
@@ -1147,6 +1159,11 @@ void CMainDlg::Send()
     p.reply = draft.reply;
     p.edit = draft.edit;
     p.label = CChannelListCtrl::FormatName(m_room);
+    if (draft.mode.empty())
+    {
+        p.draftVersion = m_savedDrafts[p.room].version;
+        FlushDrafts();
+    }
     for (size_t at = 0; (at = p.text.find("\r\n", at)) != std::string::npos;)
         p.text.erase(at, 1);
     draft = {};
@@ -1173,6 +1190,8 @@ void CMainDlg::Submit(Pending p)
 
 void CMainDlg::Complete(const Pending& p, const Action& a)
 {
+    if (a.success)
+        FinishDraft(p);
     if (Invalid(a.sessionInvalid))
         return;
     auto& count = m_sending[p.room];
@@ -1330,6 +1349,8 @@ void CMainDlg::OnContextMenu(CWnd* window, CPoint point)
             return;
         if (m_closing || m_epoch != epoch)
             return;
+        QueueDraft(m_room.roomId, {});
+        FlushDrafts();
         if (action == Quote)
         {
             if (!draft.edit.empty())

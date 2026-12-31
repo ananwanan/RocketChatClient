@@ -149,6 +149,7 @@
     </ClCompile>
     <ClInclude Include="core\storage\AttachmentCache.h" />
     <ClInclude Include="core\storage\HistoryStore.h" />
+    <ClInclude Include="core\storage\DraftStore.h" />
     <ClInclude Include="core\util\CacheKey.h" />
     <ClCompile Include="core\util\Markdown.cpp">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
@@ -158,6 +159,9 @@
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
     </ClCompile>
     <ClCompile Include="core\storage\HistoryStore.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
+    <ClCompile Include="core\storage\DraftStore.cpp">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
     </ClCompile>
     <ClCompile Include="..\..\third_party\sqlite3\sqlite3.c">

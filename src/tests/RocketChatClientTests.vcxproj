@@ -96,6 +96,8 @@
   <ItemGroup>
     <ClCompile Include="test_main.cpp" />
     <ClCompile Include="test_history.cpp" />
+    <ClCompile Include="test_draftstore.cpp" />
+    <ClCompile Include="..\RocketChatClient\core\storage\DraftStore.cpp" />
     <ClCompile Include="..\RocketChatClient\core\storage\AttachmentCache.cpp">
       <LanguageStandard>stdcpp20</LanguageStandard>
     </ClCompile>

@@ -27,6 +27,9 @@ int RunConfigTests();
 /// 验证内存与持久化消息缓存的跨会话导出。
 int RunHistoryTests();
 
+/// 验证持久化草稿恢复、账号隔离、失败保护及关闭排空。
+int RunDraftStoreTests();
+
 /// \brief 运行 CredentialStore 相关测试（里程碑 B2），返回该套件的失败断言数。
 int RunCredentialStoreTests();
 
@@ -125,6 +128,9 @@ int main()
     std::printf("[test_history]\n");
     const int historyFailures = RunHistoryTests();
 
+    std::printf("[test_draftstore]\n");
+    const int draftFailures = RunDraftStoreTests();
+
     std::printf("[test_credstore]\n");
     const int credstoreFailures = RunCredentialStoreTests();
 
@@ -164,9 +170,10 @@ int main()
     const int total = testutil::AssertionCount();
     const int failed = testutil::FailureCount();
     std::printf(
-        "\n汇总：%d 条断言，%d 条失败（json:%d logger:%d config:%d credstore:%d httpclient:%d api:%d pager:%d tray:%d latex:%d image:%d layout:%d history:%d emoji:%d）\n",
+        "\n汇总：%d 条断言，%d 条失败（json:%d logger:%d config:%d credstore:%d httpclient:%d api:%d pager:%d tray:%d latex:%d image:%d layout:%d history:%d emoji:%d drafts:%d）\n",
         total, failed, jsonFailures, loggerFailures, configFailures, credstoreFailures, httpFailures, apiFailures,
-        pagerFailures, trayFailures, latexFailures, imageFailures, layoutFailures, historyFailures, emojiFailures);
+        pagerFailures, trayFailures, latexFailures, imageFailures, layoutFailures, historyFailures, emojiFailures,
+        draftFailures);
 
     return failed == 0 ? 0 : 1;
 }

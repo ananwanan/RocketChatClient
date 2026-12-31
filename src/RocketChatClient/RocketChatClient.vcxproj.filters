@@ -209,10 +209,12 @@
     <ClCompile Include="core\util\Latex.cpp"><Filter>Sources\core\util</Filter></ClCompile>
     <ClInclude Include="core\storage\AttachmentCache.h"><Filter>Headers\core\storage</Filter></ClInclude>
     <ClInclude Include="core\storage\HistoryStore.h"><Filter>Headers\core\storage</Filter></ClInclude>
+    <ClInclude Include="core\storage\DraftStore.h"><Filter>Headers\core\storage</Filter></ClInclude>
     <ClInclude Include="core\util\CacheKey.h"><Filter>Headers\core\util</Filter></ClInclude>
     <ClCompile Include="core\util\Markdown.cpp"><Filter>Sources\core\util</Filter></ClCompile>
     <ClCompile Include="core\storage\AttachmentCache.cpp"><Filter>Sources\core\storage</Filter></ClCompile>
     <ClCompile Include="core\storage\HistoryStore.cpp"><Filter>Sources\core\storage</Filter></ClCompile>
+    <ClCompile Include="core\storage\DraftStore.cpp"><Filter>Sources\core\storage</Filter></ClCompile>
     <ClCompile Include="..\..\third_party\sqlite3\sqlite3.c"><Filter>Third Party\SQLite</Filter></ClCompile>
     <ClCompile Include="..\..\third_party\cmark-gfm-0.29.0.gfm.14\src\arena.c"><Filter>Third Party\cmark-gfm</Filter></ClCompile>
     <ClCompile Include="..\..\third_party\cmark-gfm-0.29.0.gfm.14\src\blocks.c"><Filter>Third Party\cmark-gfm</Filter></ClCompile>
