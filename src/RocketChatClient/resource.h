@@ -106,6 +106,8 @@
 #define IDC_SHOW_LICENSES         1206
 #define IDC_LICENSE_TEXT          1207
 #define IDC_LICENSE_FOLDER        1208
+#define IDC_CONTEXT_BACK          1209
+#define IDC_CONTEXT_RELOAD        1210
 
 #define IDC_CHATS         1160
 #define IDC_CONTACTS      1161
@@ -129,7 +131,7 @@
 #ifndef APSTUDIO_READONLY_SYMBOLS
 #define _APS_NEXT_RESOURCE_VALUE 135
 #define _APS_NEXT_COMMAND_VALUE  32771
-#define _APS_NEXT_CONTROL_VALUE  1209
+#define _APS_NEXT_CONTROL_VALUE  1211
 #define _APS_NEXT_SYMED_VALUE    101
 #endif
 #endif

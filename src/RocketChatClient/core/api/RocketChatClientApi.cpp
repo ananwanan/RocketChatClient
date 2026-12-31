@@ -23,6 +23,7 @@
 #include <algorithm>
 #include <climits>
 #include <exception>
+#include <stdexcept>
 #include <map>
 #include <set>
 #include "core/model/Timestamp.h"
@@ -1943,6 +1944,194 @@ void RocketChatClientApi::Search(
         "/chat.search?roomId=" + Escape(room) + "&searchText=" + Escape(term) +
             "&count=50&offset=" + std::to_string(offset),
         false, done);
+}
+
+namespace
+{
+bool ReadContextResponse(const AuthedRequestOutcome& response, ChannelHistoryOutcome& out, Json& body)
+{
+    out.sessionInvalid = response.sessionInvalid;
+    out.httpStatusCode = response.response.result == HttpResult::Ok ? response.response.statusCode : 0;
+    out.serverTimeMs = response.response.serverTimeMs;
+    if (!response.success || response.sessionInvalid)
+    {
+        out.message = response.message.empty() ? "无法读取消息上下文" : response.message;
+        return false;
+    }
+    body = Json::parse(response.response.body, nullptr, false);
+    if (!body.is_object() || !Flag(body, "success") || IsApiBusinessError(body))
+    {
+        out.message = ExtractServerMessage(response.response.body);
+        if (out.message.empty())
+            out.message = "消息上下文响应无效或服务器拒绝访问";
+        return false;
+    }
+    return true;
+}
+}
+
+struct RocketChatClientApi::ContextRequest
+{
+    Channel room;
+    std::string server, user, anchorId;
+    long long anchorTime = 0;
+    int count = 20;
+    std::map<std::string, Message> messages;
+    ChannelHistoryCallback done;
+
+    bool Current(const SessionInfo& session, ChannelHistoryOutcome& out) const
+    {
+        if (session.loggedIn && session.serverUrl == server && session.userId == user)
+            return true;
+        out.sessionInvalid = !session.loggedIn;
+        out.message = "登录会话已变化，请重新定位消息";
+        return false;
+    }
+};
+
+void RocketChatClientApi::MessageContext(
+    const Channel& room,
+    const std::string& messageId,
+    int countEachSide,
+    ChannelHistoryCallback callback)
+{
+    if (!callback)
+        return;
+    ChannelHistoryOutcome out;
+    if (room.roomId.empty() || messageId.empty() || room.encrypted ||
+        (room.type != Channel::TYPE_PUBLIC && room.type != Channel::TYPE_PRIVATE && room.type != Channel::TYPE_DIRECT))
+    {
+        out.message = "消息或会话信息无效，无法查看上下文";
+        callback(out);
+        return;
+    }
+    const auto session = GetSession();
+    if (!session.loggedIn)
+    {
+        out.sessionInvalid = true;
+        out.message = "请先登录后查看消息上下文";
+        callback(out);
+        return;
+    }
+    auto request = std::make_shared<ContextRequest>();
+    request->room = room;
+    request->server = session.serverUrl;
+    request->user = session.userId;
+    request->anchorId = messageId;
+    request->count = countEachSide <= 0 ? 20 : (std::min)(countEachSide, 100);
+    request->done = std::move(callback);
+    AuthedRequest(
+        "GET", "/chat.getMessage?msgId=" + Escape(messageId), {},
+        [this, request](const AuthedRequestOutcome& response) {
+            ChannelHistoryOutcome result;
+            Json body;
+            const bool validResponse = ReadContextResponse(response, result, body);
+            if (!request->Current(GetSession(), result) || !validResponse)
+                return request->done(result);
+            const auto item = body.find("message");
+            if (item == body.end() || !item->is_object())
+            {
+                result.message = "原消息不存在或已不可访问";
+                return request->done(result);
+            }
+            Message anchor;
+            try
+            {
+                anchor = Message::FromJson(*item);
+            }
+            catch (...)
+            {
+                result.message = "原消息格式无效";
+                return request->done(result);
+            }
+            if (anchor.messageId != request->anchorId || anchor.roomId != request->room.roomId ||
+                anchor.timestampMs <= 0 || anchor.removed || anchor.encrypted || Flag(*item, "_hidden"))
+            {
+                result.message = "原消息已删除、不可访问或不属于当前会话";
+                return request->done(result);
+            }
+            request->anchorTime = anchor.timestampMs;
+            request->messages.emplace(anchor.messageId, std::move(anchor));
+            FetchContextSide(request, false);
+        });
+}
+
+void RocketChatClientApi::FetchContextSide(std::shared_ptr<ContextRequest> request, bool newer)
+{
+    ChannelHistoryOutcome stale;
+    if (!request->Current(GetSession(), stale))
+        return request->done(stale);
+    const std::string endpoint =
+        request->room.type == Channel::TYPE_PRIVATE ? "/groups.messages"
+        : request->room.type == Channel::TYPE_DIRECT
+            ? "/im.messages"
+            : "/channels.messages";
+    // 4.8 的 history 固定倒序；messages 的正序查询才能取紧邻原消息的后文。
+    // parseJsonQuery 使用 EJSON.parse，$date 必须传毫秒。im.messages 只保留 sort.ts，
+    // 因此时间边界包含同毫秒邻居，锚点单独保留，不靠不稳定的同时间 ID 排序定位。
+    const Json query = {
+        {"ts", {{newer ? "$gte" : "$lte", {{"$date", request->anchorTime}}}}},
+        {"_id", {{"$ne", request->anchorId}}},
+        {"_hidden", {{"$ne", true}}},
+        {"t", {{"$nin", Json::array({"rm", "e2e"})}}}};
+    const Json sort = {{"ts", newer ? 1 : -1}};
+    const std::string path =
+        endpoint + "?roomId=" + Escape(request->room.roomId) + "&count=" + std::to_string(request->count) +
+        "&offset=0&sort=" + Escape(sort.dump()) + "&query=" + Escape(query.dump());
+    AuthedRequest("GET", path, {}, [this, request, newer](const AuthedRequestOutcome& response) {
+        ChannelHistoryOutcome result;
+        Json body;
+        const bool validResponse = ReadContextResponse(response, result, body);
+        if (!request->Current(GetSession(), result) || !validResponse)
+            return request->done(result);
+        const auto items = body.find("messages");
+        if (items == body.end() || !items->is_array() || items->size() > static_cast<size_t>(request->count))
+        {
+            result.message = "消息上下文列表格式无效";
+            return request->done(result);
+        }
+        try
+        {
+            for (const auto& item : *items)
+            {
+                auto message = Message::FromJson(item);
+                if (!item.is_object() || message.messageId.empty() || message.roomId != request->room.roomId ||
+                    message.timestampMs <= 0 || (newer && message.timestampMs < request->anchorTime) ||
+                    (!newer && message.timestampMs > request->anchorTime))
+                    throw std::runtime_error("invalid context boundary");
+                if (message.removed || message.encrypted || Flag(item, "_hidden"))
+                {
+                    if (message.messageId == request->anchorId)
+                        throw std::runtime_error("context anchor no longer available");
+                    continue;
+                }
+                const auto existing = request->messages.find(message.messageId);
+                if (existing != request->messages.end())
+                {
+                    if (existing->second.timestampMs != message.timestampMs)
+                        throw std::runtime_error("inconsistent context timestamp");
+                    if (message.messageId == request->anchorId || existing->second.updatedMs >= message.updatedMs)
+                        continue;
+                }
+                request->messages[message.messageId] = std::move(message);
+            }
+        }
+        catch (...)
+        {
+            result.message = "消息上下文内容无效或不属于当前会话";
+            return request->done(result);
+        }
+        if (!newer)
+            return FetchContextSide(request, true);
+        for (auto& [id, message] : request->messages)
+            result.messages.push_back(std::move(message));
+        std::sort(result.messages.begin(), result.messages.end(), [](const Message& a, const Message& b) {
+            return a.timestampMs != b.timestampMs ? a.timestampMs > b.timestampMs : a.messageId > b.messageId;
+        });
+        result.success = true;
+        result.message = "OK";
+        request->done(result);
+    });
 }
 
 void RocketChatClientApi::Delta(const std::string& path, bool sync, ChannelHistoryCallback done)

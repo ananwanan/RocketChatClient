@@ -159,7 +159,7 @@ CMainDlg::PaneState CMainDlg::Panes() const
     const auto failed = m_failed.find(id);
     return {
         chat,
-        chat && (m_searchBar || m_search),
+        chat && !m_context && (m_searchBar || m_search),
         m_search,
         chat && !m_search && failed != m_failed.end() && !failed->second.empty(),
         chat && !m_search && draft != m_drafts.end() && !draft->second.mode.empty(),
@@ -253,15 +253,18 @@ void CMainDlg::Layout()
     int icon = end - 12;
     for (int id : {IDC_ROOM_DRAWER, IDC_ROOM_INFO, IDC_ROOM_FILES, IDC_TOGGLE_SEARCH})
     {
-        const bool visible = room && !find && (id != IDC_ROOM_INFO || singleDirect);
+        const bool visible = room && !find && !m_context && (id != IDC_ROOM_INFO || singleDirect);
         if (visible)
             icon -= Theme::ChatPx(35);
         place(id, icon, head.CenterPoint().y - 17, 34, 34, visible);
     }
     const int titleLeft = x + Theme::ChatPx(17);
+    const int contextReloadWidth = Theme::ChatPx(76), contextBackWidth = Theme::ChatPx(112);
+    const int contextReloadLeft = end - Theme::ChatPx(10) - contextReloadWidth;
+    const int contextBackLeft = contextReloadLeft - Theme::ChatPx(8) - contextBackWidth;
     place(
-        IDC_CURRENT_CHANNEL, titleLeft, head.CenterPoint().y - 21, icon - Theme::ChatPx(12) - titleLeft, 42,
-        room && !find);
+        IDC_CURRENT_CHANNEL, titleLeft, head.CenterPoint().y - 21,
+        (m_context ? contextBackLeft - Theme::ChatPx(8) : icon - Theme::ChatPx(12)) - titleLeft, 42, room && !find);
     const auto term = SearchBox(layout.heading, false);
     place(
         IDC_SEARCH_TERM, term.left + 30, term.CenterPoint().y - Theme::ChatPx(9), term.Width() - 38, Theme::ChatPx(19),
@@ -270,6 +273,8 @@ void CMainDlg::Layout()
     place(IDC_LOCAL_SEARCH, end - 148, head.CenterPoint().y - 15, 48, 30, find);
     place(IDC_NEXT_PAGE, end - 95, head.CenterPoint().y - 15, 48, 30, find);
     place(IDC_RETURN_CHAT, end - 42, head.CenterPoint().y - 15, 30, 30, find);
+    place(IDC_CONTEXT_BACK, contextBackLeft, head.CenterPoint().y - 15, contextBackWidth, 30, room && m_context);
+    place(IDC_CONTEXT_RELOAD, contextReloadLeft, head.CenterPoint().y - 15, contextReloadWidth, 30, room && m_context);
 
     const auto& messages = layout.messages;
     const int preview = writable ? m_formulaPreview.Measure(messages.width, messages.height / 2) : 0;
@@ -361,7 +366,7 @@ void CMainDlg::OnPaint()
     {
         dc.FillSolidRect(head.left, head.bottom - 1, head.Width(), 1, Theme::Border);
         dc.FillSolidRect(editor.left, editor.top, editor.Width(), 1, Theme::Border);
-        if (m_searchBar || m_search)
+        if (!m_context && (m_searchBar || m_search))
             search(l.heading, false);
     }
 }
@@ -401,7 +406,8 @@ HBRUSH CMainDlg::OnCtlColor(CDC* dc, CWnd* wnd, UINT type)
 void CMainDlg::OnDrawButton(UINT id, NMHDR* header, LRESULT* result)
 {
     const auto& draw = *reinterpret_cast<NMCUSTOMDRAW*>(header);
-    if (id == IDC_SEND || id == IDC_SEARCH || id == IDC_LOCAL_SEARCH || id == IDC_NEXT_PAGE || id == IDC_RETRY)
+    if (id == IDC_SEND || id == IDC_SEARCH || id == IDC_LOCAL_SEARCH || id == IDC_NEXT_PAGE || id == IDC_RETRY ||
+        id == IDC_CONTEXT_BACK || id == IDC_CONTEXT_RELOAD)
     {
         *result = Theme::DrawButton(draw);
         return;
@@ -486,7 +492,7 @@ bool CMainDlg::SingleDirect() const
 
 void CMainDlg::OnRoomTitle()
 {
-    if (m_closing || m_room.roomId.empty() || m_denied)
+    if (m_closing || m_room.roomId.empty() || m_denied || m_context)
         return;
     if (!SingleDirect())
         return ShowDrawer(true);
@@ -496,6 +502,8 @@ void CMainDlg::OnRoomTitle()
 
 void CMainDlg::OpenSearch()
 {
+    if (m_context)
+        CloseContext();
     ShowDrawer(false);
     if (m_room.roomId.empty())
     {

@@ -49,6 +49,7 @@
 #include <nlohmann/json.hpp>
 
 #include <atomic>
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <map>
@@ -217,6 +218,35 @@ public:
         std::lock_guard<std::mutex> lock(m_stateMutex);
         m_directoryStatus = status;
         m_directoryBody = std::move(body);
+    }
+
+    struct ContextRequest
+    {
+        std::string path, target;
+        std::map<std::string, std::string> query;
+    };
+
+    /// 设置可按时间双向读取的数据集；每次重新配置会清除阶段错误和请求记录。
+    void ControlContext(nlohmann::json anchor, nlohmann::json messages)
+    {
+        std::lock_guard<std::mutex> lock(m_stateMutex);
+        m_contextAnchor = std::move(anchor);
+        m_contextMessages = std::move(messages);
+        m_contextResponses.clear();
+        m_contextRequests.clear();
+    }
+
+    /// 阶段为 anchor、before 或 after；覆盖响应便于模拟权限及结构错误。
+    void ControlContextResponse(const std::string& stage, int status, std::string body)
+    {
+        std::lock_guard<std::mutex> lock(m_stateMutex);
+        m_contextResponses[stage] = {status, std::move(body)};
+    }
+
+    std::vector<ContextRequest> ContextRequests() const
+    {
+        std::lock_guard<std::mutex> lock(m_stateMutex);
+        return m_contextRequests;
     }
 
     /// \brief 更改登录端点接受的密码（模拟管理员改密 → 用旧凭据自动重登将失败）。
@@ -538,6 +568,12 @@ private:
                 ok ? R"({"success":true,"members":[{"username":"wang","name":"小王","_id":"U"},{}],"total":63})"
                    : R"({"success":false})");
         }
+        else if (
+            path == "/api/v1/chat.getMessage" || path == "/api/v1/channels.messages" ||
+            path == "/api/v1/groups.messages" || path == "/api/v1/im.messages")
+        {
+            RouteContext(socket, method, path, target, query, headers);
+        }
         else if (path == "/api/v1/users.list")
         {
             if (!IsValidAuth(headers))
@@ -631,6 +667,69 @@ private:
         else
         {
             Respond(socket, 404, "application/json", MakeJson({{"error", "not found"}}).dump());
+        }
+    }
+
+    void RouteContext(
+        SOCKET& socket,
+        const std::string& method,
+        const std::string& path,
+        const std::string& target,
+        const std::map<std::string, std::string>& query,
+        const std::map<std::string, std::string>& headers)
+    {
+        if (!IsValidAuth(headers))
+            return Respond(socket, 401, "application/json", R"({"success":false})");
+        if (method != "GET")
+            return Respond(socket, 400, "application/json", R"({"success":false})");
+        try
+        {
+            std::lock_guard<std::mutex> lock(m_stateMutex);
+            m_contextRequests.push_back({path, target, query});
+            const bool anchor = path == "/api/v1/chat.getMessage";
+            const auto selector = anchor ? nlohmann::json() : nlohmann::json::parse(query.at("query"));
+            const auto sort = anchor ? nlohmann::json() : nlohmann::json::parse(query.at("sort"));
+            const bool before = !anchor && sort.at("ts") == -1;
+            const std::string stage = anchor ? "anchor" : (before ? "before" : "after");
+            if (const auto failure = m_contextResponses.find(stage); failure != m_contextResponses.end())
+                return Respond(socket, failure->second.first, "application/json", failure->second.second);
+            if (anchor)
+            {
+                if (!m_contextAnchor.is_object() || query.at("msgId") != m_contextAnchor.value("_id", ""))
+                    return Respond(socket, 404, "application/json", R"({"success":false,"error":"not found"})");
+                return Respond(
+                    socket, 200, "application/json",
+                    nlohmann::json({{"success", true}, {"message", m_contextAnchor}}).dump());
+            }
+            const int count = std::stoi(query.at("count"));
+            if (count <= 0 || count > 100 || query.at("offset") != "0" || (sort.at("ts") != 1 && sort.at("ts") != -1))
+                return Respond(socket, 400, "application/json", R"({"success":false,"error":"bad query"})");
+            const auto bound = selector.at("ts").at(before ? "$lte" : "$gte").at("$date").get<long long>();
+            const auto excluded = selector.at("_id").at("$ne").get<std::string>();
+            std::vector<nlohmann::json> rows;
+            for (const auto& row : m_contextMessages)
+            {
+                const auto timestamp = ParseRocketTimestampToEpochMs(row.at("ts"));
+                const auto type = row.value("t", "");
+                if (row.value("rid", "") == query.at("roomId") && row.value("_id", "") != excluded &&
+                    !row.value("_hidden", false) && type != "rm" && type != "e2e" &&
+                    (before ? timestamp <= bound : timestamp >= bound))
+                    rows.push_back(row);
+            }
+            std::stable_sort(rows.begin(), rows.end(), [before](const auto& left, const auto& right) {
+                const auto a = ParseRocketTimestampToEpochMs(left.at("ts"));
+                const auto b = ParseRocketTimestampToEpochMs(right.at("ts"));
+                if (a == b)
+                    return left.at("_id").template get<std::string>() < right.at("_id").template get<std::string>();
+                return before ? a > b : a < b;
+            });
+            if (rows.size() > static_cast<size_t>(count))
+                rows.resize(static_cast<size_t>(count));
+            Respond(socket, 200, "application/json", nlohmann::json({{"success", true}, {"messages", rows}}).dump());
+        }
+        catch (...)
+        {
+            Respond(socket, 400, "application/json", R"({"success":false,"error":"bad context query"})");
         }
     }
 
@@ -1036,6 +1135,9 @@ private:
     std::string m_loginPassword = "secret";  ///< 登录端点接受的密码（可被 ControlSetPassword 更改）
     int m_directoryStatus = 0;
     std::string m_directoryBody;
+    nlohmann::json m_contextAnchor, m_contextMessages;
+    std::map<std::string, std::pair<int, std::string>> m_contextResponses;
+    std::vector<ContextRequest> m_contextRequests;
     int m_tokenSerial = 0;                                  ///< 令牌发放序号
     std::set<std::string> m_roomListFailEndpoints;          ///< 被模拟失败的房间列表端点（C1）
     std::map<std::string, std::string> m_lastHistoryQuery;  ///< 最近一次历史请求的查询参数（C1）
@@ -1201,6 +1303,18 @@ ChannelHistoryOutcome DoGetChannelHistory(
     const HANDLE ev = MakeWaitEvent();
     api.GetChannelHistory(channel, latestEpochSec, count, MakeRecorder(state, ev));
     return WaitOutcome(state, ev, "GetChannelHistory(" + channel.roomId + ")");
+}
+
+ChannelHistoryOutcome DoMessageContext(
+    RocketChatClientApi& api,
+    const Channel& channel,
+    const std::string& id,
+    int count)
+{
+    auto state = std::make_shared<WaitState<ChannelHistoryOutcome>>();
+    const HANDLE ev = MakeWaitEvent();
+    api.MessageContext(channel, id, count, MakeRecorder(state, ev));
+    return WaitOutcome(state, ev, "MessageContext(" + channel.roomId + ")");
 }
 
 /// \brief 读取环境变量（Win32 API，避免 CRT 弃用警告）；未设置返回空串。
@@ -2568,6 +2682,251 @@ void TestGetChannelHistory()
     }
 }
 
+/// 消息定位必须取锚点两侧最近的消息，不能以最新一页冒充附近上下文。
+void TestMessageContext()
+{
+    TestEnv env;
+    TEST_ASSERT(env.Start());
+    if (!env.error.empty())
+        return;
+    using Json = nlohmann::json;
+    constexpr long long base = 1700000000123LL;
+    const std::string id = "anchor + &/?中文";
+    Channel room;
+    room.roomId = "room + &/?中文";
+    room.type = Channel::TYPE_PUBLIC;
+    const auto message = [&](const std::string& key, long long time) {
+        return Json(
+            {{"_id", key},
+             {"rid", room.roomId},
+             {"msg", key + " text"},
+             {"ts", RocketIsoUtc(time)},
+             {"u", {{"_id", "U"}, {"username", "tester"}}}});
+    };
+    auto anchor = message(id, base);
+    anchor["msg"] = "anchor original";
+    const auto fixture = [&] {
+        env.server.ControlContext(
+            anchor,
+            Json::array(
+                {message("old-far", base - 10000), message("old-2", base - 2), message("old-1", base - 1), anchor,
+                 message("new-1", base + 1), message("new-2", base + 2), message("new-far", base + 10000)}));
+    };
+    fixture();
+    auto result = DoMessageContext(env.api, room, id, 2);
+    TEST_ASSERT(!result.success && result.sessionInvalid && result.messages.empty());
+    TEST_ASSERT(DoLogin(env.api, "tester", "secret").status == LoginStatus::Success);
+
+    for (const auto type : {Channel::TYPE_PUBLIC, Channel::TYPE_PRIVATE, Channel::TYPE_DIRECT})
+    {
+        room.type = type;
+        fixture();
+        result = DoMessageContext(env.api, room, id, 2);
+        TEST_ASSERT(result.success && result.messages.size() == 5);
+        std::vector<std::string> ids;
+        for (const auto& item : result.messages)
+            ids.push_back(item.messageId);
+        TEST_ASSERT((ids == std::vector<std::string>{"new-2", "new-1", id, "old-1", "old-2"}));
+        const auto requests = env.server.ContextRequests();
+        TEST_ASSERT_EQ(requests.size(), size_t(3));
+        bool sawBefore = false, sawAfter = false;
+        for (const auto& request : requests)
+        {
+            auto query = request.query;
+            if (request.path == "/api/v1/chat.getMessage")
+            {
+                TEST_ASSERT_EQ(query["msgId"], id);
+                TEST_ASSERT_EQ(query.size(), size_t(1));
+                TEST_ASSERT(request.target.find(id) == std::string::npos);
+                continue;
+            }
+            const auto expected =
+                type == Channel::TYPE_PUBLIC ? "/api/v1/channels.messages"
+                : type == Channel::TYPE_PRIVATE
+                    ? "/api/v1/groups.messages"
+                    : "/api/v1/im.messages";
+            TEST_ASSERT_EQ(request.path, std::string(expected));
+            TEST_ASSERT_EQ(query["roomId"], room.roomId);
+            TEST_ASSERT_EQ(query["count"], std::string("2"));
+            TEST_ASSERT_EQ(query["offset"], std::string("0"));
+            const auto selector = Json::parse(query["query"], nullptr, false);
+            const auto sort = Json::parse(query["sort"], nullptr, false);
+            TEST_ASSERT(selector.is_object() && sort.is_object());
+            if (!selector.is_object() || !sort.is_object())
+                continue;
+            const bool before = sort.value("ts", 0) == -1;
+            sawBefore |= before;
+            sawAfter |= sort.value("ts", 0) == 1;
+            const Json expectedSelector = {
+                {"ts", {{before ? "$lte" : "$gte", {{"$date", base}}}}},
+                {"_id", {{"$ne", id}}},
+                {"_hidden", {{"$ne", true}}},
+                {"t", {{"$nin", {"rm", "e2e"}}}}};
+            TEST_ASSERT(selector == expectedSelector);
+            TEST_ASSERT(request.target.find(room.roomId) == std::string::npos);
+        }
+        TEST_ASSERT(sawBefore && sawAfter);
+    }
+
+    for (const auto count : {0, -3, 1000})
+    {
+        fixture();
+        result = DoMessageContext(env.api, room, id, count);
+        TEST_ASSERT(result.success);
+        for (const auto& request : env.server.ContextRequests())
+            if (request.path != "/api/v1/chat.getMessage")
+            {
+                auto query = request.query;
+                TEST_ASSERT_EQ(query["count"], std::string(count <= 0 ? "20" : "100"));
+            }
+    }
+
+    // 同毫秒的邻居会出现在两侧，去重后仍保留最初核实的完整锚点。
+    auto tie1 = message("tie-1", base), tie2 = message("tie-2", base);
+    env.server.ControlContext(anchor, Json::array({anchor, tie1, tie2}));
+    result = DoMessageContext(env.api, room, id, 3);
+    TEST_ASSERT(result.success && result.messages.size() == 3);
+    auto staleAnchor = anchor;
+    staleAnchor["msg"] = "do not replace anchor";
+    env.server.ControlContextResponse(
+        "before", 200, Json({{"success", true}, {"messages", Json::array({staleAnchor, tie1})}}).dump());
+    env.server.ControlContextResponse(
+        "after", 200, Json({{"success", true}, {"messages", Json::array({tie1, tie2})}}).dump());
+    result = DoMessageContext(env.api, room, id, 3);
+    TEST_ASSERT(result.success && result.messages.size() == 3);
+    int anchors = 0;
+    for (const auto& item : result.messages)
+        if (item.messageId == id)
+        {
+            ++anchors;
+            TEST_ASSERT_EQ(item.text, std::string("anchor original"));
+        }
+    TEST_ASSERT_EQ(anchors, 1);
+
+    fixture();
+    auto removed = message("removed", base - 1), encrypted = message("encrypted", base - 2);
+    auto hidden = message("hidden", base - 3);
+    removed["t"] = "rm";
+    encrypted["t"] = "e2e";
+    hidden["_hidden"] = true;
+    env.server.ControlContextResponse(
+        "before", 200, Json({{"success", true}, {"messages", Json::array({removed, encrypted, hidden})}}).dump());
+    result = DoMessageContext(env.api, room, id, 10);
+    TEST_ASSERT(result.success && result.messages.size() == 4);
+    for (const auto& item : result.messages)
+        TEST_ASSERT(item.messageId != "removed" && item.messageId != "encrypted" && item.messageId != "hidden");
+
+    const auto expectFailure = [&](const std::string& stage, int status, const std::string& body) {
+        fixture();
+        env.server.ControlContextResponse(stage, status, body);
+        const auto outcome = DoMessageContext(env.api, room, id, 2);
+        TEST_ASSERT(!outcome.success && outcome.messages.empty());
+        if (status == 403 || status == 500)
+            TEST_ASSERT_EQ(outcome.httpStatusCode, status);
+    };
+    for (const std::string stage : {"anchor", "before", "after"})
+    {
+        expectFailure(stage, 403, R"({"success":false,"error":"not-allowed"})");
+        expectFailure(stage, 500, R"({"success":false})");
+        expectFailure(stage, 200, R"({"success":false,"error":"business-failure"})");
+        expectFailure(stage, 200, "not-json");
+        expectFailure(stage, 200, R"({"success":"true"})");
+        expectFailure(stage, 200, R"({"success":true})");
+        expectFailure(stage, 200, stage == "anchor" ? Json({{"message", anchor}}).dump() : R"({"messages":[]})");
+    }
+    expectFailure("anchor", 200, R"({"success":true,"message":null})");
+    expectFailure("before", 200, R"({"success":true,"messages":{}})");
+    expectFailure("after", 200, R"({"success":true,"messages":[{},{}]})");
+    fixture();
+    result = DoMessageContext(env.api, room, "missing", 2);
+    TEST_ASSERT(!result.success && result.messages.empty());
+    TEST_ASSERT_EQ(result.httpStatusCode, 404);
+
+    for (const std::string field : {"rid", "_id", "ts", "removed", "encrypted", "_hidden"})
+    {
+        auto bad = anchor;
+        if (field == "rid")
+            bad[field] = "different-room";
+        else if (field == "_id")
+            bad[field] = "different-message";
+        else if (field == "ts")
+            bad[field] = "not-a-date";
+        else if (field == "_hidden")
+            bad[field] = true;
+        else
+            bad["t"] = field == "removed" ? "rm" : "e2e";
+        expectFailure("anchor", 200, Json({{"success", true}, {"message", bad}}).dump());
+    }
+    for (const std::string stage : {"before", "after"})
+    {
+        const bool before = stage == "before";
+        for (const std::string field : {"rid", "_id", "ts", "wrong-side", "anchor-time"})
+        {
+            auto bad = message("bad-neighbor", base + (before ? -1 : 1));
+            if (field == "rid")
+                bad[field] = "different-room";
+            else if (field == "_id")
+                bad[field] = "";
+            else if (field == "ts")
+                bad[field] = "bad-time";
+            else if (field == "wrong-side")
+                bad["ts"] = RocketIsoUtc(base + (before ? 1 : -1));
+            else
+                bad["_id"] = id;
+            expectFailure(stage, 200, Json({{"success", true}, {"messages", Json::array({bad})}}).dump());
+        }
+        const auto excess = Json::array({message("a", base), message("b", base), message("c", base)});
+        expectFailure(stage, 200, Json({{"success", true}, {"messages", excess}}).dump());
+    }
+
+    fixture();
+    auto noRoom = room;
+    noRoom.roomId.clear();
+    TEST_ASSERT(!DoMessageContext(env.api, noRoom, id, 2).success);
+    TEST_ASSERT(!DoMessageContext(env.api, room, "", 2).success);
+    TEST_ASSERT(env.server.ContextRequests().empty());
+    auto state = std::make_shared<WaitState<ChannelHistoryOutcome>>();
+    const HANDLE event = MakeWaitEvent();
+    env.api.MessageContext(room, id, 2, MakeRecorder(state, event));
+    TEST_ASSERT(WaitOutcome(state, event, "MessageContext callback thread").success);
+    TEST_ASSERT(CallbackThreadOf(state) != ::GetCurrentThreadId());
+
+    fixture();
+    env.server.ControlContextResponse("after", 401, R"({"success":false,"error":"logged-out"})");
+    const auto beforeRefresh = env.api.GetSession().authToken;
+    result = DoMessageContext(env.api, room, id, 2);
+    // 业务端点在成功重登后仍拒绝请求，不等于整个会话失效；遵循 SendAuthed 的统一约定。
+    TEST_ASSERT(!result.success && !result.sessionInvalid && result.messages.empty());
+    TEST_ASSERT_EQ(result.httpStatusCode, 401);
+    TEST_ASSERT(!result.message.empty());
+    TEST_ASSERT(env.api.GetSession().loggedIn && env.api.GetSession().authToken != beforeRefresh);
+    const auto rejectedRequests = env.server.ContextRequests();
+    TEST_ASSERT_EQ(rejectedRequests.size(), size_t(4));
+    if (rejectedRequests.size() == 4)
+    {
+        TEST_ASSERT(rejectedRequests[2].target == rejectedRequests[3].target);
+        TEST_ASSERT(Json::parse(rejectedRequests[3].query.at("sort")).at("ts") == 1);
+    }
+    TEST_ASSERT(DoGetMe(env.api).status == MeStatus::Success);
+
+    fixture();
+    env.server.ControlContextResponse("after", 401, R"({"success":false,"error":"logged-out"})");
+    env.server.ControlSetPassword("changed-password");
+    result = DoMessageContext(env.api, room, id, 2);
+    TEST_ASSERT(!result.success && result.sessionInvalid && result.messages.empty());
+    TEST_ASSERT_EQ(result.httpStatusCode, 401);
+    TEST_ASSERT_EQ(env.server.ContextRequests().size(), size_t(3));
+    TEST_ASSERT(!env.api.GetSession().loggedIn);
+
+    env.server.ControlSetPassword("secret");
+    TEST_ASSERT(DoLogin(env.api, "tester", "secret").status == LoginStatus::Success);
+    fixture();
+    env.server.ControlExpireToken();
+    env.server.ControlSetPassword("changed-password");
+    result = DoMessageContext(env.api, room, id, 2);
+    TEST_ASSERT(!result.success && result.sessionInvalid && result.messages.empty());
+}
+
 }  // namespace
 
 /// 真实服务器验收套件（环境变量门控；定义于本文件后部，凭据绝不入库）
@@ -2631,6 +2990,7 @@ int RunApiTests()
     TestGetChannelList();
     TestGetChannelListFailure();
     TestGetChannelHistory();
+    TestMessageContext();
 
     // 真实服务器验收（未设置 ROCKET_LIVE_URL 时自动跳过）
     const int liveFailures = RunLiveServerTests();

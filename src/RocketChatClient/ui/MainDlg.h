@@ -304,6 +304,10 @@ private:
     void ResetPreview();
     bool CanCache() const;
     void CancelSearch();
+    void OpenContext(const std::string& messageId);
+    void CloseContext(bool restore = true);
+    void ApplyContext(const std::vector<Message>& messages, const std::vector<std::string>& removed);
+    const std::vector<Message>& VisibleMessages() const;
     void Controls();
     void Send();
     void CaptureDraft();
@@ -344,6 +348,8 @@ private:
     CChannelListCtrl m_list;
     CMessageListCtrl m_view;
     CMessageListCtrl::ReadingPosition m_returnPosition;
+    CMessageListCtrl::ReadingPosition m_contextReturnPosition;
+    std::set<std::string> m_contextCleared;
     CImageList m_spacing;
     CListBox m_members;
     std::vector<std::string> m_memberNames;
@@ -397,6 +403,12 @@ private:
     long long m_since = 0;
     Channel m_room;
     MessagePager m_pager;
+    MessagePager m_contextPager;
+    bool m_context = false, m_contextLoading = false, m_contextHasPage = false, m_contextWasSearch = false;
+    UINT64 m_contextTicket = 0;
+    std::string m_contextTarget;
+    std::map<std::string, Message> m_contextEdits;
+    std::set<std::string> m_contextDeleted;
     std::vector<Message> m_results;
     std::vector<std::string> m_earlyDeleted;
     std::string m_term;

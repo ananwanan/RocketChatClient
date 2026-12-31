@@ -222,6 +222,7 @@ void CMessageListCtrl::SetEmptyHint(const std::wstring& text)
 void CMessageListCtrl::SetMessages(const std::vector<Message>& oldestFirst, bool loading)
 {
     m_cleared.clear();
+    m_highlightId.clear();
     ClearSelection();
     m_folded.clear();
     m_thumbnails.clear();
@@ -249,6 +250,7 @@ void CMessageListCtrl::ClearScreen()
         m_cleared.insert(row.id);
     ClearSelection();
     m_rows.clear();
+    m_highlightId.clear();
     m_folded.clear();
     m_thumbnails.clear();
     m_scrollPos = 0;
@@ -1108,6 +1110,17 @@ void CMessageListCtrl::DrawRow(CDC* pDC, size_t index, int rowTop, int clientWid
     const RowLayout& row = m_rows[index];
     const auto hdc = pDC->GetSafeHdc();
     const int saved = pDC->SaveDC();
+    const auto highlight = [&](CRect box) {
+        if (row.id != m_highlightId || m_highlightId.empty())
+            return;
+        box.InflateRect(3, 3);
+        CPen outline(PS_SOLID, (std::max)(2, Theme::ChatPx(2)), Theme::Accent);
+        const auto oldPen = ::SelectObject(hdc, outline.GetSafeHandle());
+        const auto oldBrush = ::SelectObject(hdc, ::GetStockObject(NULL_BRUSH));
+        pDC->RoundRect(box, CPoint(kBubbleRadius * 2, kBubbleRadius * 2));
+        ::SelectObject(hdc, oldBrush);
+        ::SelectObject(hdc, oldPen);
+    };
     pDC->SetBkMode(TRANSPARENT);
     pDC->SetTextColor(Theme::Secondary);
     if (m_captionFont.GetSafeHandle())
@@ -1126,6 +1139,7 @@ void CMessageListCtrl::DrawRow(CDC* pDC, size_t index, int rowTop, int clientWid
         CRect rc(kRowSideMargin, bubbleTop, clientWidth - kRowSideMargin, bubbleTop + kSystemRowHeight);
         pDC->DrawText(
             row.text.c_str(), -1, &rc, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
+        highlight(rc);
         pDC->RestoreDC(saved);
         return;
     }
@@ -1205,6 +1219,7 @@ void CMessageListCtrl::DrawRow(CDC* pDC, size_t index, int rowTop, int clientWid
             pDC->DrawText(row.linkAction.c_str(), -1, action, DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX);
         }
     }
+    highlight(bubbleRect);
     pDC->RestoreDC(saved);
 }
 
@@ -1559,6 +1574,33 @@ void CMessageListCtrl::Restore(const ReadingPosition& position)
     }
     UpdateScrollbar();
     Invalidate(FALSE);
+}
+
+bool CMessageListCtrl::FocusMessage(const std::string& id)
+{
+    if (id.empty())
+    {
+        m_highlightId.clear();
+        Invalidate(FALSE);
+        return true;
+    }
+    const auto found = std::find_if(m_rows.begin(), m_rows.end(), [&](const RowLayout& row) { return row.id == id; });
+    if (found == m_rows.end())
+        return false;
+    const size_t index = static_cast<size_t>(found - m_rows.begin());
+    size_t head = index;
+    while (head && Grouped(m_rows[head], &m_rows[head - 1]))
+        --head;
+    m_folded.erase(m_rows[head].id);
+    ClearSelection();
+    RebuildPrefixSums();
+    CRect client;
+    GetClientRect(&client);
+    m_scrollPos = ClampInt(m_prefix[index] + m_rows[index].bubbleY - client.Height() / 3, 0, MaxScroll());
+    m_highlightId = id;
+    UpdateScrollbar();
+    Invalidate(FALSE);
+    return true;
 }
 
 void CMessageListCtrl::ToEnd()

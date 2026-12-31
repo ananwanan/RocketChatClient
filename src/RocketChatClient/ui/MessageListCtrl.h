@@ -40,6 +40,12 @@ public:
     /// 隐藏当前显示的消息，后续同步不恢复；重新进入会话时恢复正常显示。
     void ClearScreen();
 
+    /// 保存清屏隐藏的消息 ID，供临时切换上下文后恢复原会话显示。
+    const std::set<std::string>& ClearedMessages() const { return m_cleared; }
+
+    /// 恢复清屏隐藏的消息 ID；下一次 Update 时应用，不立即更改当前行。
+    void SetClearedMessages(const std::set<std::string>& messages) { m_cleared = messages; }
+
     /// \brief 前插一批更早的消息并保持当前视口位置（上拉分页结果落地）。
     ///        按原首条消息正文的实际位置补偿时间标签及连续发言合并造成的高度变化。
     /// \param oldestFirstOlder 更早的消息（旧→新；均早于现有首行）
@@ -62,6 +68,9 @@ public:
 
     ReadingPosition Remember() const;
     void Restore(const ReadingPosition& position);
+    /// 展开目标所在的连续发言组，将气泡定位至窗口上部并描边。空 ID 只清除描边。
+    /// 返回 false 表示目标尚未加载，原来的位置和描边保持不变。
+    bool FocusMessage(const std::string& id);
 
     /// 切换连续发言的折叠功能，保留阅读位置，关闭时展开全部消息。
     void SetMessageFolding(bool enabled);
@@ -262,6 +271,7 @@ private:
     bool m_messageFolding = false;
     std::set<std::string> m_folded;
     std::set<std::string> m_cleared;
+    std::string m_highlightId;
     int m_lastClientHeight = 0;
     std::map<std::string, MediaQueue::Pixels> m_images;
     std::map<std::string, MediaQueue::PreviewPtr> m_thumbnails;

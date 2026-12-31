@@ -33,8 +33,13 @@
 | 头像与在线状态 | `GET users.info` 按用户 ID 或登录名查询。访问同站 `/avatar/{username}?format=png&size=68`，ImageCodec 在后台生成 34×34 缩略图，缓存失败则显示首字母 |
 | 本地搜索 | 通过 SQLite 查已缓存的会话内容，留空关键词可按时间翻页，搜索词不发送给服务器。完整说明见 [本地缓存](05-离线依赖与消息缓存.md) |
 | 在线搜索 | `GET chat.search` 传 `roomId/searchText/count/offset`。搜索结果与实时会话分开维护 |
+| 搜索上下文 / 引用定位 | `GET chat.getMessage?msgId=…` 核对原消息 ID、房间、可见性和时间，再调用当前房间的 `channels.messages` / `groups.messages` / `im.messages`。通过 EJSON `query` 传 `ts.$lte/$gte` 与毫秒 `$date`，`sort.ts` 分别为 -1 / 1，每侧默认最多 20 条、上限 100，排除锚点 ID 以及隐藏、撤回、加密消息。三次请求任一次失败整体失败，不显示部分上下文；当前 UI 仅定位当前会话中的原消息 |
 | 推送 | 服务器根地址加 `/websocket`。WinHTTP 升级，DDP 1 握手，调用 `login` 的 `resume` 参数复用 REST 令牌。订阅 `stream-room-messages`、`stream-notify-room` 的 `deleteMessage` 及 `stream-notify-user` 的 `rooms-changed/subscriptions-changed/notification` |
 | 容错 | 处理 DDP 的 `ready`、`changed`、`added`、`ping/pong`、EJSON 日期和分片。切换频道退订旧房间。断开后从 1 秒指数退避到 60 秒，重连后补拉增量。令牌变化会重新认证 |
+
+上下文协议核对 Rocket.Chat 4.8.0 的 [单条消息鉴权](https://github.com/RocketChat/Rocket.Chat/blob/4.8.0/apps/meteor/app/lib/server/methods/getSingleMessage.ts)、[公开频道消息](https://github.com/RocketChat/Rocket.Chat/blob/4.8.0/apps/meteor/app/api/server/v1/channels.ts)、[私有群消息](https://github.com/RocketChat/Rocket.Chat/blob/4.8.0/apps/meteor/app/api/server/v1/groups.js)、[私聊消息](https://github.com/RocketChat/Rocket.Chat/blob/4.8.0/apps/meteor/app/api/server/v1/im.ts) 和 [EJSON 查询解析](https://github.com/RocketChat/Rocket.Chat/blob/4.8.0/apps/meteor/app/api/server/helpers/parseJsonQuery.ts)。`history` 固定倒序，不能仅传 `oldest` 代替取最近后文。`im.messages` 只使用 `sort.ts`，同毫秒的服务端顺序不作保证；客户端单独保留锚点，再按 `(ts, id)` 排序去重。
+
+上下文使用独立显示缓冲，不向主 `MessagePager` 合并中间片段，不修改同步时间游标或已读位置。异步请求按房间与请求序号隔离；请求期间的编辑/删除合并到上下文，窗口外新消息继续由普通会话同步处理。结果可写入当前账号允许的本地缓存，但保持主历史连续分页不变。
 
 ## 通知与附件
 

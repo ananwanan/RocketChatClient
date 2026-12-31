@@ -175,6 +175,7 @@
     <ClCompile Include="ui\MainHistory.cpp"><Filter>Sources\ui</Filter></ClCompile>
     <ClCompile Include="ui\MainExport.cpp"><Filter>Sources\ui</Filter></ClCompile>
     <ClCompile Include="ui\MainSync.cpp"><Filter>Sources\ui</Filter></ClCompile>
+    <ClCompile Include="ui\MainContext.cpp"><Filter>Sources\ui</Filter></ClCompile>
     <ClCompile Include="pch.cpp"><Filter>Sources</Filter></ClCompile>
     <ClCompile Include="app\RocketChatClientApp.cpp"><Filter>Sources\app</Filter></ClCompile>
     <ClCompile Include="core\util\CLogger.cpp"><Filter>Sources\core\util</Filter></ClCompile>

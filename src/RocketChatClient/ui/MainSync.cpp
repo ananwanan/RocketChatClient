@@ -209,6 +209,7 @@ void CMainDlg::Apply(const std::vector<Message>& items, const std::vector<std::s
         if (!m_initial && m.removed)
             m_earlyDeleted.push_back(m.messageId);
     }
+    ApplyContext(valid, removed);
     if (!m_initial)
         m_earlyDeleted.insert(m_earlyDeleted.end(), removed.begin(), removed.end());
     if (CanCache())
@@ -258,8 +259,11 @@ void CMainDlg::Apply(const std::vector<Message>& items, const std::vector<std::s
         {
             ++m_query;
             m_searching = m_more = false;
-            m_view.SetEmptyHint(L"消息有变化，请重新搜索");
-            Status(L"消息已更新，请再次点击本地搜索");
+            if (!m_context)
+            {
+                m_view.SetEmptyHint(L"消息有变化，请重新搜索");
+                Status(L"消息已更新，请再次点击本地搜索");
+            }
             Controls();
         }
         bool changed = false;
@@ -286,7 +290,8 @@ void CMainDlg::Apply(const std::vector<Message>& items, const std::vector<std::s
         if (changed || last != m_results.end())
         {
             m_results.erase(last, m_results.end());
-            m_view.Update(m_results, false);
+            if (!m_context)
+                m_view.Update(m_results, false);
         }
     }
     if (!diff.changed)
@@ -459,7 +464,9 @@ void CMainDlg::ResolveMention()
                        if (ui.Invalid(result.sessionInvalid) || !result.success ||
                            !ui.m_view.RememberName(result.user.username, result.user.displayName))
                            return;
-                       if (ui.m_search)
+                       if (ui.m_context)
+                           ui.m_view.Update(ui.m_contextPager.Messages(), false);
+                       else if (ui.m_search)
                            ui.m_view.Update(ui.m_results, false);
                        else
                            ui.Render(ui.m_view.AtEnd());
@@ -537,6 +544,8 @@ void CMainDlg::Profile(const Channel& room)
 
 void CMainDlg::Search(bool next, bool local)
 {
+    if (m_context)
+        CloseContext();
     if (next && m_attachmentList)
     {
         Attachments(true);
@@ -583,8 +592,11 @@ void CMainDlg::Search(bool next, bool local)
                 ui.m_searching = false;
                 if (!out.success)
                 {
-                    ui.m_view.SetEmptyHint(L"本地缓存暂不可用");
-                    ui.Status(L"本地搜索失败，可改用在线搜索", true);
+                    if (!ui.m_context)
+                    {
+                        ui.m_view.SetEmptyHint(L"本地缓存暂不可用");
+                        ui.Status(L"本地搜索失败，可改用在线搜索", true);
+                    }
                     ui.Controls();
                     return;
                 }
@@ -600,8 +612,11 @@ void CMainDlg::Search(bool next, bool local)
                       ui.m_searching = false;
                       if (!out.success)
                       {
-                          ui.m_view.SetEmptyHint(L"搜索失败，可修改关键字重试");
-                          ui.Status(L"搜索失败  " + Utf8ToWide(out.message), true);
+                          if (!ui.m_context)
+                          {
+                              ui.m_view.SetEmptyHint(L"搜索失败，可修改关键字重试");
+                              ui.Status(L"搜索失败  " + Utf8ToWide(out.message), true);
+                          }
                           ui.Controls();
                           return;
                       }
@@ -627,6 +642,11 @@ void CMainDlg::SearchPage(const std::vector<Message>& page, bool more)
     std::stable_sort(m_results.begin(), m_results.end(), [](const auto& a, const auto& b) {
         return a.timestampMs < b.timestampMs;
     });
+    if (m_context)
+    {
+        Controls();
+        return;
+    }
     m_view.SetEmptyHint(
         m_term.empty() ? L"当前会话尚无本地记录"
                        : (m_localSearch ? L"本地缓存没有匹配记录，可使用在线搜索" : L"没有找到匹配的消息"));
@@ -639,6 +659,8 @@ void CMainDlg::SearchPage(const std::vector<Message>& page, bool more)
 
 void CMainDlg::CancelSearch()
 {
+    if (m_context)
+        return CloseContext();
     m_searchBar = false;
     ++m_query;
     m_attachmentList = m_searching = m_search = m_localSearch = m_more = false;

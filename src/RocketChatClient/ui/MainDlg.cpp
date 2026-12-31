@@ -78,6 +78,8 @@ BEGIN_MESSAGE_MAP(CMainDlg, CDialogEx)
     ON_NOTIFY(NM_CUSTOMDRAW, IDC_CHANNEL_LIST, &CMainDlg::OnDrawChannel)
     ON_CONTROL_RANGE(BN_CLICKED, IDC_DIRECT, IDC_MENTION, &CMainDlg::OnButton)
     ON_CONTROL_RANGE(BN_CLICKED, IDC_CREATE_GROUP, IDC_CREATE_GROUP, &CMainDlg::OnButton)
+    ON_NOTIFY_RANGE(NM_CUSTOMDRAW, IDC_CONTEXT_BACK, IDC_CONTEXT_RELOAD, &CMainDlg::OnDrawButton)
+    ON_CONTROL_RANGE(BN_CLICKED, IDC_CONTEXT_BACK, IDC_CONTEXT_RELOAD, &CMainDlg::OnButton)
     ON_EN_CHANGE(IDC_FILTER, &CMainDlg::OnFilter)
     ON_WM_TIMER()
     ON_WM_GETMINMAXINFO()
@@ -150,6 +152,8 @@ BOOL CMainDlg::OnInitDialog()
     m_view.SetFont(GetFont());
     m_view.SetEmptyHint(L"");
     m_view.SetLoadMoreCallback([this] {
+        if (m_context)
+            return;
         if (m_search)
         {
             if (m_attachmentList && m_more && !m_searching)
@@ -165,7 +169,7 @@ BOOL CMainDlg::OnInitDialog()
             return EditProfile();
         if (SingleDirect())
             return OnRoomTitle();
-        const auto& messages = m_search ? m_results : (IsSnapshot() ? m_preview : m_pager.Messages());
+        const auto& messages = VisibleMessages();
         const auto from = std::find_if(messages.rbegin(), messages.rend(), [&](const Message& message) {
             return !message.removed && !message.encrypted && message.sender.userId == id;
         });
@@ -256,6 +260,7 @@ BOOL CMainDlg::OnInitDialog()
 
 void CMainDlg::OnDestroy()
 {
+    CloseContext(false);
     CaptureDraft();
     FlushDrafts();
     m_closing = true;
@@ -652,6 +657,8 @@ void CMainDlg::OnDrawChannel(NMHDR* header, LRESULT* result)
 void CMainDlg::UpdateRoomTitle()
 {
     auto title = Utf8ToWide(m_room.ConversationName(m_preferences.roomNotes));
+    if (m_context)
+        title = L"消息上下文 · " + title;
     if (!SingleDirect() && m_room.memberCount >= 0)
         title += L"  (" + std::to_wstring(m_room.memberCount) + L")";
     Set(IDC_CURRENT_CHANNEL, title);
@@ -663,6 +670,7 @@ void CMainDlg::UpdateRoomTitle()
 
 void CMainDlg::Switch(const Channel& next)
 {
+    CloseContext(false);
     m_pendingToast.clear();
     m_emojiPicker.Close();
     ShowDrawer(false);
@@ -964,6 +972,10 @@ void CMainDlg::Controls()
     enable(IDC_LOCAL_SEARCH, CanCache() && !m_searching && !m_cacheBusy);
     enable(IDC_NEXT_PAGE, m_search && m_more && !m_searching);
     enable(IDC_RETURN_CHAT, true);
+    enable(IDC_CONTEXT_BACK, true);
+    enable(IDC_CONTEXT_RELOAD, m_context && !m_contextLoading);
+    Set(IDC_CONTEXT_BACK, m_contextWasSearch ? L"返回搜索结果" : L"返回会话");
+    m_tooltips.UpdateTipText(m_contextWasSearch ? L"返回搜索结果" : L"返回会话", GetDlgItem(IDC_CONTEXT_BACK));
     enable(IDC_LATEST, !id.empty());
     enable(IDC_CANCEL_MODE, canWrite && !draft.mode.empty());
     Set(IDC_LATEST, m_unseen ? std::to_wstring(m_unseen) + L" 条新消息" : L"回到最新");
@@ -976,6 +988,8 @@ void CMainDlg::Controls()
         mode = L"会话附件 · 向上滚动加载更多 · Esc 返回";
     if (m_search && m_localSearch)
         mode = m_more ? L"本地缓存 · 向上滚动加载更多 · Esc 返回" : L"本地缓存 · Esc 返回";
+    if (m_context)
+        mode = m_contextLoading ? L"正在加载上下文 · Esc 取消" : L"消息上下文 · 右键其他消息可查看其前后文 · Esc 返回";
     if (!m_search && !m_initial && !m_preview.empty())
         mode = L"本地缓存预览 · 正在等待服务器更新";
     if (m_denied)
@@ -1007,6 +1021,10 @@ void CMainDlg::OnButton(UINT id)
         Switch({});
     switch (id)
     {
+    case IDC_CONTEXT_BACK:
+        return CloseContext();
+    case IDC_CONTEXT_RELOAD:
+        return OpenContext(m_contextTarget);
     case IDC_CHATS:
     case IDC_GROUPED:
     case IDC_CONTACTS:
@@ -1080,6 +1098,8 @@ void CMainDlg::OnButton(UINT id)
             Search(true);
         break;
     case IDC_RETURN_CHAT:
+        if (m_context)
+            return CloseContext();
         m_searchBar = false;
         if (m_search)
             CancelSearch();
@@ -1108,6 +1128,8 @@ void CMainDlg::OnButton(UINT id)
         break;
     }
     case IDC_LATEST:
+        if (m_context)
+            CloseContext();
         if (m_search)
             CancelSearch();
         m_view.ToEnd();
@@ -1259,14 +1281,15 @@ void CMainDlg::OnContextMenu(CWnd* window, CPoint point)
         Media,
         Link,
         Jump,
-        CopySelection
+        CopySelection,
+        Context
     };
 
     CMenu menu;
     menu.CreatePopupMenu();
     if (!m.isSystem && !m.sender.userId.empty() && m.sender.userId != m_self.userId)
     {
-        if (!readOnly && !m.sender.username.empty() &&
+        if (!m_context && !readOnly && !m.sender.username.empty() &&
             (m_room.type != Channel::TYPE_DIRECT || m_room.usernames.size() > 2))
         {
             CString label((L"@ " + Utf8ToWide(m.sender.username)).c_str());
@@ -1284,13 +1307,15 @@ void CMainDlg::OnContextMenu(CWnd* window, CPoint point)
     if (!selection.empty())
         menu.AppendMenu(MF_STRING, CopySelection, L"复制选中文字\tCtrl+C");
     menu.AppendMenu(MF_STRING, Copy, L"复制原文");
-    if (!m.quoteId.empty() && m_pager.Contains(m.quoteId))
+    if (!m_attachmentList && !m_denied && !m_room.encrypted && m_search)
+        menu.AppendMenu(MF_STRING, Context, L"查看上下文");
+    if (!m.quoteId.empty() && !m_denied && !m_room.encrypted)
         menu.AppendMenu(MF_STRING, Jump, L"跳转到引用消息");
     if (!m.WebLinks().empty())
         menu.AppendMenu(MF_STRING, Link, L"打开链接…");
-    if (!m_attachmentList && !readOnly && !m.isSystem)
+    if (!m_context && !m_attachmentList && !readOnly && !m.isSystem)
         menu.AppendMenu(MF_STRING, Quote, L"引用消息");
-    if (!m_attachmentList && !readOnly && !m.isSystem && !m_room.encrypted)
+    if (!m_context && !m_attachmentList && !readOnly && !m.isSystem && !m_room.encrypted)
         menu.AppendMenu(MF_STRING, Reply, L"在线程中回复");
     if (!readOnly && !m.UploadPath(m_api->GetServerUrl()).empty())
     {
@@ -1300,7 +1325,8 @@ void CMainDlg::OnContextMenu(CWnd* window, CPoint point)
             menu.AppendMenu(MF_STRING, Media, L"查看附件…");
         menu.AppendMenu(MF_STRING, Download, L"附件另存为…");
     }
-    if (!m_attachmentList && !readOnly && !m.isSystem && !m_room.encrypted && m.sender.userId == m_self.userId)
+    if (!m_context && !m_attachmentList && !readOnly && !m.isSystem && !m_room.encrypted &&
+        m.sender.userId == m_self.userId)
     {
         if (!m.text.empty())
             menu.AppendMenu(MF_STRING, Edit, L"编辑");
@@ -1311,14 +1337,10 @@ void CMainDlg::OnContextMenu(CWnd* window, CPoint point)
         return;
     if (action == Jump)
     {
-        if (m_search)
-            CancelSearch();
-        auto position = m_view.Remember();
-        position.id = m.quoteId;
-        position.inset = -48;
-        position.folded.clear();
-        m_view.Restore(position);
+        OpenContext(m.quoteId);
     }
+    else if (action == Context)
+        OpenContext(m.messageId);
     else if (action == CopySelection)
     {
         if (!CopyText(m_hWnd, selection))

@@ -289,6 +289,15 @@ public:
     void Sync(const std::string& room, long long sinceMs, ChannelHistoryCallback callback);
     void Search(const std::string& room, const std::string& term, int offset, ChannelHistoryCallback callback);
 
+    /// 按消息 ID 读取本房间的原消息及最近前后文，返回最新在前，始终保留已核验的原消息。
+    /// 每侧默认 20 条，最多 100 条；同毫秒消息合并去重，不依赖服务器的同时间 ID 顺序。
+    /// 任一请求失败、原消息不可访问或响应越过房间边界时整体失败，不返回部分上下文。
+    void MessageContext(
+        const Channel& room,
+        const std::string& messageId,
+        int countEachSide,
+        ChannelHistoryCallback callback);
+
     struct Action
     {
         bool success = false, sessionInvalid = false;
@@ -374,6 +383,8 @@ public:
 private:
     void Command(const std::string& path, const nlohmann::json& data, ActionCallback done);
     void Delta(const std::string& path, bool sync, ChannelHistoryCallback done);
+    struct ContextRequest;
+    void FetchContextSide(std::shared_ptr<ContextRequest> request, bool newer);
     std::vector<LoginCallback> m_refreshWaiters;
     /// \brief 清除会话（userId/authToken/username/password/loggedIn）。
     ///        调用方必须已持有 m_mutex。

@@ -36,6 +36,7 @@ void CMainDlg::Preview()
 
 void CMainDlg::Revoke()
 {
+    CloseContext(false);
     CancelExport();
     m_store.Forget(m_room.roomId);
     ++m_query;
@@ -624,6 +625,8 @@ void CMainDlg::Tools()
 
     CancelExport();
     m_cacheBusy = true;
+    if (m_context)
+        CloseContext();
     if (m_search && m_localSearch)
         CancelSearch();
     ResetPreview();
@@ -718,6 +721,8 @@ void CMainDlg::SetBackground(std::wstring path, bool remember)
 
 void CMainDlg::Attachments(bool next)
 {
+    if (m_context)
+        CloseContext();
     if (!m_initial || m_room.encrypted || m_denied || (next && (m_searching || !m_more)))
         return;
     if (!next)

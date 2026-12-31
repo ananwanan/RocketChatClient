@@ -747,14 +747,23 @@ END_MESSAGE_MAP()
 
 bool CMainDlg::IsSnapshot() const
 {
+    if (m_context)
+        return !m_contextHasPage;
     return m_search ? m_localSearch : !m_initial && !m_preview.empty();
+}
+
+const std::vector<Message>& CMainDlg::VisibleMessages() const
+{
+    if (m_context)
+        return m_contextPager.Messages();
+    return m_search ? m_results : (IsSnapshot() ? m_preview : m_pager.Messages());
 }
 
 const Message* CMainDlg::FindMessage(const std::string& id) const
 {
     if (id.empty())
         return nullptr;
-    const auto& source = m_search ? m_results : (IsSnapshot() ? m_preview : m_pager.Messages());
+    const auto& source = VisibleMessages();
     const auto it = std::find_if(source.begin(), source.end(), [&](const Message& m) {
         return !m.removed && !m.encrypted && m.messageId == id && m.roomId == m_room.roomId;
     });
@@ -850,7 +859,7 @@ void CMainDlg::OpenMedia(const Message& msg)
             if (current->MediaType() == Message::Media::Image)
             {
                 auto gallery = std::make_shared<std::vector<Message>>();
-                const auto& source = ui.m_search ? ui.m_results : ui.m_pager.Messages();
+                const auto& source = ui.VisibleMessages();
                 for (const auto& image : source)
                     if (!image.removed && !image.encrypted && image.roomId == ui.m_room.roomId &&
                         image.MediaType() == Message::Media::Image &&
