@@ -62,5 +62,5 @@ if ($Installer) {
     if (-not $IsccPath) { throw 'Install Inno Setup 6.3+ or pass -IsccPath.' }
     & $IsccPath "/DBinaryDir=$binaryDir" (Join-Path $PSScriptRoot 'installer\RocketChatClient.iss')
     if ($LASTEXITCODE -ne 0) { throw "ISCC exit code $LASTEXITCODE" }
-    Write-Output (Join-Path $PSScriptRoot 'build\installer\RocketChatClient-2.0.0-x64.exe')
+    Write-Output (Join-Path $PSScriptRoot 'build\installer\RocketChatClient-2.1.0-x64.exe')
 }

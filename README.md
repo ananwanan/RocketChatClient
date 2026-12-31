@@ -153,10 +153,10 @@ RocketChatClient 采用 MIT 许可证（安装目录中的 `LICENSE.txt`）。�
 .\Build.ps1 -Installer -IsccPath 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe'
 ```
 
-打包脚本会在 `build\package\x64\Release` 中重新生成客户端，避免覆盖正在使用的开发版。安装包输出到 `build\installer\RocketChatClient-2.0.0-x64.exe`，安装范围为当前 Windows 用户。开始菜单快捷方式带 AppUserModelID，可选桌面快捷方式。以下为生成安装包后的静默操作示例。
+打包脚本会在 `build\package\x64\Release` 中重新生成客户端，避免覆盖正在使用的开发版。安装包输出到 `build\installer\RocketChatClient-2.1.0-x64.exe`，安装范围为当前 Windows 用户。开始菜单快捷方式带 AppUserModelID，可选桌面快捷方式。最新发布说明见 [v2.1.0 中文更新记录](docs/releases/v2.1.0.md)。以下为生成安装包后的静默操作示例。
 
 ```powershell
-Start-Process -Wait -FilePath '.\build\installer\RocketChatClient-2.0.0-x64.exe' -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART'
+Start-Process -Wait -FilePath '.\build\installer\RocketChatClient-2.1.0-x64.exe' -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART'
 Start-Process -Wait -FilePath "$env:LOCALAPPDATA\Programs\RocketChatClient\unins000.exe" -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART'
 ```
 

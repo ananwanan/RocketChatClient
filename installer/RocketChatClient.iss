@@ -1,6 +1,6 @@
 ﻿; Inno Setup 6.3+ (Unicode). Run after building Release | x64.
 #define AppName "RocketChatClient"
-#define Version "2.0.0"
+#define Version "2.1.0"
 #define ExeName "RocketChatClient.exe"
 #define Root ".."
 #ifndef BinaryDir
@@ -10,7 +10,7 @@
 AppId={{F9B22057-FC1B-477E-AFCE-7353BDEE1D4D}
 AppName={#AppName}
 AppVersion={#Version}
-VersionInfoVersion=2.0.0.0
+VersionInfoVersion={#Version}.0
 AppPublisher=RocketChatClient
 DefaultDirName={localappdata}\Programs\{#AppName}
 DisableProgramGroupPage=yes

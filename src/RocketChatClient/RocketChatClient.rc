@@ -5,6 +5,38 @@
 #include "resource.h"
 #include <afxres.h>
 
+VS_VERSION_INFO VERSIONINFO
+ FILEVERSION 2,1,0,0
+ PRODUCTVERSION 2,1,0,0
+ FILEFLAGSMASK VS_FFI_FILEFLAGSMASK
+#ifdef _DEBUG
+ FILEFLAGS VS_FF_DEBUG
+#else
+ FILEFLAGS 0x0L
+#endif
+ FILEOS VOS_NT_WINDOWS32
+ FILETYPE VFT_APP
+ FILESUBTYPE VFT2_UNKNOWN
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "080404b0"
+        BEGIN
+            VALUE "CompanyName", "RocketChatClient"
+            VALUE "FileDescription", "RocketChatClient 桌面客户端"
+            VALUE "FileVersion", "2.1.0.0"
+            VALUE "InternalName", "RocketChatClient"
+            VALUE "OriginalFilename", "RocketChatClient.exe"
+            VALUE "ProductName", "RocketChatClient"
+            VALUE "ProductVersion", "2.1.0"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x0804, 1200
+    END
+END
+
 /////////////////////////////////////////////////////////////////////////////
 // Main dialog (A1 skeleton; C2: channel list; C3: message list is a
 // self-drawn CWnd created dynamically in CMainDlg::OnInitDialog, so the
