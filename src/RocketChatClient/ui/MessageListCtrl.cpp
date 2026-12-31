@@ -221,6 +221,7 @@ void CMessageListCtrl::SetEmptyHint(const std::wstring& text)
 
 void CMessageListCtrl::SetMessages(const std::vector<Message>& oldestFirst, bool loading)
 {
+    m_cleared.clear();
     ClearSelection();
     m_folded.clear();
     m_thumbnails.clear();
@@ -240,6 +241,20 @@ void CMessageListCtrl::SetMessages(const std::vector<Message>& oldestFirst, bool
     {
         InvalidateRect(nullptr, TRUE);
     }
+}
+
+void CMessageListCtrl::ClearScreen()
+{
+    for (const auto& row : m_rows)
+        m_cleared.insert(row.id);
+    ClearSelection();
+    m_rows.clear();
+    m_folded.clear();
+    m_thumbnails.clear();
+    m_scrollPos = 0;
+    RecomputeAllRows();
+    UpdateScrollbar();
+    Invalidate(FALSE);
 }
 
 void CMessageListCtrl::PrependMessages(const std::vector<Message>& oldestFirstOlder)
@@ -1589,6 +1604,8 @@ void CMessageListCtrl::Update(const std::vector<Message>& messages, bool follow)
     rows.reserve(messages.size());
     for (const auto& m : messages)
     {
+        if (m_cleared.contains(m.messageId))
+            continue;
         const auto old = oldRows.find(m.messageId);
         const bool reuse = old != oldRows.end() && CanReuse(m_rows[old->second], m);
         auto row = reuse ? std::move(m_rows[old->second]) : BuildRowLayout(m);

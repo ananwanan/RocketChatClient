@@ -85,6 +85,7 @@ void CMainDlg::CRoomDrawer::Open(CMainDlg& owner)
         Row(QuietRoom).SetWindowText(L"消息免打扰");
         Row(QuietUser).SetWindowText(L"联系人免打扰");
         Row(Files).SetWindowText(L"会话附件");
+        Row(ClearScreen).SetWindowText(L"清屏");
         Row(LeaveRoom).SetWindowText(L"退出群聊…");
         Row(DeleteRoom).SetWindowText(L"解散群聊…");
         Row(Back).SetWindowText(L"返回会话设置");
@@ -304,6 +305,7 @@ void CMainDlg::CRoomDrawer::Arrange()
     blocks[action(QuietUser)] = {contact ? row : 0, gap};
     blocks[action(Files)] = {row, gap};
     blocks[action(Export)] = {row, 0};
+    blocks[action(ClearScreen)] = {row, gap};
     blocks[action(LeaveRoom)] = {!single && m_owner->m_room.subscribed ? row : 0, gap};
     blocks[action(DeleteRoom)] = {CanDeleteRoom() ? row : 0, 0};
     const int content = ArrangePopupRows(width, side, blocks, _countof(blocks));
@@ -373,7 +375,7 @@ void CMainDlg::CRoomDrawer::Arrange()
     CRect edit = m_noteBox;
     edit.DeflateRect(ChatPx(13), ChatPx(9));
     place(m_note, overview && group, edit);
-    for (int id : {PinRoom, QuietRoom, QuietUser, Files, Export, LeaveRoom, DeleteRoom})
+    for (int id : {PinRoom, QuietRoom, QuietUser, Files, Export, ClearScreen, LeaveRoom, DeleteRoom})
     {
         const auto box = bounds(action(id));
         place(Row(id), overview && !box.IsRectEmpty(), box);
@@ -412,6 +414,7 @@ void CMainDlg::CRoomDrawer::Refresh()
     Row(QuietRoom).SetCheck(prefs.mutedRooms.contains(m_roomId) ? BST_CHECKED : BST_UNCHECKED);
     Row(QuietUser).SetCheck(prefs.mutedUsers.contains(m_owner->m_room.peerId) ? BST_CHECKED : BST_UNCHECKED);
     Row(Files).EnableWindow(usable);
+    Row(ClearScreen).EnableWindow(m_owner->m_initial && !m_owner->m_search);
     Row(LeaveRoom).SetWindowText(m_owner->m_room.type == Channel::TYPE_DIRECT ? L"关闭多人私聊…" : L"退出群聊…");
     Row(LeaveRoom).EnableWindow(!m_owner->m_roomActions.contains(m_roomId));
     Row(DeleteRoom).EnableWindow(CanDeleteRoom() && !m_owner->m_roomActions.contains(m_roomId));
@@ -484,6 +487,8 @@ void CMainDlg::CRoomDrawer::Activate(int id)
         owner.Attachments(false);
     else if (id == Export)
         owner.ExportHistory();
+    else if (id == ClearScreen)
+        owner.ClearScreen();
     else if (id == LeaveRoom || id == DeleteRoom)
         owner.ChangeMembership(id == DeleteRoom);
 }

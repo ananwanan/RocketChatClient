@@ -418,6 +418,16 @@ void CMainDlg::SystemSettings()
         Status(L"设置保存失败，已有附件缓存未转换，请重新保存", true);
 }
 
+void CMainDlg::ClearScreen()
+{
+    if (m_closing || m_room.roomId.empty() || !m_initial || m_search)
+        return;
+    m_view.ClearScreen();
+    m_returnPosition = {};
+    m_unseen = 0;
+    Status(L"已清屏，本地缓存与服务器记录保留；重新进入会话可恢复查看");
+}
+
 void CMainDlg::CheckSchedule()
 {
     if (!m_preferences.autoTheme)
@@ -485,7 +495,8 @@ void CMainDlg::Tools()
         Export,
         Thumbnails,
         Hide,
-        Settings
+        Settings,
+        ClearView
     };
 
     if (m_menuOpen)
@@ -497,6 +508,7 @@ void CMainDlg::Tools()
         {AllFiles, L"打开所有会话的附件缓存文件夹", L'\ued25', L"全部附件", !m_account.empty()},
         {Export, exporting ? L"取消导出聊天记录" : L"导出全部会话聊天记录…", exporting ? L'\ue711' : L'\ue74e',
          exporting ? L"取消导出" : L"导出全部记录", exporting || !m_cacheBusy},
+        {ClearView, L"清屏（当前会话）", L'\ue74d', nullptr, !m_room.roomId.empty() && m_initial && !m_search},
         {Alerts, L"桌面通知", L'\uea8f', nullptr, true, true, m_preferences.notifications},
         {DirectOnly, L"仅通知私聊", L'\ue77b', nullptr, true, false, m_preferences.directOnly},
         {ShowBody, L"通知显示发送者和消息内容", L'\ue8bd', L"通知中预览消息", true, false, m_preferences.previews},
@@ -519,6 +531,8 @@ void CMainDlg::Tools()
         return;
     if (cmd == Settings)
         return SystemSettings();
+    if (cmd == ClearView)
+        return ClearScreen();
     if (cmd == Export)
     {
         // 菜单展开时导出可能已经完成，原来的“取消”不能变成发起新导出。

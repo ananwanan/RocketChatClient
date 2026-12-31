@@ -160,6 +160,7 @@ private:
             QuietUser,
             Files,
             Export,
+            ClearScreen,
             LeaveRoom,
             DeleteRoom,
             Back,
@@ -264,6 +265,7 @@ private:
     class CGroupDlg;
     void CreateGroup();
     void ChangeMembership(bool dissolve);
+    void ClearScreen();
     std::set<std::string> m_roomActions;
     UINT64 m_roomRevision = 0;
     void Browse();

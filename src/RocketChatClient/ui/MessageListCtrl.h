@@ -37,6 +37,8 @@ public:
     /// \param oldestFirst 消息序列（旧→新，MessagePager::Messages 语义）
     /// \param loading 切换会话等待首页时保留滑块，直到新消息、空结果或失败通知到达。
     void SetMessages(const std::vector<Message>& oldestFirst, bool loading = false);
+    /// 隐藏当前显示的消息，后续同步不恢复；重新进入会话时恢复正常显示。
+    void ClearScreen();
 
     /// \brief 前插一批更早的消息并保持当前视口位置（上拉分页结果落地）。
     ///        按原首条消息正文的实际位置补偿时间标签及连续发言合并造成的高度变化。
@@ -259,6 +261,7 @@ private:
     std::function<void(const std::string&)> m_activateAvatar;
     bool m_messageFolding = false;
     std::set<std::string> m_folded;
+    std::set<std::string> m_cleared;
     int m_lastClientHeight = 0;
     std::map<std::string, MediaQueue::Pixels> m_images;
     std::map<std::string, MediaQueue::PreviewPtr> m_thumbnails;
