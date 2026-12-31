@@ -59,6 +59,19 @@
 2. 用该 `rid` 匹配 `rooms.get` 中的 `_id`，再以相同值查询 `im.history?roomId=...`。不要使用订阅自身的 `_id`。
 3. 已隐藏的私聊可以通过输入准确用户名再点“新私聊”重新打开。如果订阅也不存在，应核对当前登录账户、站点、订阅及访问权限。无需使用管理员的全站私聊接口。
 
+## 退出、解散与关闭会话
+
+| 操作 | 4.8 接口 | 客户端行为 |
+|---|---|---|
+| 退出公开频道或私有群 | `POST rooms.leave`，`{roomId}` | 普通已订阅成员可发起；最后一位群主需先转让角色，权限或归档限制以服务器响应为准 |
+| 解散公开频道 / 私有群 | `POST channels.delete` / `groups.delete`，`{roomId}` | 管理员、群主/群管理员或已确认的创建者显示入口；确认后请求，服务器最终校验删除权限 |
+| 解散多人私聊 | `POST im.delete`，`{roomId}` | 工作区管理员可发起，服务器最终校验 `delete-d` 等权限 |
+| 关闭多人私聊 | `POST im.close`，`{roomId}` | 明确标注仅隐藏会话，成员身份不变，收到新消息可能重新显示 |
+
+Rocket.Chat 4.8.7 的 [DirectMessageRoomType](https://github.com/RocketChat/Rocket.Chat/blob/4.8.7/apps/meteor/server/lib/rooms/roomTypes/direct.ts) 不允许 `LEAVE` 成员操作，[leaveRoom](https://github.com/RocketChat/Rocket.Chat/blob/4.8.7/apps/meteor/app/lib/server/methods/leaveRoom.ts) 会拒绝退出多人私聊。因此不把关闭会话当作退出，也不调用 5.4 才新增的通用 `rooms.delete`。类型专用删除和关闭接口见 [im.ts](https://github.com/RocketChat/Rocket.Chat/blob/4.8.7/apps/meteor/app/api/server/v1/im.ts)。
+
+所有请求均异步执行；失败时显示服务端错误并保留会话。成功后退出当前视图、清除该房间的本地消息缓存与提醒，并使此前的会话列表快照失效，避免迟到回调重新打开已离开的房间。清屏是纯显示操作，不使用这些接口。
+
 ## 常见现象
 
 - REST 可用但一直提示轮询。检查代理能否将 `/websocket` 升级到 HTTP 101，确认 TLS 证书和子路径匹配，空闲超时大于心跳周期。
