@@ -490,6 +490,28 @@ private:
             const bool ok = group ? value == "今天\n开会 \"A\"" : value == "";
             Respond(socket, 200, "application/json", MakeJson({{"success", ok}, {"announcement", value}}).dump());
         }
+        else if (
+            path == "/api/v1/rooms.leave" || path == "/api/v1/channels.delete" || path == "/api/v1/groups.delete" ||
+            path == "/api/v1/im.delete" || path == "/api/v1/im.close")
+        {
+            const auto data = nlohmann::json::parse(body, nullptr, false);
+            if (method != "POST" || !IsValidAuth(headers) || !data.is_object() || data.size() != 1 ||
+                !data.contains("roomId") || !data["roomId"].is_string())
+                return Respond(socket, 400, "application/json", R"({"success":false})");
+            const auto rid = data["roomId"].get<std::string>();
+            if (rid == "denied")
+                return Respond(socket, 403, "application/json", R"({"success":false,"error":"forbidden"})");
+            if (rid == "last-owner")
+                return Respond(
+                    socket, 200, "application/json", R"({"success":false,"error":"error-you-are-last-owner"})");
+            const bool ok =
+                path == "/api/v1/rooms.leave"
+                    ? rid == "c + 1" || rid == "p + 1"
+                    : rid == (path == "/api/v1/channels.delete" ? "c + 1"
+                              : path == "/api/v1/groups.delete" ? "p + 1"
+                                                                : "d + 1");
+            Respond(socket, ok ? 200 : 400, "application/json", ok ? R"({"success":true})" : R"({"success":false})");
+        }
         else if (path == "/api/v1/groups.invite" || path == "/api/v1/channels.kick")
         {
             auto data = nlohmann::json::parse(body, nullptr, false);
@@ -1435,6 +1457,36 @@ void TestGroupManagement()
         call(MakeRecorder(state, ready));
         return WaitOutcome(state, ready, "member");
     };
+    for (char type : {'c', 'p', 'd'})
+    {
+        Channel target;
+        target.type = type;
+        target.roomId = std::string(1, type) + " + 1";
+        TEST_ASSERT(action([&](auto done) { env.api.LeaveRoom(target, done); }).success == (type != 'd'));
+        TEST_ASSERT(action([&](auto done) { env.api.CloseDirect(target, done); }).success == (type == 'd'));
+        TEST_ASSERT(action([&](auto done) { env.api.DeleteRoom(target, done); }).success);
+        target.roomId = "denied";
+        const auto leave = [&](auto done) {
+            if (type == 'd')
+                env.api.CloseDirect(target, done);
+            else
+                env.api.LeaveRoom(target, done);
+        };
+        const auto deniedLeave = action(leave);
+        const auto deniedDelete = action([&](auto done) { env.api.DeleteRoom(target, done); });
+        TEST_ASSERT(!deniedLeave.success && deniedLeave.status == 403 && deniedLeave.error == "forbidden");
+        TEST_ASSERT(!deniedDelete.success && deniedDelete.status == 403 && deniedDelete.error == "forbidden");
+        target.roomId = "last-owner";
+        const auto owner = action(leave);
+        TEST_ASSERT(!owner.success && owner.error == "error-you-are-last-owner");
+        target.roomId.clear();
+        TEST_ASSERT(!action([&](auto done) { env.api.LeaveRoom(target, done); }).success);
+        TEST_ASSERT(!action([&](auto done) { env.api.DeleteRoom(target, done); }).success);
+        target.roomId = "c + 1";
+        target.type = 'x';
+        TEST_ASSERT(!action([&](auto done) { env.api.LeaveRoom(target, done); }).success);
+        TEST_ASSERT(!action([&](auto done) { env.api.DeleteRoom(target, done); }).success);
+    }
     for (char type : {'p', 'c', 'd'})
     {
         const auto result =

@@ -1737,6 +1737,34 @@ void RocketChatClientApi::RemoveMember(const Channel& room, const std::string& u
     Command(prefix + "kick", {{"roomId", room.roomId}, {"userId", userId}}, done);
 }
 
+void RocketChatClientApi::LeaveRoom(const Channel& room, ActionCallback done)
+{
+    if (!done)
+        return;
+    if (room.roomId.empty() || GroupPath(room.type).empty())
+        return done({});
+    Command("/rooms.leave", {{"roomId", room.roomId}}, done);
+}
+
+void RocketChatClientApi::CloseDirect(const Channel& room, ActionCallback done)
+{
+    if (!done)
+        return;
+    if (room.roomId.empty() || room.type != Channel::TYPE_DIRECT)
+        return done({});
+    Command("/im.close", {{"roomId", room.roomId}}, done);
+}
+
+void RocketChatClientApi::DeleteRoom(const Channel& room, ActionCallback done)
+{
+    if (!done)
+        return;
+    const auto prefix = room.type == Channel::TYPE_DIRECT ? std::string("/im.") : GroupPath(room.type);
+    if (prefix.empty() || room.roomId.empty())
+        return done({});
+    Command(prefix + "delete", {{"roomId", room.roomId}}, done);
+}
+
 Message RocketChatClientApi::FileEntry(const nlohmann::json& file, const std::string& room)
 {
     const auto id = Str(file, "_id"), name = Str(file, "name");

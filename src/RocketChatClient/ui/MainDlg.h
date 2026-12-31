@@ -160,6 +160,8 @@ private:
             QuietUser,
             Files,
             Export,
+            LeaveRoom,
+            DeleteRoom,
             Back,
             Submit,
             More,
@@ -221,6 +223,7 @@ private:
         void Visit(const User& user);
         int MemberAt(CPoint screen);
         bool CanManage() const;
+        bool CanDeleteRoom() const;
         bool Active(UINT64 ticket) const;
         std::wstring Count(bool header = false) const;
         std::wstring Input() const;
@@ -260,6 +263,8 @@ private:
     void StartDirect(std::wstring name = {});
     class CGroupDlg;
     void CreateGroup();
+    void ChangeMembership(bool dissolve);
+    std::set<std::string> m_roomActions;
     UINT64 m_roomRevision = 0;
     void Browse();
     void HistoryPage(bool older);

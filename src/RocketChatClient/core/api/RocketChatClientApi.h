@@ -333,6 +333,12 @@ public:
     void InviteMember(const Channel& room, const std::string& userId, ActionCallback done);
     /// 从指定分组或频道移除成员，不允许移除当前账号。
     void RemoveMember(const Channel& room, const std::string& userId, ActionCallback done);
+    /// 退出频道或私有群；最后一位群主、禁退房间等限制由服务器检查。
+    void LeaveRoom(const Channel& room, ActionCallback done);
+    /// 4.8 不支持退出多人私聊，仅可关闭（隐藏）会话，成员身份不变。
+    void CloseDirect(const Channel& room, ActionCallback done);
+    /// 解散会话，按房间类型调用 4.8 对应接口，服务器最终鉴权。
+    void DeleteRoom(const Channel& room, ActionCallback done);
 
     struct FilePage
     {

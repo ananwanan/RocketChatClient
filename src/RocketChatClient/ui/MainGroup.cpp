@@ -135,3 +135,65 @@ void CMainDlg::CreateGroup()
     auto page = std::make_shared<CGroupDlg>(*this);
     page->DoModal();
 }
+
+bool CMainDlg::CRoomDrawer::CanDeleteRoom() const
+{
+    const auto& owner = *m_owner;
+    return !owner.SingleDirect() && !owner.m_room.roomId.empty() &&
+           (owner.m_self.isAdmin || owner.m_room.roomManager ||
+            (m_info.success && m_info.room.roomId == owner.m_room.roomId && m_info.IsCreator(owner.m_self)));
+}
+
+void CMainDlg::ChangeMembership(bool dissolve)
+{
+    const auto room = m_room;
+    if (m_closing || room.roomId.empty() || SingleDirect() || m_roomActions.contains(room.roomId) ||
+        (!dissolve && !room.subscribed))
+        return;
+    const bool hide = !dissolve && room.type == Channel::TYPE_DIRECT;
+    const auto title = dissolve ? L"解散群聊" : hide ? L"关闭多人私聊" : L"退出群聊";
+    const auto text =
+        std::wstring(title) + L"“" + Utf8ToWide(room.DisplayName()) +
+        (dissolve ? L"”？\n\n群聊及其消息将从服务器删除，所有成员都会受到影响。此操作不可撤销。"
+         : hide ? L"”？\n\nRocket.Chat 4.8 不支持退出多人私聊。此操作仅隐藏会话，您仍是成员，收到新消息时可能重新显示。"
+                : L"”？\n\n退出后将不再接收该群的消息。");
+    if (MessageBox(text.c_str(), title, MB_YESNO | MB_DEFBUTTON2 | MB_ICONWARNING) != IDYES || m_closing ||
+        m_room.roomId != room.roomId)
+        return;
+    m_roomActions.insert(room.roomId);
+    m_drawer.Refresh();
+    Status(dissolve ? L"正在解散群聊…" : hide ? L"正在关闭多人私聊…" : L"正在退出群聊…");
+    auto done = Bind([room, dissolve, hide](CMainDlg& ui, const Action& result) {
+        ui.m_roomActions.erase(room.roomId);
+        if (ui.Invalid(result.sessionInvalid))
+            return;
+        ui.m_drawer.Refresh();
+        if (!result.success)
+            return ui.Status(
+                (dissolve ? L"解散失败："
+                 : hide   ? L"关闭失败："
+                          : L"退出失败：") +
+                    Utf8ToWide(result.error),
+                true);
+        ++ui.m_roomRevision;
+        ++ui.m_catalogRequest;
+        ui.m_catalogLoading = false;
+        ui.m_nextRefresh = 0;
+        ui.CancelExport();
+        ui.m_store.Forget(room.roomId);
+        ui.DismissFlash(room.roomId);
+        std::erase_if(ui.m_rooms, [&](const Channel& item) { return item.roomId == room.roomId; });
+        std::erase_if(ui.m_catalog, [&](const Channel& item) { return item.roomId == room.roomId; });
+        if (ui.m_room.roomId == room.roomId)
+            ui.Switch({});
+        ui.m_drafts.erase(room.roomId);
+        ui.ShowRooms();
+        ui.Status(dissolve ? L"群聊已解散" : hide ? L"已关闭多人私聊，成员身份未改变" : L"已退出群聊");
+    });
+    if (dissolve)
+        m_api->DeleteRoom(room, done);
+    else if (hide)
+        m_api->CloseDirect(room, done);
+    else
+        m_api->LeaveRoom(room, done);
+}
