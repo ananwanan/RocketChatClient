@@ -26,6 +26,7 @@ public:
     struct ExportJob
     {
         std::filesystem::path target;
+        std::string roomId;  ///< 空值导出全部会话，否则只导出指定房间。
         std::map<std::string, std::string> roomNames;
         std::atomic<bool> stopped{false};
         size_t written = 0;  ///< 仅在完成回调中读取

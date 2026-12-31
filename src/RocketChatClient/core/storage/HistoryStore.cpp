@@ -706,7 +706,12 @@ void Database::ExportAll(HistoryStore::ExportJob& job)
         throw std::runtime_error("reserved history directory");
     ExportOutput output;
     Query rows(
-        Handle(), "SELECT rid,mid,ts,version,payload FROM history WHERE payload IS NOT NULL ORDER BY ts DESC,id DESC");
+        Handle(),
+        job.roomId.empty()
+            ? "SELECT rid,mid,ts,version,payload FROM history WHERE payload IS NOT NULL ORDER BY ts DESC,id DESC"
+            : "SELECT rid,mid,ts,version,payload FROM history WHERE payload IS NOT NULL AND rid=? ORDER BY ts DESC,id DESC");
+    if (!job.roomId.empty())
+        rows.Bind(1, job.roomId);
     while (!job.stopped && rows.Step())
     {
         Message m;

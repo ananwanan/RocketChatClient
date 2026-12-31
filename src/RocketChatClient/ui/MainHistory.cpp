@@ -495,8 +495,8 @@ void CMainDlg::Tools()
     const ToolsMenu::Item items[] = {
         {Settings, L"系统设置", L'\ue713'},
         {AllFiles, L"打开所有会话的附件缓存文件夹", L'\ued25', L"全部附件", !m_account.empty()},
-        {Export, exporting ? L"取消导出聊天记录" : L"导出聊天记录…", exporting ? L'\ue711' : L'\ue74e',
-         exporting ? L"取消导出" : L"导出记录", exporting || !m_cacheBusy},
+        {Export, exporting ? L"取消导出聊天记录" : L"导出全部会话聊天记录…", exporting ? L'\ue711' : L'\ue74e',
+         exporting ? L"取消导出" : L"导出全部记录", exporting || !m_cacheBusy},
         {Alerts, L"桌面通知", L'\uea8f', nullptr, true, true, m_preferences.notifications},
         {DirectOnly, L"仅通知私聊", L'\ue77b', nullptr, true, false, m_preferences.directOnly},
         {ShowBody, L"通知显示发送者和消息内容", L'\ue8bd', L"通知中预览消息", true, false, m_preferences.previews},
@@ -523,7 +523,7 @@ void CMainDlg::Tools()
     {
         // 菜单展开时导出可能已经完成，原来的“取消”不能变成发起新导出。
         if (exporting == !!m_export)
-            ExportHistory();
+            ExportHistory(true);
         return;
     }
     if (cmd == AllFiles)

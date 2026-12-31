@@ -60,9 +60,10 @@ void TestExport(bool disk)
         TEST_ASSERT(Success(start));
     }
 
-    auto run = [&](const fs::path& file, size_t expected, bool cancel = false) {
+    auto run = [&](const fs::path& file, size_t expected, bool cancel = false, const std::string& room = {}) {
         auto job = std::make_shared<HistoryStore::ExportJob>();
         job->target = file;
+        job->roomId = room;
         job->roomNames["group"] = "群聊";
         if (cancel)
             TEST_ASSERT(job->Cancel());
@@ -103,6 +104,29 @@ void TestExport(bool disk)
     TEST_ASSERT(content(txt).find("群聊") != std::string::npos && content(txt).find("私聊") != std::string::npos);
     const auto original = content(jsonl);
     TEST_ASSERT(original.find("private") == std::string::npos && original.find("配文") != std::string::npos);
+    // 同毫秒、同消息 ID 的群聊与私聊不能串入单房间导出。
+    for (const auto& room : {std::string("group"), std::string("direct")})
+    {
+        TEST_ASSERT(run(jsonl, 1, false, room));
+        const auto item = nlohmann::json::parse(content(jsonl));
+        TEST_ASSERT(item["roomId"] == room);
+        TEST_ASSERT(run(txt, 1, false, room));
+        TEST_ASSERT((content(txt).find("私聊") != std::string::npos) == (room == "direct"));
+        TEST_ASSERT(run(dbFile, 1, false, room));
+        sqlite3* scoped = nullptr;
+        TEST_ASSERT(sqlite3_open_v2(dbFile.u8string().c_str(), &scoped, SQLITE_OPEN_READONLY, nullptr) == SQLITE_OK);
+        sqlite3_stmt* row = nullptr;
+        TEST_ASSERT(sqlite3_prepare_v2(scoped, "SELECT roomId FROM messages", -1, &row, nullptr) == SQLITE_OK);
+        TEST_ASSERT(sqlite3_step(row) == SQLITE_ROW);
+        TEST_ASSERT(room == reinterpret_cast<const char*>(sqlite3_column_text(row, 0)));
+        TEST_ASSERT(sqlite3_step(row) == SQLITE_DONE);
+        sqlite3_finalize(row);
+        sqlite3_close(scoped);
+    }
+    const auto previous = content(jsonl);
+    TEST_ASSERT(run(jsonl, 0, false, "missing-room") && content(jsonl) == previous);
+    TEST_ASSERT(run(jsonl, 0, true, "group") && content(jsonl) == previous);
+    TEST_ASSERT(run(jsonl, 2));
     store.KeepRooms({"group"});
     TEST_ASSERT(run(jsonl, 0, true) && original == content(jsonl));
     TEST_ASSERT(run(txt, 1) && content(txt).find("私聊") == std::string::npos);

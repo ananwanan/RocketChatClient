@@ -14,17 +14,20 @@ void CMainDlg::CancelExport()
     }
 }
 
-void CMainDlg::ExportHistory()
+void CMainDlg::ExportHistory(bool allRooms)
 {
     if (m_export)
         return CancelExport();
-    if (m_cacheBusy || m_closing)
+    if (m_cacheBusy || m_closing || (!allRooms && m_room.roomId.empty()))
         return;
+    const auto roomId = allRooms ? std::string{} : m_room.roomId;
+    const CString title = allRooms ? L"导出全部聊天记录" : L"导出当前会话聊天记录";
+    const CString scope =
+        allRooms ? L"导出当前账号所有会话的本机聊天记录？\n\n" : L"仅导出当前会话的本机聊天记录？\n\n";
     if (MessageBox(
-            L"导出当前账号所有会话的本机聊天记录？\n\n"
-            L"仅包含 SQLite 已缓存的消息和附件信息，不会补下载服务器历史或附件。"
-            L"文件为明文，请妥善保管。",
-            L"导出全部聊天记录", MB_YESNO | MB_DEFBUTTON2 | MB_ICONQUESTION) != IDYES ||
+            scope + L"仅包含 SQLite 已缓存的消息和附件信息，不会补下载服务器历史或附件。"
+                    L"文件为明文，请妥善保管。",
+            title, MB_YESNO | MB_DEFBUTTON2 | MB_ICONQUESTION) != IDYES ||
         m_closing)
         return;
     CFileDialog dialog(
@@ -39,10 +42,12 @@ void CMainDlg::ExportHistory()
 
     auto job = std::make_shared<HistoryStore::ExportJob>();
     job->target = dialog.GetPathName().GetString();
+    job->roomId = roomId;
     for (const auto& room : m_rooms)
         job->roomNames.emplace(room.roomId, room.DisplayName());
     m_export = job;
-    Status(L"正在导出全部会话的本机记录，可从工具菜单取消…");
+    Status(
+        allRooms ? L"正在导出全部会话的本机记录，可从工具菜单取消…" : L"正在导出当前会话的本机记录，可从工具菜单取消…");
     m_store.ExportAll(job, Bind([job](CMainDlg& ui, const HistoryStore::Result& result) {
                           if (ui.m_export != job)
                               return;

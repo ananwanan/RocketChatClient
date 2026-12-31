@@ -285,7 +285,7 @@ private:
     void Tools();
     void Attachments(bool next);
     std::shared_ptr<HistoryStore::ExportJob> m_export;
-    void ExportHistory();
+    void ExportHistory(bool allRooms = false);
     void CancelExport();
     bool m_attachmentList = false;
     void Preview();
