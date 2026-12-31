@@ -81,6 +81,28 @@ void PaintVerticalScroll(HWND window)
 LRESULT CALLBACK ScrollTheme(HWND window, UINT msg, WPARAM wp, LPARAM lp, UINT_PTR id, DWORD_PTR)
 {
     constexpr UINT repaint = WM_APP + 0x274;
+    // ListView 的滚动过程直接调用 SetScrollInfo(TRUE)，不会经过 WM_NCPAINT。
+    // 仅在这一轮原生滚动中暂停绘制，范围更新完后统一提交客户区和深色滑块。
+    // 鼠标滚轮/键盘可能嵌套发送 WM_VSCROLL，最外层负责恢复重绘。
+    static thread_local HWND scrolling = nullptr;
+    const bool scrollList =
+        Theme::Dark && ::GetDlgCtrlID(window) == IDC_CHANNEL_LIST && !scrolling && ::IsWindowVisible(window) &&
+        (msg == WM_VSCROLL || msg == WM_MOUSEWHEEL || msg == LVM_SCROLL || msg == LVM_ENSUREVISIBLE || msg == WM_SIZE ||
+         msg == LVM_SETCOLUMNWIDTH);
+    if (scrollList)
+    {
+        scrolling = window;
+        ::DefSubclassProc(window, WM_SETREDRAW, FALSE, 0);
+        // 公共控件自行消费 WM_SETREDRAW，默认过程还需暂停非客户区的直接绘制。
+        ::DefWindowProc(window, WM_SETREDRAW, FALSE, 0);
+        const auto result = ::DefSubclassProc(window, msg, wp, lp);
+        ::DefSubclassProc(window, WM_SETREDRAW, TRUE, 0);
+        ::DefWindowProc(window, WM_SETREDRAW, TRUE, 0);
+        scrolling = nullptr;
+        ::RedrawWindow(window, nullptr, nullptr, RDW_INVALIDATE | RDW_FRAME | RDW_UPDATENOW);
+        PaintVerticalScroll(window);
+        return result;
+    }
     if (msg == WM_NCDESTROY)
         ::RemoveWindowSubclass(window, ScrollTheme, id);
     // 这些无边框控件的非客户区只有垂直滚动条，避免系统先绘一帧白色轨道。
@@ -316,7 +338,7 @@ void Theme::ApplyScroll(HWND hwnd)
 {
     // 系统主题会在滚动范围变化后继续播放浅色动画，覆盖 WM_NCPAINT 中的深色轨道。
     const int id = ::GetDlgCtrlID(hwnd);
-    if (id == IDC_MESSAGE_LIST || id == IDC_COMPOSE)
+    if (id == IDC_MESSAGE_LIST || id == IDC_COMPOSE || id == IDC_CHANNEL_LIST)
         ::SetWindowTheme(hwnd, Dark ? L"" : nullptr, Dark ? L"" : nullptr);
     if (Dark)
         ::SetWindowSubclass(hwnd, ScrollTheme, 1, 0);

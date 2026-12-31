@@ -57,6 +57,7 @@ public:
     LRESULT CustomDrawRow(LPNMLVCUSTOMDRAW pCustomDraw);
 
 protected:
+    LRESULT WindowProc(UINT msg, WPARAM wp, LPARAM lp) override;
     virtual void PreSubclassWindow() override;  ///< 句柄就绪时设扩展样式与列
 
     afx_msg void OnRButtonDown(UINT, CPoint) {}
@@ -81,6 +82,7 @@ private:
 
     /// 绘制分类标题或带头像、时间与消息摘要的双行会话。
     void DrawRow(HDC hdc, int row, const RECT& rowRect, bool selected);
+    void PaintRows(CDC& target);
     void DrawAvatar(HDC dc, const CRect& area, const Channel& channel, const std::wstring& name, COLORREF background);
     void EnsureDrawResources(int height);
     void SetHover(int row);

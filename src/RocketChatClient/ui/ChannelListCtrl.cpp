@@ -508,6 +508,67 @@ void CChannelListCtrl::EnsureDrawResources(int height)
     create(m_badgeFont, 11, FW_BOLD);
 }
 
+void CChannelListCtrl::PaintRows(CDC& target)
+{
+    CRect client;
+    GetClientRect(client);
+    CMemDC buffer(target, client);
+    auto& dc = buffer.GetDC();
+    const int saved = dc.SaveDC();
+    dc.FillSolidRect(client, Theme::Surface);
+    for (int row = (std::max)(0, GetTopIndex()); row < GetItemCount(); ++row)
+    {
+        CRect bounds;
+        if (!GetItemRect(row, bounds, LVIR_BOUNDS) || bounds.top >= client.bottom)
+            break;
+        bounds.left = client.left;
+        bounds.right = client.right;
+        DrawRow(dc.GetSafeHdc(), row, bounds, (GetItemState(row, LVIS_SELECTED) & LVIS_SELECTED) != 0);
+    }
+    dc.RestoreDC(saved);
+}
+
+LRESULT CChannelListCtrl::WindowProc(UINT msg, WPARAM wp, LPARAM lp)
+{
+    if (Theme::Dark && msg == WM_KEYDOWN && GetItemCount() > 0 &&
+        (wp == VK_UP || wp == VK_DOWN || wp == VK_PRIOR || wp == VK_NEXT || wp == VK_HOME || wp == VK_END) &&
+        !(::GetKeyState(VK_CONTROL) & 0x8000) && !(::GetKeyState(VK_SHIFT) & 0x8000))
+    {
+        // 选择会话会同步触发父窗口布局。将选择与滚动分开，避免原生按键处理在布局后补画浅色滑块。
+        int row = GetNextItem(-1, LVNI_FOCUSED);
+        const int page = (std::max)(1, GetCountPerPage() - 1);
+        row =
+            wp == VK_HOME || (row < 0 && wp != VK_END) ? 0
+            : wp == VK_END
+                ? GetItemCount() - 1
+                : (std::max)(0, row) +
+                      (wp == VK_UP      ? -1
+                       : wp == VK_DOWN  ? 1
+                       : wp == VK_PRIOR ? -page
+                                        : page);
+        row = std::clamp(row, 0, GetItemCount() - 1);
+        SetItemState(-1, 0, LVIS_SELECTED | LVIS_FOCUSED);
+        SetItemState(row, LVIS_SELECTED | LVIS_FOCUSED, LVIS_SELECTED | LVIS_FOCUSED);
+        EnsureVisible(row, FALSE);
+        Invalidate(FALSE);
+        return 0;
+    }
+    // 复用原有逐行自绘，避免原生 ListView 在 WM_PAINT 中直接重画浅色滚动条。
+    // 行范围、选择、命中、滚动及辅助功能仍由原生控件维护。
+    if (Theme::Dark && (msg == WM_PAINT || msg == WM_PRINTCLIENT))
+    {
+        if (wp)
+            PaintRows(*CDC::FromHandle(reinterpret_cast<HDC>(wp)));
+        else if (msg == WM_PAINT)
+        {
+            CPaintDC dc(this);
+            PaintRows(dc);
+        }
+        return 0;
+    }
+    return CListCtrl::WindowProc(msg, wp, lp);
+}
+
 void CChannelListCtrl::RefreshTheme()
 {
     m_fontHeight = 0;
