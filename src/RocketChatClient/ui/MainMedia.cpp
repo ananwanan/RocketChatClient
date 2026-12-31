@@ -79,7 +79,18 @@ private:
 class CMediaSurface final : public CStatic
 {
 public:
-    explicit CMediaSurface(const ImageCodec::Bitmap& image) : m_image(image) {}
+    explicit CMediaSurface(const ImageCodec::Bitmap& image) : m_image(&image) {}
+
+    void SetImage(const ImageCodec::Bitmap& image)
+    {
+        if (GetCapture() == this)
+            ::ReleaseCapture();
+        m_image = &image;
+        m_scrollX = m_scrollY = 0.5;
+        m_zoomStep = m_wheelDelta = 0;
+        UpdateLabel();
+        Invalidate(FALSE);
+    }
 
     /// 工具栏与键盘以画面中央为中心缩放，零表示恢复适应窗口。
     void ZoomBy(int steps)
@@ -138,14 +149,14 @@ public:
     }
 
 private:
-    const ImageCodec::Bitmap& m_image;
+    const ImageCodec::Bitmap* m_image;
     CPoint m_last{};
     int m_zoomStep = 0, m_wheelDelta = 0;
     double m_scrollX = 0.5, m_scrollY = 0.5;
 
     LRESULT WindowProc(UINT msg, WPARAM wp, LPARAM lp) override
     {
-        if (m_image.pixels.empty())
+        if (m_image->pixels.empty())
             return CStatic::WindowProc(msg, wp, lp);
         switch (msg)
         {
@@ -198,9 +209,9 @@ private:
     CRect ImageRect(const CRect& view) const
     {
         const auto scale =
-            Zoom() * (std::min)(view.Width() / double(m_image.width), view.Height() / double(m_image.height));
-        const int width = (std::max)(1, static_cast<int>(std::lround(scale * m_image.width)));
-        const int height = (std::max)(1, static_cast<int>(std::lround(scale * m_image.height)));
+            Zoom() * (std::min)(view.Width() / double(m_image->width), view.Height() / double(m_image->height));
+        const int width = (std::max)(1, static_cast<int>(std::lround(scale * m_image->width)));
+        const int height = (std::max)(1, static_cast<int>(std::lround(scale * m_image->height)));
         const auto left = view.left + std::lround((view.Width() - width) * (width > view.Width() ? m_scrollX : 0.5));
         const auto top = view.top + std::lround((view.Height() - height) * (height > view.Height() ? m_scrollY : 0.5));
         return CRect(left, top, left + width, top + height);
@@ -208,7 +219,7 @@ private:
 
     void ZoomAt(int step, const CRect& view, CPoint point)
     {
-        if (!m_image.width || !m_image.height || view.IsRectEmpty())
+        if (!m_image->width || !m_image->height || view.IsRectEmpty())
             return;
         if (GetCapture() == this)
             ::ReleaseCapture();
@@ -239,14 +250,14 @@ private:
             return;
         auto* surface = CDC::FromHandle(item->hDC);
         constexpr COLORREF BACKGROUND = RGB(20, 20, 21);
-        if (m_image.pixels.empty())
+        if (m_image->pixels.empty())
             return surface->FillSolidRect(r, RGB(0, 0, 0));
 
         // 只缓冲可见区域。将底色与缩放后的图像一次提交，避免滚轮连动时露出清屏帧。
         CMemDC frame(*surface, r);
         auto& dc = frame.GetDC();
         dc.FillSolidRect(r, BACKGROUND);
-        const auto w = m_image.width, h = m_image.height;
+        const auto w = m_image->width, h = m_image->height;
         if (!w || !h)
             return;
         const auto image = ImageRect(r);
@@ -261,14 +272,14 @@ private:
         dc.SetStretchBltMode(HALFTONE);
         dc.SetBrushOrg(0, 0);
         ::StretchDIBits(
-            dc.GetSafeHdc(), image.left, image.top, image.Width(), image.Height(), 0, 0, w, h, m_image.pixels.data(),
+            dc.GetSafeHdc(), image.left, image.top, image.Width(), image.Height(), 0, 0, w, h, m_image->pixels.data(),
             &info, DIB_RGB_COLORS, SRCCOPY);
         if (saved != 0)
             dc.RestoreDC(saved);
     }
 };
 
-class CMediaDlg final : public CDialogEx
+class CMediaDlg final : public CDialogEx, public std::enable_shared_from_this<CMediaDlg>
 {
 public:
     CMediaDlg(CWnd* parent, const std::wstring& title, MediaQueue::PreviewPtr data)
@@ -277,6 +288,16 @@ public:
           m_data(std::move(data)),
           m_surface(*m_data)
     {
+    }
+
+    std::function<void(int)> navigate;
+    bool loading = false;
+
+    void ShowImage(const std::wstring& title, MediaQueue::PreviewPtr data)
+    {
+        m_data = std::move(data);
+        m_surface.SetImage(*m_data);
+        SetWindowText(title.c_str());
     }
 
 private:
@@ -301,7 +322,7 @@ private:
             return FALSE;
         }
         Theme::Apply(*this);
-        SetWindowText(m_title.c_str());
+        SetWindowText((m_title + (navigate ? L" · PageUp 上一张 / PageDown 下一张" : L"")).c_str());
         for (int id : {IDC_MEDIA_PLAY, IDC_MEDIA_SEEK, IDC_MEDIA_MUTE, IDC_MEDIA_VOLUME})
             GetDlgItem(id)->ShowWindow(Video() ? SW_SHOW : SW_HIDE);
         for (int id : {IDC_MEDIA_ZOOM_OUT, IDC_MEDIA_ZOOM_IN, IDC_MEDIA_FIT})
@@ -503,6 +524,11 @@ private:
                 const int pan = Theme::ChatPx(48);
                 switch (key)
                 {
+                case VK_PRIOR:
+                case VK_NEXT:
+                    if (navigate && !loading)
+                        navigate(key == VK_PRIOR ? -1 : 1);
+                    return TRUE;
                 case VK_ADD:
                 case VK_OEM_PLUS:
                     m_surface.ZoomBy(1);
@@ -820,8 +846,70 @@ void CMainDlg::OpenMedia(const Message& msg)
             if (!data->error.empty())
                 return ui.Status(Utf8ToWide(data->error), true);
             ui.Status(L"附件已读取");
-            CMediaDlg dialog(&ui, Utf8ToWide(current->attachment), data);
-            dialog.DoModal();
+            auto dialog = std::make_shared<CMediaDlg>(&ui, Utf8ToWide(current->attachment), data);
+            if (current->MediaType() == Message::Media::Image)
+            {
+                auto gallery = std::make_shared<std::vector<Message>>();
+                const auto& source = ui.m_search ? ui.m_results : ui.m_pager.Messages();
+                for (const auto& image : source)
+                    if (!image.removed && !image.encrypted && image.roomId == ui.m_room.roomId &&
+                        image.MediaType() == Message::Media::Image &&
+                        !image.UploadPath(ui.m_api->GetSession().serverUrl).empty())
+                        gallery->push_back(image);
+                std::stable_sort(gallery->begin(), gallery->end(), [](const Message& a, const Message& b) {
+                    return a.timestampMs < b.timestampMs;
+                });
+                const auto selected = std::find_if(gallery->begin(), gallery->end(), [&](const Message& image) {
+                    return image.messageId == id;
+                });
+                auto position = std::make_shared<int>(static_cast<int>(selected - gallery->begin()));
+                auto weak = std::weak_ptr<CMediaDlg>(dialog);
+                dialog->navigate = [&ui, weak, gallery, position, epoch, query](int direction) {
+                    auto page = weak.lock();
+                    if (!page || !page->GetSafeHwnd() || page->loading)
+                        return;
+                    if (ui.m_epoch != epoch || ui.m_query != query || ui.m_denied)
+                        return static_cast<void>(page->EndDialog(IDCANCEL));
+                    int next = *position + direction;
+                    while (next >= 0 && next < static_cast<int>(gallery->size()))
+                    {
+                        const auto* live = ui.FindMessage((*gallery)[next].messageId);
+                        if (live && live->filePath == (*gallery)[next].filePath)
+                            break;
+                        next += direction;
+                    }
+                    if (next < 0 || next >= static_cast<int>(gallery->size()))
+                    {
+                        page->SetDlgItemText(IDC_MEDIA_INFO, direction < 0 ? L"已是第一张图片" : L"已是最后一张图片");
+                        return;
+                    }
+                    page->loading = true;
+                    page->SetDlgItemText(IDC_MEDIA_INFO, L"正在读取图片…");
+                    const auto image = (*gallery)[next];
+                    ui.m_files.Preview(
+                        ui.m_api->GetSession(), image, ui.m_room.ConversationName(ui.m_preferences.roomNotes),
+                        ui.Bind([weak, position, next, image, epoch,
+                                 query](CMainDlg& owner, const MediaQueue::PreviewPtr& result) {
+                            auto viewer = weak.lock();
+                            if (!viewer || !viewer->GetSafeHwnd())
+                                return;
+                            viewer->loading = false;
+                            if (owner.m_epoch != epoch || owner.m_query != query || owner.m_denied)
+                                return static_cast<void>(viewer->EndDialog(IDCANCEL));
+                            const auto* live = owner.FindMessage(image.messageId);
+                            if (!live || live->filePath != image.filePath || !result || !result->error.empty() ||
+                                result->pixels.empty())
+                            {
+                                viewer->SetDlgItemText(IDC_MEDIA_INFO, L"图片读取失败，可再次按翻页键重试");
+                                return;
+                            }
+                            *position = next;
+                            viewer->ShowImage(
+                                Utf8ToWide(image.attachment) + L" · PageUp 上一张 / PageDown 下一张", result);
+                        }));
+                };
+            }
+            dialog->DoModal();
         }),
         DownloadStatus(msg, true));
 }
