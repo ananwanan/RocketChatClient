@@ -9,6 +9,7 @@
 #define IDD_MEDIA                      104
 #define IDD_ATTACHMENT                 106
 #define IDD_CREATE_GROUP               107
+#define IDD_INVITE_MEMBERS             135
 #define IDD_SEND_IMAGE                 109
 #define IDD_TRAY_LOCK                  110
 #define IDD_TRAY_UNLOCK                111

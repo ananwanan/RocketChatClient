@@ -175,8 +175,7 @@ private:
             Overview,
             Roster,
             Details,
-            Bulletin,
-            Invite
+            Bulletin
         };
         Page m_page = Page::Overview;
         CMainDlg* m_owner = nullptr;
@@ -217,7 +216,7 @@ private:
         void LoadMembers();
         void Invite();
         void Remove(int index);
-        void FinishChange(bool add, const Action& result);
+        void FinishChange(const Action& result);
         void Menu(CPoint point);
         void Hover();
         void DismissCard();
@@ -264,6 +263,9 @@ private:
     void StartDirect(std::wstring name = {});
     class CGroupDlg;
     void CreateGroup();
+    class CInviteDlg;
+    /// 打开双栏成员选择窗口，使用当前房间快照异步邀请。
+    void InviteMembers();
     void ChangeMembership(bool dissolve);
     void ClearScreen();
     std::set<std::string> m_roomActions;

@@ -1875,6 +1875,54 @@ void RocketChatClientApi::Members(
     });
 }
 
+void RocketChatClientApi::UserDirectory(int offset, std::function<void(MemberPage)> done)
+{
+    if (!done)
+        return;
+    if (offset < 0 || offset > INT_MAX - 50)
+    {
+        MemberPage page;
+        page.error = "用户目录分页参数无效";
+        return done(std::move(page));
+    }
+    // 4.8 users.list 支持 fields / sort；只取展示和邀请所需字段，不读取邮箱等资料。
+    const auto path =
+        "/users.list?count=50&offset=" + std::to_string(offset) + "&sort=" + Escape(R"({"username":1,"_id":1})") +
+        "&fields=" + Escape(R"({"_id":1,"username":1,"name":1,"avatarUrl":1,"status":1})");
+    AuthedRequest("GET", path, {}, [done, offset](const AuthedRequestOutcome& result) {
+        MemberPage page;
+        page.sessionInvalid = result.sessionInvalid;
+        const auto obj = ReadObject(result.response);
+        if (!Flag(obj, "success") || !obj.contains("users") || !obj["users"].is_array())
+        {
+            page.error = DecodeAction(result.response).error;
+            if (page.error.empty())
+                page.error = "无法读取用户目录";
+            return done(std::move(page));
+        }
+        const auto& users = obj["users"];
+        page.total = CountField(obj, "total");
+        if (users.size() > static_cast<size_t>(INT_MAX - offset) ||
+            (obj.contains("offset") && CountField(obj, "offset") != offset) || (users.empty() && page.total > offset))
+        {
+            page.error = "用户目录分页响应无效";
+            return done(std::move(page));
+        }
+        // 偏移按原始条数计算，缺少 ID 或登录名的条目不能用于邀请。
+        for (const auto& item : users)
+        {
+            auto user = User::FromJson(item);
+            if (!user.userId.empty() && !user.username.empty())
+                page.users.push_back(std::move(user));
+        }
+        const int count = static_cast<int>(users.size());
+        page.nextOffset = offset + count;
+        page.more = count && (page.total >= 0 ? page.nextOffset < page.total : count >= 50);
+        page.success = true;
+        done(std::move(page));
+    });
+}
+
 void RocketChatClientApi::SetStatus(const std::string& status, const std::string& signature, ActionCallback done)
 {
     Command("/users.setStatus", {{"status", status}, {"message", signature}}, done);

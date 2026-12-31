@@ -153,6 +153,7 @@
     <ClCompile Include="ui\MainMedia.cpp"><Filter>Sources\ui</Filter></ClCompile>
     <ClCompile Include="ui\MainProfile.cpp"><Filter>Sources\ui</Filter></ClCompile>
     <ClCompile Include="ui\MainGroup.cpp"><Filter>Sources\ui</Filter></ClCompile>
+    <ClCompile Include="ui\MainInvite.cpp"><Filter>Sources\ui</Filter></ClCompile>
     <ClCompile Include="ui\MainTray.cpp"><Filter>Sources\ui</Filter></ClCompile>
     <ClCompile Include="ui\MainTrayFlash.cpp"><Filter>Sources\ui</Filter></ClCompile>
     <ClCompile Include="ui\TrayMenu.cpp"><Filter>Sources\ui</Filter></ClCompile>

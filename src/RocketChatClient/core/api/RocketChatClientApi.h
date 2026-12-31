@@ -364,6 +364,8 @@ public:
 
     /// 按房间类型查询成员，支持按显示名或登录名过滤及分页。
     void Members(const Channel& room, const std::string& filter, int offset, std::function<void(MemberPage)> done);
+    /// 分页读取服务器允许当前账号查看的用户目录，每页 50 人，按用户名稳定排序。
+    void UserDirectory(int offset, std::function<void(MemberPage)> done);
     /// 更新当前用户的在线状态及签名，空签名表示删除。
     void SetStatus(const std::string& status, const std::string& signature, ActionCallback done);
     static std::string Escape(const std::string& value);

@@ -230,15 +230,13 @@ void CMainDlg::CRoomDrawer::Navigate(Page page)
     KillTimer(SEARCH_TIMER);
     const bool reset = m_page == Page::Roster && (!m_query.empty() || !Input().empty() || m_fetching);
     m_page = page;
-    if (page == Page::Invite || page == Page::Overview)
+    if (page == Page::Overview)
         m_filter.SetWindowText(L"");
-    m_filter.SetCueBanner(page == Page::Invite ? L"输入登录用户名" : L"搜索姓名或用户名", TRUE);
+    m_filter.SetCueBanner(L"搜索姓名或用户名", TRUE);
     if (page == Page::Details)
         ShowDetails();
     if (page == Page::Bulletin)
         ShowAnnouncement();
-    if (page == Page::Invite)
-        m_notice.clear();
     if (page == Page::Roster)
     {
         std::vector<Message> avatars;
@@ -250,7 +248,7 @@ void CMainDlg::CRoomDrawer::Navigate(Page page)
     Refresh();
     if (reset || (page == Page::Roster && !m_fetching && !m_notice.empty()))
         Search();
-    if (page == Page::Roster || page == Page::Invite)
+    if (page == Page::Roster)
         m_filter.SetFocus();
     else if (page == Page::Bulletin && CanEditAnnouncement())
         m_details.SetFocus();
@@ -268,7 +266,7 @@ void CMainDlg::CRoomDrawer::Arrange()
         return;
     const bool overview = m_page == Page::Overview, single = m_owner->SingleDirect();
     const bool group = m_owner->m_room.type != Channel::TYPE_DIRECT;
-    const bool roster = m_page == Page::Roster, invite = m_page == Page::Invite;
+    const bool roster = m_page == Page::Roster;
     const bool compact = height < ChatPx(420);
     const int side = ChatPx(compact ? 13 : 19);
     const int gap = ChatPx(compact ? 12 : height < ChatPx(730) ? 13 : 18), row = ChatPx(38);
@@ -395,9 +393,9 @@ void CMainDlg::CRoomDrawer::Arrange()
     m_searchBox.SetRect(side, head + 3, right, head + ChatPx(35));
     edit = m_searchBox;
     edit.DeflateRect(ChatPx(30), ChatPx(6), ChatPx(9), ChatPx(5));
-    place(m_filter, roster || invite, edit);
+    place(m_filter, roster, edit);
     const int submitTop = editable ? height - side - row : m_searchBox.bottom + gap;
-    place(Row(Submit), invite || editable, {side, submitTop, right, submitTop + row});
+    place(Row(Submit), editable, {side, submitTop, right, submitTop + row});
     const bool footer = m_more || m_fetching || !m_notice.empty();
     place(m_list, roster, {5, m_searchBox.bottom + ChatPx(12), client.right - 5, height - (footer ? row + 8 : 8)});
     place(Row(More), roster && footer, {side, height - row - 6, right, height - 6});
@@ -436,9 +434,8 @@ void CMainDlg::CRoomDrawer::Refresh()
     if (writable == ((m_details.GetStyle() & ES_READONLY) != 0))
         m_details.SetReadOnly(!writable);
     Row(Announcement).EnableWindow(!m_savingAnnouncement);
-    Row(Submit).SetWindowText(bulletin ? (m_savingAnnouncement ? L"正在保存…" : L"保存公告") : L"添加成员");
-    Row(Submit).EnableWindow(bulletin ? writable : CanManage() && !m_writing);
-    m_filter.EnableWindow(m_page != Page::Invite || !m_writing);
+    Row(Submit).SetWindowText(m_savingAnnouncement ? L"正在保存…" : L"保存公告");
+    Row(Submit).EnableWindow(writable);
     Row(More).EnableWindow(!m_fetching && !m_writing);
     Row(More).SetWindowText(m_fetching ? L"正在加载…" : m_notice.empty() ? L"加载更多" : m_notice.c_str());
     RedrawWindow(nullptr, nullptr, RDW_INVALIDATE | RDW_ALLCHILDREN);
@@ -457,7 +454,7 @@ void CMainDlg::CRoomDrawer::Activate(int id)
     if (id == More)
         return LoadMembers();
     if (id == Submit)
-        return m_page == Page::Bulletin ? SaveAnnouncement() : Invite();
+        return SaveAnnouncement();
     if (id == Share)
     {
         const auto text = Utf8ToWide(owner.m_room.DisplayName() + "  " + m_roomId);
@@ -467,7 +464,7 @@ void CMainDlg::CRoomDrawer::Activate(int id)
     if (id >= Tile && id < Tile + m_tiles)
     {
         if (id == Tile + m_tiles - 1 && owner.m_room.type != Channel::TYPE_DIRECT)
-            return Navigate(Page::Invite);
+            return Invite();
         return Visit(m_preview[id - Tile]);
     }
     if (id == Announcement && !m_savingAnnouncement && owner.m_room.type != Channel::TYPE_DIRECT)
@@ -550,10 +547,7 @@ bool CMainDlg::CRoomDrawer::Key(MSG* msg)
             return false;  // 多行公告交给原生编辑框处理回车和输入法。
         if (msg->hwnd == m_filter.m_hWnd)
         {
-            if (m_page == Page::Invite)
-                Invite();
-            else
-                Search();
+            Search();
         }
         else if (list)
         {
@@ -775,24 +769,11 @@ void CMainDlg::CRoomDrawer::Paint(CDC& dc, CRect area)
             dc, owner.m_smallFont, failed ? m_announcementError : L"所有群成员可见，留空保存可清除公告。", hint,
             failed ? Theme::Accent : Theme::Secondary);
     }
-    else if (m_page == Page::Roster || m_page == Page::Invite)
+    else if (m_page == Page::Roster)
     {
         Theme::Round(dc, m_searchBox, 9, CardColor());
         const int x = m_searchBox.left + ChatPx(8), y = m_searchBox.top + ChatPx(8);
-        Theme::Symbol(
-            dc, {x, y, x + ChatPx(16), y + ChatPx(16)}, m_page == Page::Roster ? IDC_FILTER : IDC_MENTION,
-            Theme::Secondary);
-        if (m_page == Page::Invite)
-        {
-            area.DeflateRect(ChatPx(20), 0);
-            area.top = m_searchBox.bottom + ChatPx(70);
-            dc.SetBkMode(TRANSPARENT);
-            dc.SelectObject(&owner.m_labelFont);
-            dc.SetTextColor(Theme::Secondary);
-            dc.DrawText(
-                m_notice.empty() ? L"每次邀请一名成员，用户名可带 @。" : m_notice.c_str(), area,
-                DT_WORDBREAK | DT_NOPREFIX);
-        }
+        Theme::Symbol(dc, {x, y, x + ChatPx(16), y + ChatPx(16)}, IDC_FILTER, Theme::Secondary);
     }
     dc.RestoreDC(saved);
 }
@@ -869,8 +850,7 @@ void CMainDlg::CRoomDrawer::Draw(const DRAWITEMSTRUCT& item)
     else if (id == Back)
     {
         const auto title =
-            m_page == Page::Roster   ? (L"群聊成员  " + Count(true))
-            : m_page == Page::Invite ? L"邀请成员"
+            m_page == Page::Roster ? (L"群聊成员  " + Count(true))
             : m_page == Page::Bulletin
                 ? L"群公告"
                 : L"会话资料";

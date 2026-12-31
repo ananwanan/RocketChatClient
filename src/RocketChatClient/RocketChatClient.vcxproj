@@ -497,6 +497,7 @@
     <ClCompile Include="ui\MainMedia.cpp" />
     <ClCompile Include="ui\MainProfile.cpp" />
     <ClCompile Include="ui\MainGroup.cpp" />
+    <ClCompile Include="ui\MainInvite.cpp" />
     <ClCompile Include="ui\MainTray.cpp" />
     <ClCompile Include="ui\MainTrayFlash.cpp" />
     <ClCompile Include="ui\TrayMenu.cpp" />

@@ -14,7 +14,8 @@
 | 群资料与成员 | 按类型调用 `GET groups.info` 或 `channels.info`，使用 `roomId` 核对房间，读取主题、公告、简介、创建者与人数。标题优先使用房间 `usersCount`，成员页用未筛选的 `total` 校正人数。成员列表复用下方提及接口，按 50 条分页。多人私聊仅查询成员及会话基本信息 |
 | 群公告 | 公开频道调用 [`POST channels.setAnnouncement`](https://github.com/RocketChat/Rocket.Chat/blob/4.8.0/apps/meteor/app/api/server/v1/channels.ts)，私有分组调用 [`POST groups.setAnnouncement`](https://github.com/RocketChat/Rocket.Chat/blob/4.8.0/apps/meteor/app/api/server/v1/groups.js)。传 `roomId` 和 `announcement`，空字符串清除公告，`topic` 独立。仅 HTTP 2xx 且 `success: true` 时更新本机显示 |
 | 公告编辑权限 | 从 `me.roles` 读取 `admin`，从当前账号对应房间的 `subscriptions.get` 记录读取 `owner` 或 `moderator`。创建者用群资料的 `u._id` 核对，缺失时回退到 `u.username`。上述身份可在未归档群打开编辑框。服务器按 [`edit-room` 权限](https://github.com/RocketChat/Rocket.Chat/blob/4.8.0/apps/meteor/app/channel-settings/server/methods/saveRoomSettings.js)判断是否允许写入 |
-| 成员变更 | 先用 `users.info` 将用户名解析为用户 ID。私有分组用 `POST groups.invite`、`groups.kick`，公开频道用 `channels.invite`、`channels.kick`，均传 `roomId` 和 `userId`。权限由服务器判定，成功后重新读取成员 |
+| 用户目录 | 添加成员窗口的“所有成员”分组调用 `GET users.list`，每页 `count=50`，按 `username`、`_id` 排序；仅请求 `_id`、`username`、`name`、`avatarUrl`、`status`。原始条数推进 offset，排除无法用于邀请的缺少 ID / 登录名条目。遵守服务端返回范围，读取失败可重试；不会把本机联系人冒充完整目录。4.8 端点约定见 [上游源码](https://github.com/RocketChat/Rocket.Chat/blob/4.8.0/apps/meteor/app/api/server/v1/users.js)。 |
+| 成员变更 | 双栏添加窗口从单人私聊获取候选，搜索其他用户或候选缺少 ID 时用 `users.info` 将完整用户名解析为用户 ID；先分页核对当前群成员，再对勾选用户逐一提交。私有分组用 `POST groups.invite`、`groups.kick`，公开频道用 `channels.invite`、`channels.kick`，均传 `roomId` 和 `userId`。权限由服务器判定，成功后重新读取成员 |
 | 公开目录 | `GET channels.list` 根据 `offset`、`count` 和 `total` 分页。未加入的频道是否能预览由服务器决定 |
 | 历史记录 | 根据 `c/p/d` 分别调用 `channels.history`、`groups.history`、`im.history`。传 `inclusive=true`、`showThreadMessages=true`，时间边界为带毫秒的 UTC ISO 8601。以最早时间及同一毫秒已加载数量为上翻游标 |
 | 增量同步 | `GET chat.syncMessages` 传 `roomId`、`lastUpdate`。合并 `result.updated` 和 `result.deleted`。使用 HTTP Date 并保留重叠区间，按消息 ID 去重，按 `_updatedAt` 过滤旧版本。接口不可用时按 `oldest` 补拉历史 |

@@ -211,6 +211,14 @@ public:
     /// 开启 4.8 的订阅快照。默认关闭以继续覆盖旧三列表回退。
     void ControlEnableInbox() { m_enableInbox = true; }
 
+    /// 覆盖用户目录响应，验证 HTTP、业务错误与异常分页。
+    void ControlDirectoryResponse(int status, std::string body)
+    {
+        std::lock_guard<std::mutex> lock(m_stateMutex);
+        m_directoryStatus = status;
+        m_directoryBody = std::move(body);
+    }
+
     /// \brief 更改登录端点接受的密码（模拟管理员改密 → 用旧凭据自动重登将失败）。
     void ControlSetPassword(const std::string& newPassword)
     {
@@ -529,6 +537,35 @@ private:
                 socket, ok ? 200 : 400, "application/json",
                 ok ? R"({"success":true,"members":[{"username":"wang","name":"小王","_id":"U"},{}],"total":63})"
                    : R"({"success":false})");
+        }
+        else if (path == "/api/v1/users.list")
+        {
+            if (!IsValidAuth(headers))
+                return Respond(socket, 401, "application/json", R"({"success":false})");
+            const bool valid =
+                method == "GET" && query["count"] == "50" &&
+                nlohmann::json::parse(query["sort"], nullptr, false) == nlohmann::json({{"username", 1}, {"_id", 1}}) &&
+                nlohmann::json::parse(query["fields"], nullptr, false) ==
+                    nlohmann::json({{"_id", 1}, {"username", 1}, {"name", 1}, {"avatarUrl", 1}, {"status", 1}});
+            if (!valid)
+                return Respond(socket, 400, "application/json", R"({"success":false,"error":"bad query"})");
+            {
+                std::lock_guard<std::mutex> lock(m_stateMutex);
+                if (m_directoryStatus)
+                    return Respond(socket, m_directoryStatus, "application/json", m_directoryBody);
+            }
+            const int offset = std::stoi(query["offset"]);
+            auto users = nlohmann::json::array();
+            for (int i = offset; i < (std::min)(offset + 50, 55); ++i)
+                users.push_back(
+                    i == 1 ? nlohmann::json::object()
+                           : nlohmann::json(
+                                 {{"_id", "U" + std::to_string(i)},
+                                  {"username", "user" + std::to_string(i)},
+                                  {"name", "成员" + std::to_string(i)}}));
+            Respond(
+                socket, 200, "application/json",
+                nlohmann::json({{"success", true}, {"users", users}, {"offset", offset}, {"total", 55}}).dump());
         }
         else if (path == "/api/v1/users.setStatus")
         {
@@ -995,8 +1032,10 @@ private:
 
     // ---- 业务状态（m_stateMutex 保护）----
     mutable std::mutex m_stateMutex;
-    std::string m_currentToken;                             ///< 当前有效令牌（空 = 无有效会话）
-    std::string m_loginPassword = "secret";                 ///< 登录端点接受的密码（可被 ControlSetPassword 更改）
+    std::string m_currentToken;              ///< 当前有效令牌（空 = 无有效会话）
+    std::string m_loginPassword = "secret";  ///< 登录端点接受的密码（可被 ControlSetPassword 更改）
+    int m_directoryStatus = 0;
+    std::string m_directoryBody;
     int m_tokenSerial = 0;                                  ///< 令牌发放序号
     std::set<std::string> m_roomListFailEndpoints;          ///< 被模拟失败的房间列表端点（C1）
     std::map<std::string, std::string> m_lastHistoryQuery;  ///< 最近一次历史请求的查询参数（C1）
@@ -1539,6 +1578,58 @@ void TestGroupManagement()
     room.roomId = "other";
     TEST_ASSERT(!info.CanEditAnnouncement(admin, room));
     TEST_ASSERT(!group([&](auto done) { env.api.GetGroupInfo(room, done); }).success);
+}
+
+/// 用户目录覆盖身份校验、字段最小化、原始条数翻页和错误响应。
+void TestUserDirectory()
+{
+    TestEnv env;
+    if (!env.Start())
+        return;
+    auto directory = [&](int offset) {
+        auto state = std::make_shared<WaitState<RocketChatClientApi::MemberPage>>();
+        const auto event = MakeWaitEvent();
+        env.api.UserDirectory(offset, MakeRecorder(state, event));
+        return WaitOutcome(state, event, "users.list");
+    };
+    TEST_ASSERT(!directory(0).success);
+    TEST_ASSERT(DoLogin(env.api, "tester", "secret").status == LoginStatus::Success);
+    auto first = directory(0);
+    TEST_ASSERT(first.success && first.more && first.nextOffset == 50 && first.total == 55);
+    TEST_ASSERT(first.users.size() == 49 && first.users.front().userId == "U0");
+    TEST_ASSERT(first.users.back().username == "user49");
+    auto last = directory(first.nextOffset);
+    TEST_ASSERT(last.success && !last.more && last.nextOffset == 55 && last.users.size() == 5);
+    TEST_ASSERT(last.users.front().username == "user50");
+    const auto empty = directory(55);
+    TEST_ASSERT(empty.success && !empty.more && empty.users.empty());
+    TEST_ASSERT(!directory(-1).success && !directory(INT_MAX).success);
+    env.server.ControlExpireToken();
+    TEST_ASSERT(directory(0).success);
+    for (const auto& response : std::vector<std::pair<int, std::string>>{
+             {403, R"({"success":true,"users":[]})"},
+             {200, R"({"success":false,"error":"denied","users":[]})"},
+             {200, "not json"},
+             {200, R"({"success":true,"users":{}})"},
+             {200, R"({"success":true,"users":[],"total":10})"},
+             {200, R"({"success":true,"users":[],"offset":50})"}})
+    {
+        env.server.ControlDirectoryResponse(response.first, response.second);
+        const auto result = directory(0);
+        TEST_ASSERT(!result.success && !result.error.empty());
+    }
+    auto users = nlohmann::json::array();
+    for (int i = 0; i < 50; ++i)
+        users.push_back({{"_id", "id" + std::to_string(i)}, {"username", "name" + std::to_string(i)}});
+    env.server.ControlDirectoryResponse(200, nlohmann::json({{"success", true}, {"users", users}}).dump());
+    const auto noTotal = directory(0);
+    TEST_ASSERT(noTotal.success && noTotal.more && noTotal.nextOffset == 50 && noTotal.total == -1);
+    env.server.ControlDirectoryResponse(200, R"({"success":true,"users":[]})");
+    TEST_ASSERT(!directory(50).more);
+    env.server.ControlSetPassword("changed");
+    env.server.ControlExpireToken();
+    const auto expired = directory(0);
+    TEST_ASSERT(!expired.success && expired.sessionInvalid);
 }
 
 /// \brief GetMe：未登录拒绝、正常取回、令牌失效透明重登、重登失败标记会话失效。
@@ -2526,6 +2617,7 @@ int RunApiTests()
     TestLoginFailureKeepsSession();
     TestGetMe();
     TestGroupManagement();
+    TestUserDirectory();
     TestLogout();
     TestAuthedRequest();
     // C1：数据模型解析 + 频道列表/历史 API

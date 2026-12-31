@@ -108,8 +108,7 @@ void CMainDlg::CRoomDrawer::LoadMembers()
             d.m_fetching = false;
             if (!page.success)
             {
-                if (d.m_page != Page::Invite)
-                    d.m_notice = L"读取失败，点击重试";
+                d.m_notice = L"读取失败，点击重试";
                 ui.Status(L"无法读取成员  " + Utf8ToWide(page.error), true);
                 d.Arrange();
                 d.Refresh();
@@ -161,29 +160,23 @@ void CMainDlg::CRoomDrawer::LoadMembers()
         }));
 }
 
-void CMainDlg::CRoomDrawer::FinishChange(bool add, const Action& result)
+void CMainDlg::CRoomDrawer::FinishChange(const Action& result)
 {
     m_writing = false;
     if (!result.success)
     {
-        const std::wstring reason = result.error.empty() ? L"请检查用户名和群管理权限" : Utf8ToWide(result.error);
-        const auto message = (add ? L"添加失败  " : L"移除失败  ") + reason;
-        if (add && m_page == Page::Invite)
-            m_notice = message;
-        m_owner->Status(message, true);
+        const auto reason = result.error.empty() ? L"请检查群管理权限" : Utf8ToWide(result.error);
+        m_owner->Status(L"移除失败  " + reason, true);
         Arrange();
         Refresh();
         return;
     }
     m_owner->m_nextRefresh = 0;
     m_owner->CloseMembers();
-    m_owner->Status(add ? L"已添加成员" : L"已移除成员");
+    m_owner->Status(L"已移除成员");
     m_preview.clear();
     m_count = -1;
-    if (m_page == Page::Invite)
-        Navigate(Page::Overview);
-    else
-        Arrange();
+    Arrange();
     m_filter.SetWindowText(L"");
     Search();
     Refresh();
@@ -191,49 +184,8 @@ void CMainDlg::CRoomDrawer::FinishChange(bool add, const Action& result)
 
 void CMainDlg::CRoomDrawer::Invite()
 {
-    if (m_writing || m_page != Page::Invite || !CanManage())
-        return;
-    const auto name = Input();
-    if (name.empty() || name.find_first_of(L",， \t\r\n@") != std::wstring::npos)
-    {
-        m_notice = L"请填写一名成员的登录用户名。";
-        Invalidate(FALSE);
-        return;
-    }
-    m_writing = true;
-    m_notice = L"正在查找用户…";
-    Refresh();
-    // 先确认准确登录名，再按 ID 添加。用户离开这个邀请页后不再发起写入。
-    m_owner->m_api->Profile(
-        {}, WideToUtf8(name), m_owner->Bind([ticket = m_request, name](CMainDlg& ui, const Action& result) {
-            auto& d = ui.m_drawer;
-            if (ui.Invalid(result.sessionInvalid) || !d.Active(ticket))
-                return;
-            if (d.m_page != Page::Invite || !d.CanManage())
-            {
-                d.m_writing = false;
-                d.Arrange();
-                d.Refresh();
-                return;
-            }
-            if (!result.success)
-                return d.FinishChange(true, result);
-            const auto& user = result.user;
-            if (user.userId.empty() || user.userId == ui.m_self.userId ||
-                _wcsicmp(Utf8ToWide(user.username).c_str(), name.c_str()) != 0)
-            {
-                d.m_writing = false;
-                d.m_notice = L"请检查用户名，不能邀请自己。";
-                d.Refresh();
-                return;
-            }
-            d.m_notice = L"正在添加成员…";
-            d.Refresh();
-            ui.m_api->InviteMember(ui.m_room, user.userId, ui.Bind([ticket](CMainDlg& owner, const Action& change) {
-                if (!owner.Invalid(change.sessionInvalid) && owner.m_drawer.Active(ticket))
-                    owner.m_drawer.FinishChange(true, change);
-            }));
-        }));
+    if (!m_writing && CanManage())
+        m_owner->InviteMembers();
 }
 
 void CMainDlg::CRoomDrawer::Remove(int index)
@@ -254,7 +206,7 @@ void CMainDlg::CRoomDrawer::Remove(int index)
     m_owner->m_api->RemoveMember(
         m_owner->m_room, user.userId, m_owner->Bind([ticket](CMainDlg& ui, const Action& change) {
             if (!ui.Invalid(change.sessionInvalid) && ui.m_drawer.Active(ticket))
-                ui.m_drawer.FinishChange(false, change);
+                ui.m_drawer.FinishChange(change);
         }));
 }
 
