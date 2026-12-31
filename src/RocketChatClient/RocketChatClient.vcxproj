@@ -444,6 +444,7 @@
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="core\ddp\DdpClient.h" />
+    <ClInclude Include="core\net\NetworkPolicy.h" />
     <ClInclude Include="core\ddp\DdpSubscriptions.h" />
     <ClInclude Include="core\net\MediaQueue.h" />
     <ClInclude Include="app\Desktop.h" />

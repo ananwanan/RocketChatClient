@@ -165,6 +165,8 @@
     <!-- C3 消息分页状态机（纯 std C++，与主工程共用；位于 ui/ 但无 MFC 依赖） -->
     <ClCompile Include="..\RocketChatClient\ui\MessagePager.cpp" />
     <ClCompile Include="test_httpclient.cpp" />
+    <ClCompile Include="test_ddp.cpp" />
+    <ClCompile Include="..\RocketChatClient\core\ddp\DdpClient.cpp" />
     <ClCompile Include="test_api.cpp" />
     <ClCompile Include="test_credstore.cpp" />
     <ClCompile Include="test_messagepager.cpp" />

@@ -89,6 +89,7 @@ BOOL CRocketChatClientApp::InitInstance()
     {
         // 每次切换服务器均销毁并排空旧客户端，旧请求不会拿到新服务器的认证信息。
         m_httpClient = std::make_unique<CHttpClient>();
+        m_httpClient->SetTransportRetryCount(NetworkPolicy::APPLICATION_TRANSPORT_RETRIES);
         std::string error;
         if (!m_httpClient->Initialize(&error))
         {

@@ -7,6 +7,20 @@
 class DdpClient
 {
 public:
+    /// 启动前固定的连接策略。超时分别约束单次 I/O、协议握手和空闲连接。
+    struct Options
+    {
+        bool useSystemProxy = NetworkPolicy::USE_SYSTEM_PROXY;
+        int ioTimeoutMs = 12000;
+        int handshakeTimeoutMs = 20000;
+        int idleTimeoutMs = 65000;
+        int pingIntervalMs = 24000;
+    };
+
+    DdpClient() = default;
+    /// 创建使用指定代理和超时的连接；非正超时恢复默认值。
+    explicit DdpClient(Options options);
+
     struct Event
     {
         enum Kind
@@ -33,6 +47,8 @@ public:
 private:
     void Run();
     void Connect(const Session& session, bool& ready);
+    void Emit(Event event) const;
+    Options m_options;
     std::mutex m_mutex;
     std::condition_variable m_wake;
     std::atomic<bool> m_stop{true};

@@ -11,6 +11,7 @@
 #endif
 #include <windows.h>
 #include <winhttp.h>
+#include "NetworkPolicy.h"
 
 #include <condition_variable>
 #include <deque>
@@ -153,14 +154,15 @@ public:
     void SetDefaultTimeoutMs(int timeoutMs);
 
     /// \brief 设置传输失败（Timeout/Transport）自动重试次数，夹取到
-    ///        [0, MAX_TRANSPORT_RETRIES]。默认 0（关闭）。POST 带体请求勿开启。
+    ///        [0, MAX_TRANSPORT_RETRIES]。默认 0（关闭）。仅 GET/HEAD 瞬态错误重试，
+    ///        退避与所有尝试共用请求总超时；POST 等写操作从不自动重放。
     void SetTransportRetryCount(int count);
 
     /// \brief 设置 User-Agent（UTF-8）。须在 Initialize 之前调用（会话创建时固化）。
     void SetUserAgent(const std::string& userAgent);
 
     /// \brief 是否使用系统代理（Windows 系统代理设置）。默认 true。
-    ///        须在 Initialize 之前调用。单元测试/纯内网直连可设 false。
+    ///        单元测试/纯内网直连可设 false。运行时修改从下次尝试开始生效。
     void SetUseSystemProxy(bool useSystemProxy);
 
     /// \brief 是否忽略 TLS 证书错误（自签/过期/主机名不匹配）。默认 false。
@@ -187,15 +189,15 @@ private:
     HttpResponse ExecuteWithRetry(QueueItem& item);
 
     /// \brief 执行单次请求尝试（解析 URL → 连接 → 发送 → 收响应 → 读体）。
-    HttpResponse ExecuteOnce(QueueItem& item);
+    HttpResponse ExecuteOnce(QueueItem& item, ULONGLONG deadline);
     bool IsAbortRequested() const;
 
     /// \brief 构造一个失败结果（result + 可读文本，可选 系统错误码）。
     static HttpResponse MakeFailure(HttpResult result, const std::string& text, int errorCode = 0);
 
-    // ---- 配置项（m_mutex 保护；SetUserAgent/SetUseSystemProxy 须在 Initialize 前设置）----
+    // ---- 配置项（m_mutex 保护）----
     std::wstring m_userAgent = L"RocketChatClient/2.0";
-    bool m_useSystemProxy = true;
+    bool m_useSystemProxy = NetworkPolicy::USE_SYSTEM_PROXY;
     bool m_ignoreCertificateErrors = false;
     int m_defaultTimeoutMs = DEFAULT_TIMEOUT_MS;
     int m_transportRetryCount = 0;

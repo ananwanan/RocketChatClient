@@ -119,6 +119,7 @@
     <ClInclude Include="core\util\CConfig.h"><Filter>Headers\core\util</Filter></ClInclude>
     <ClInclude Include="core\util\CredentialStore.h"><Filter>Headers\core\util</Filter></ClInclude>
     <ClInclude Include="core\net\CHttpClient.h"><Filter>Headers\core\net</Filter></ClInclude>
+    <ClInclude Include="core\net\NetworkPolicy.h"><Filter>Headers\core\net</Filter></ClInclude>
     <ClInclude Include="core\model\Timestamp.h"><Filter>Headers\core\model</Filter></ClInclude>
     <ClInclude Include="core\model\User.h"><Filter>Headers\core\model</Filter></ClInclude>
     <ClInclude Include="core\model\Channel.h"><Filter>Headers\core\model</Filter></ClInclude>

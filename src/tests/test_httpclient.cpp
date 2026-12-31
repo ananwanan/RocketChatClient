@@ -29,6 +29,7 @@
 #include <winsock2.h>
 #include "core/util/CacheKey.h"
 #include "core/util/CConfig.h"
+#include "core/util/CLogger.h"
 
 #pragma comment(lib, "ws2_32.lib")
 
@@ -406,6 +407,12 @@ private:
             if (previous < 0)
                 m_flakyDropsRemaining.store(0);
             Respond(socket, 200, "application/json", "{\"ok\":true}");
+        }
+        else if (path == "/oversize")
+        {
+            const std::string response = "HTTP/1.1 200 OK\r\nContent-Length: 67108865\r\nConnection: close\r\n\r\n";
+            ::send(socket, response.data(), static_cast<int>(response.size()), 0);
+            Close(socket);
         }
         else if (path == "/drop")
         {
@@ -1704,6 +1711,127 @@ void TestRequestRejectionAndIdempotency()
     client.Shutdown();
 }
 
+void TestRetryBudgetAndSafety()
+{
+    TEST_ASSERT(NetworkPolicy::WinHttpAccessType(true) == WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY);
+    TEST_ASSERT(NetworkPolicy::WinHttpAccessType(false) == WINHTTP_ACCESS_TYPE_NO_PROXY);
+    TEST_ASSERT(NetworkPolicy::TransientError(HRESULT_FROM_WIN32(ERROR_WINHTTP_CONNECTION_ERROR)));
+    TEST_ASSERT(NetworkPolicy::TransientError(HRESULT_FROM_WIN32(ERROR_WINHTTP_INVALID_SERVER_RESPONSE)));
+    TEST_ASSERT(!NetworkPolicy::TransientError(HRESULT_FROM_WIN32(ERROR_WINHTTP_SECURE_FAILURE)));
+    TEST_ASSERT(!NetworkPolicy::TransientError(E_INVALIDARG));
+    TEST_ASSERT(!NetworkPolicy::TransientError(0));
+    MockHttpServer server;
+    TEST_ASSERT(server.Start(nullptr));
+    CHttpClient client;
+    SetupTestClient(client);
+    client.SetTransportRetryCount(5);
+    HttpRequest request;
+    request.url = server.BaseUrl() + "/drop";
+    request.timeoutMs = 400;
+    const auto start = GetTickCount64();
+    const auto timed = DoRequest(client, request);
+    TEST_ASSERT(timed->response.result == HttpResult::Timeout);
+    TEST_ASSERT(GetTickCount64() - start < 1200);
+    TEST_ASSERT(server.DropHits() <= 2);
+
+    request.url = server.BaseUrl() + "/slow?ms=2000";
+    const auto slow = DoRequest(client, request);
+    TEST_ASSERT(slow->response.result == HttpResult::Timeout);
+
+    request.timeoutMs = 5000;
+    request.url = server.BaseUrl() + "/drop";
+    request.method = "POST";
+    request.body = "DO_NOT_LOG_PASSWORD";
+    const int drops = server.DropHits();
+    const auto post = DoRequest(client, request);
+    TEST_ASSERT(post->response.result == HttpResult::Transport);
+    TEST_ASSERT_EQ(server.DropHits() - drops, 1);
+
+    request.method = "GET";
+    request.body.clear();
+    request.url = server.BaseUrl() + "/oversize";
+    const int hits = server.RequestHits();
+    TEST_ASSERT(DoRequest(client, request)->response.result == HttpResult::Transport);
+    TEST_ASSERT_EQ(server.RequestHits() - hits, 1);
+
+    request.url = server.BaseUrl() + "/status/503";
+    const int statusHits = server.RequestHits();
+    const auto status = DoRequest(client, request);
+    TEST_ASSERT_EQ(status->response.statusCode, 503);
+    TEST_ASSERT_EQ(server.RequestHits() - statusHits, 1);
+    client.Shutdown();
+}
+
+void TestCancelRetryBackoff()
+{
+    for (int action = 0; action < 3; ++action)
+    {
+        MockHttpServer server;
+        TEST_ASSERT(server.Start(nullptr));
+        CHttpClient client;
+        SetupTestClient(client);
+        client.SetTransportRetryCount(5);
+        HttpRequest request;
+        request.url = server.BaseUrl() + "/drop";
+        auto waiter = std::make_shared<MultiWaiter>(1);
+        const auto id = client.Request(request, waiter->MakeCallback());
+        WaitForServerHit(server, 1);
+        std::this_thread::sleep_for(std::chrono::milliseconds(80));
+        const auto start = GetTickCount64();
+        if (action == 0)
+            TEST_ASSERT(client.Cancel(id));
+        else if (action == 1)
+            client.CancelAll();
+        else
+            client.Shutdown();
+        TEST_ASSERT(waiter->WaitAll(1000));
+        TEST_ASSERT(GetTickCount64() - start < 700);
+        const auto responses = waiter->Responses();
+        TEST_ASSERT_EQ(responses.size(), size_t(1));
+        if (!responses.empty())
+            TEST_ASSERT(responses[0].result == HttpResult::Cancelled);
+        TEST_ASSERT_EQ(server.DropHits(), 1);
+        client.Shutdown();
+    }
+}
+
+void TestNetworkLogRedaction()
+{
+    namespace fs = std::filesystem;
+    auto& logger = CLogger::Instance();
+    const auto level = logger.GetLevel();
+    const auto folder = fs::temp_directory_path() / ("RocketNetworkLogs-" + std::to_string(GetTickCount64()));
+    TEST_ASSERT(logger.Initialize(folder.u8string()));
+    logger.SetLevel(LogLevel::Debug);
+    MockHttpServer server;
+    TEST_ASSERT(server.Start(nullptr));
+    CHttpClient client;
+    SetupTestClient(client);
+    HttpRequest request;
+    request.url = server.BaseUrl() + "/status/503?token=DO_NOT_LOG_QUERY";
+    request.headers = {{"X-Auth-Token", "DO_NOT_LOG_HEADER"}};
+    request.method = "POST";
+    request.body = "DO_NOT_LOG_BODY";
+    const auto status = DoRequest(client, request);
+    TEST_ASSERT_EQ(status->response.statusCode, 503);
+    request.url = "http://user:DO_NOT_LOG_URL@localhost/";
+    TEST_ASSERT(DoRequest(client, request)->response.result == HttpResult::InvalidUrl);
+    client.Shutdown();
+    logger.Shutdown();
+    std::string logs;
+    for (const auto& entry : fs::directory_iterator(folder))
+    {
+        std::ifstream file(entry.path(), std::ios::binary);
+        logs.append(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>());
+    }
+    TEST_ASSERT(logs.find("status=503") != std::string::npos);
+    TEST_ASSERT(logs.find("elapsed_ms=") != std::string::npos);
+    TEST_ASSERT(logs.find("result=InvalidUrl") != std::string::npos);
+    TEST_ASSERT(logs.find("DO_NOT_LOG") == std::string::npos);
+    logger.Initialize((fs::temp_directory_path() / "RocketChatClientTestLogs").u8string());
+    logger.SetLevel(level);
+}
+
 }  // namespace
 
 int RunHttpClientTests()
@@ -1730,6 +1858,9 @@ int RunHttpClientTests()
     TestTwoClientsIndependent();
     TestShutdownDeliversAllCallbacks();
     TestRequestRejectionAndIdempotency();
+    TestRetryBudgetAndSafety();
+    TestCancelRetryBackoff();
+    TestNetworkLogRedaction();
 
     return testutil::FailureCount() - before;
 }

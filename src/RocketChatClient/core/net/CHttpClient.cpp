@@ -264,7 +264,11 @@ bool CHttpClient::Cancel(uint64_t id)
     if (!id || m_shutdown)
         return false;
     if (id == m_activeId)
-        return m_activeCancelled = true;
+    {
+        m_activeCancelled = true;
+        m_wake.notify_all();
+        return true;
+    }
     for (auto& item : m_queue)
         if (item.id == id)
             return item.cancelled = true;
@@ -278,6 +282,7 @@ void CHttpClient::CancelAll()
         m_activeCancelled = true;
     for (auto& item : m_queue)
         item.cancelled = true;
+    m_wake.notify_all();
 }
 
 bool CHttpClient::IsAbortRequested() const
@@ -378,6 +383,7 @@ void CHttpClient::WorkerMain()
             m_activeId = item.id;
             m_activeCancelled = item.cancelled;
         }
+        const auto started = GetTickCount64();
         HttpResponse response;
         try
         {
@@ -393,6 +399,15 @@ void CHttpClient::WorkerMain()
                 response = MakeFailure(HttpResult::Cancelled, "请求已取消");
             m_activeId = 0;
         }
+        // 不记录 URL（查询、路径可能含令牌）、头、正文或来自服务端的异常文本。
+        CLogger::Instance().Write(
+            response.result == HttpResult::Cancelled
+                ? LogLevel::Debug
+                : (response.result != HttpResult::Ok || response.statusCode >= 400 ? LogLevel::Error : LogLevel::Debug),
+            "HTTP[" + std::to_string(item.id) + "] complete result=" + ResultTag(response.result) + " status=" +
+                std::to_string(response.statusCode) + " code=" + std::to_string(response.transportErrorCode) +
+                " bytes=" + std::to_string(response.body.size()) +
+                " elapsed_ms=" + std::to_string(GetTickCount64() - started));
         try
         {
             item.callback(response);
@@ -410,10 +425,13 @@ void CHttpClient::WorkerMain()
 HttpResponse CHttpClient::ExecuteWithRetry(QueueItem& item)
 {
     int maxRetries = 0;
+    int timeout = 0;
     {
         std::lock_guard<std::mutex> lock(m_mutex);
         maxRetries = std::max(0, std::min(m_transportRetryCount, MAX_TRANSPORT_RETRIES));
+        timeout = item.request.timeoutMs > 0 ? item.request.timeoutMs : m_defaultTimeoutMs;
     }
+    const auto deadline = GetTickCount64() + (timeout > 0 ? timeout : DEFAULT_TIMEOUT_MS);
 
     CLogger& log = CLogger::Instance();
     for (int attempt = 0;; ++attempt)
@@ -423,7 +441,7 @@ HttpResponse CHttpClient::ExecuteWithRetry(QueueItem& item)
             return MakeFailure(HttpResult::Cancelled, "请求已取消");
         }
 
-        HttpResponse response = ExecuteOnce(item);
+        HttpResponse response = ExecuteOnce(item, deadline);
         if (response.result == HttpResult::Ok || response.result == HttpResult::Cancelled)
         {
             return response;  // 终态：成功 / 已取消
@@ -441,30 +459,38 @@ HttpResponse CHttpClient::ExecuteWithRetry(QueueItem& item)
         }
 
         // 仅 Timeout / Transport 可重试（4xx/5xx 是有效 HTTP 响应，一律不重试）
-        if (attempt >= maxRetries || (item.request.method != "GET" && item.request.method != "HEAD"))
+        if (attempt >= maxRetries || (item.request.method != "GET" && item.request.method != "HEAD") ||
+            !NetworkPolicy::TransientError(response.transportErrorCode))
         {
             return response;
         }
+        const auto now = GetTickCount64();
+        if (now >= deadline)
+            return MakeFailure(HttpResult::Timeout, "请求总超时", ERROR_TIMEOUT);
+        const auto delay = (std::min<ULONGLONG>)(NetworkPolicy::RetryDelayMs(attempt), deadline - now);
         log.Warn(
-            "HTTP[" + std::to_string(item.id) + "] " + ResultTag(response.result) + "，自动重试（" +
-            std::to_string(attempt + 1) + "/" + std::to_string(maxRetries) + "）");
+            "HTTP[" + std::to_string(item.id) + "] retry=" + std::to_string(attempt + 1) +
+            " code=" + std::to_string(response.transportErrorCode) + " delay_ms=" + std::to_string(delay));
+        std::unique_lock lock(m_mutex);
+        if (m_wake.wait_for(lock, std::chrono::milliseconds(delay), [this] { return m_shutdown || m_activeCancelled; }))
+            return MakeFailure(HttpResult::Cancelled, "请求已取消");
+        if (GetTickCount64() >= deadline)
+            return MakeFailure(HttpResult::Timeout, "请求总超时", ERROR_TIMEOUT);
     }
 }
 
-HttpResponse CHttpClient::ExecuteOnce(QueueItem& item)
+HttpResponse CHttpClient::ExecuteOnce(QueueItem& item, ULONGLONG deadline)
 {
     const auto& req = item.request;
-    int timeout;
     std::wstring agent;
     bool proxy, ignore;
     {
         std::lock_guard lock(m_mutex);
-        timeout = req.timeoutMs > 0 ? req.timeoutMs : m_defaultTimeoutMs;
         proxy = m_useSystemProxy;
         ignore = m_ignoreCertificateErrors;
         agent = m_userAgent;
     }
-    const auto deadline = GetTickCount64() + (timeout > 0 ? timeout : DEFAULT_TIMEOUT_MS);
+    CLogger::Instance().Debug("HTTP[" + std::to_string(item.id) + "] attempt proxy=" + (proxy ? "system" : "direct"));
     const auto stop = [this] {
         return IsAbortRequested();
     };

@@ -1,5 +1,6 @@
 #include "DdpClient.h"
 #include "DdpSubscriptions.h"
+#include "core/util/CLogger.h"
 #include <algorithm>
 #include <chrono>
 #include <memory>
@@ -13,10 +14,24 @@ using Json = nlohmann::json;
 using Clock = std::chrono::steady_clock;
 using namespace std::chrono_literals;
 
-void Require(bool ok)
+struct Failure : std::exception
+{
+    const char* stage;
+    DWORD code;
+
+    Failure(const char* value, DWORD error) : stage(value), code(error) {}
+};
+
+void Require(bool ok, const char* stage = "protocol", DWORD code = ERROR_INVALID_DATA)
 {
     if (!ok)
-        throw std::runtime_error("DDP transport");
+        throw Failure(stage, code);
+}
+
+void RequireWin(bool ok, const char* stage)
+{
+    if (!ok)
+        throw Failure(stage, GetLastError());
 }
 
 using Handle = std::unique_ptr<void, decltype(&WinHttpCloseHandle)>;
@@ -39,6 +54,7 @@ struct Io
     std::mutex mutex;
     std::condition_variable cv;
     bool written = false, read = false, failed = false;
+    DWORD error = 0;
     char input[16384]{};
     std::string output;
     WINHTTP_WEB_SOCKET_STATUS status{};
@@ -58,6 +74,10 @@ struct Io
         {
         case WINHTTP_CALLBACK_STATUS_REQUEST_ERROR:
             io->failed = true;
+            io->error =
+                data && length >= sizeof(WINHTTP_ASYNC_RESULT)
+                    ? static_cast<WINHTTP_ASYNC_RESULT*>(data)->dwError
+                    : ERROR_INVALID_DATA;
             break;
         case WINHTTP_CALLBACK_STATUS_SENDREQUEST_COMPLETE:
         case WINHTTP_CALLBACK_STATUS_WRITE_COMPLETE:
@@ -85,18 +105,19 @@ struct Io
     {
         DWORD_PTR ctx = reinterpret_cast<DWORD_PTR>(this);
         if (!upgraded)
-            Require(WinHttpSetOption(handle, WINHTTP_OPTION_CONTEXT_VALUE, &ctx, sizeof(ctx)) != FALSE);
+            RequireWin(WinHttpSetOption(handle, WINHTTP_OPTION_CONTEXT_VALUE, &ctx, sizeof(ctx)) != FALSE, "context");
         // WinHttpWebSocketCompleteUpgrade already received this context.
-        untilClosed = owner;
-        Require(
+        RequireWin(
             WinHttpSetStatusCallback(
                 handle, Complete, WINHTTP_CALLBACK_FLAG_ALL_COMPLETIONS | WINHTTP_CALLBACK_FLAG_HANDLES, 0) !=
-            WINHTTP_INVALID_STATUS_CALLBACK);
+                WINHTTP_INVALID_STATUS_CALLBACK,
+            "callback");
+        untilClosed = owner;
     }
 
-    bool Wait(bool reading, const std::atomic<bool>& stop, bool oneTick = false)
+    bool Wait(bool reading, const std::atomic<bool>& stop, int timeoutMs, bool oneTick = false)
     {
-        auto deadline = Clock::now() + 12s;
+        auto deadline = Clock::now() + std::chrono::milliseconds(timeoutMs);
         std::unique_lock<std::mutex> lock(mutex);
         bool& flag = reading ? read : written;
         while (!flag && !failed && !stop)
@@ -104,9 +125,10 @@ struct Io
             cv.wait_for(lock, 100ms);
             if (oneTick)
                 break;
-            Require(Clock::now() < deadline);
+            Require(Clock::now() < deadline || flag, reading ? "read-timeout" : "write-timeout", ERROR_WINHTTP_TIMEOUT);
         }
-        Require(!failed && !stop);
+        Require(!stop, "stopped", ERROR_CANCELLED);
+        Require(!failed, reading ? "read" : "write", error);
         return std::exchange(flag, false);
     }
 };
@@ -172,6 +194,32 @@ DdpClient::~DdpClient()
     Stop();
 }
 
+DdpClient::DdpClient(Options options) : m_options(options)
+{
+    const Options defaults;
+    if (m_options.ioTimeoutMs <= 0)
+        m_options.ioTimeoutMs = defaults.ioTimeoutMs;
+    if (m_options.handshakeTimeoutMs <= 0)
+        m_options.handshakeTimeoutMs = defaults.handshakeTimeoutMs;
+    if (m_options.idleTimeoutMs <= 0)
+        m_options.idleTimeoutMs = defaults.idleTimeoutMs;
+    if (m_options.pingIntervalMs <= 0)
+        m_options.pingIntervalMs = defaults.pingIntervalMs;
+}
+
+void DdpClient::Emit(Event event) const
+{
+    try
+    {
+        if (m_sink)
+            m_sink(std::move(event));
+    }
+    catch (...)
+    {
+        CLogger::Instance().Error("DDP stage=callback exception");
+    }
+}
+
 void DdpClient::Start(const Session& session, Sink sink)
 {
     Stop();
@@ -195,7 +243,8 @@ void DdpClient::Stop()
 void DdpClient::Select(const Session& session, const std::string& room)
 {
     std::lock_guard<std::mutex> lock(m_mutex);
-    if (session.authToken == m_session.authToken && m_room == room)
+    if (session.authToken == m_session.authToken && session.serverUrl == m_session.serverUrl &&
+        session.userId == m_session.userId && session.loggedIn == m_session.loggedIn && m_room == room)
         return;
     m_session = session;
     m_room = room;
@@ -221,14 +270,23 @@ void DdpClient::Run()
             if (session.loggedIn)
                 Connect(session, ready);
         }
+        catch (const Failure& error)
+        {
+            if (!m_stop)
+                CLogger::Instance().Error(
+                    "DDP stage=" + std::string(error.stage) + " code=" + std::to_string(error.code));
+        }
         catch (...)
-        { /* 无论断网、握手拒绝还是无效帧，均退避并继续 REST 同步。 */
+        {
+            if (!m_stop)
+                CLogger::Instance().Error("DDP stage=worker exception");
         }
         if (m_stop)
             break;
-        m_sink(Event{Event::Offline});
+        Emit(Event{Event::Offline});
         if (ready)
             delay = 1;
+        CLogger::Instance().Warn("DDP reconnect delay_ms=" + std::to_string(delay * 1000));
         std::unique_lock<std::mutex> lock(m_mutex);
         if (m_wake.wait_for(lock, std::chrono::seconds(delay), [&] {
                 return m_stop.load() || version != m_version.load();
@@ -242,47 +300,66 @@ void DdpClient::Run()
 void DdpClient::Connect(const Session& session, bool& ready)
 {
     using namespace std::chrono_literals;
+    CLogger::Instance().Debug(std::string("DDP connect proxy=") + (m_options.useSystemProxy ? "system" : "direct"));
     auto url = Wide(session.serverUrl + "/websocket");
+    Require(
+        session.serverUrl.find_first_of("\r\n\0", 0, 3) == std::string::npos &&
+            session.serverUrl.find_first_of("\\?#") == std::string::npos,
+        "url");
     URL_COMPONENTS parts{};
     parts.dwStructSize = sizeof(parts);
     parts.dwHostNameLength = parts.dwUrlPathLength = DWORD(-1);
-    Require(WinHttpCrackUrl(url.c_str(), 0, 0, &parts) != FALSE);
+    parts.dwUserNameLength = parts.dwPasswordLength = DWORD(-1);
+    RequireWin(WinHttpCrackUrl(url.c_str(), 0, 0, &parts) != FALSE, "url");
+    Require(
+        (parts.nScheme == INTERNET_SCHEME_HTTP || parts.nScheme == INTERNET_SCHEME_HTTPS) && parts.dwHostNameLength &&
+            !parts.dwUserNameLength && !parts.dwPasswordLength,
+        "url");
     std::wstring host(parts.lpszHostName, parts.dwHostNameLength);
     std::wstring path(parts.lpszUrlPath, parts.dwUrlPathLength);
     Handle http(
         WinHttpOpen(
-            L"RocketChatClient/2.0", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS,
-            WINHTTP_FLAG_ASYNC),
+            L"RocketChatClient/2.0", NetworkPolicy::WinHttpAccessType(m_options.useSystemProxy), WINHTTP_NO_PROXY_NAME,
+            WINHTTP_NO_PROXY_BYPASS, WINHTTP_FLAG_ASYNC),
         WinHttpCloseHandle);
-    Require(http != nullptr);
-    WinHttpSetTimeouts(http.get(), 8000, 8000, 10000, 75000);
+    RequireWin(http != nullptr, "open");
+    RequireWin(
+        WinHttpSetTimeouts(
+            http.get(), m_options.ioTimeoutMs, m_options.ioTimeoutMs, m_options.ioTimeoutMs, m_options.idleTimeoutMs) !=
+            FALSE,
+        "timeouts");
     Handle connection(WinHttpConnect(http.get(), host.c_str(), parts.nPort, 0), WinHttpCloseHandle);
-    Require(connection != nullptr);
+    RequireWin(connection != nullptr, "connect");
     Handle req(
         WinHttpOpenRequest(
             connection.get(), L"GET", path.c_str(), nullptr, nullptr, WINHTTP_DEFAULT_ACCEPT_TYPES,
             parts.nScheme == INTERNET_SCHEME_HTTPS ? WINHTTP_FLAG_SECURE : 0),
         WinHttpCloseHandle);
-    Require(req != nullptr);
+    RequireWin(req != nullptr, "request");
     DWORD policy = WINHTTP_OPTION_REDIRECT_POLICY_NEVER;
-    Require(WinHttpSetOption(req.get(), WINHTTP_OPTION_REDIRECT_POLICY, &policy, sizeof(policy)) != FALSE);
-    Require(WinHttpSetOption(req.get(), WINHTTP_OPTION_UPGRADE_TO_WEB_SOCKET, nullptr, 0) != FALSE);
+    RequireWin(
+        WinHttpSetOption(req.get(), WINHTTP_OPTION_REDIRECT_POLICY, &policy, sizeof(policy)) != FALSE,
+        "redirect-policy");
+    RequireWin(
+        WinHttpSetOption(req.get(), WINHTTP_OPTION_UPGRADE_TO_WEB_SOCKET, nullptr, 0) != FALSE, "upgrade-option");
     auto handshake = std::make_shared<Io>();
     handshake->Attach(req.get(), handshake);
-    Require(
-        WinHttpSendRequest(req.get(), nullptr, 0, nullptr, 0, 0, reinterpret_cast<DWORD_PTR>(handshake.get())) !=
-        FALSE);
-    handshake->Wait(false, m_stop);
-    Require(WinHttpReceiveResponse(req.get(), nullptr) != FALSE);
-    handshake->Wait(true, m_stop);
+    RequireWin(
+        WinHttpSendRequest(req.get(), nullptr, 0, nullptr, 0, 0, reinterpret_cast<DWORD_PTR>(handshake.get())) != FALSE,
+        "handshake-send");
+    handshake->Wait(false, m_stop, m_options.ioTimeoutMs);
+    RequireWin(WinHttpReceiveResponse(req.get(), nullptr) != FALSE, "handshake-receive");
+    handshake->Wait(true, m_stop, m_options.ioTimeoutMs);
     DWORD status = 0, size = sizeof(status);
-    Require(
+    RequireWin(
         WinHttpQueryHeaders(
-            req.get(), WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, nullptr, &status, &size, nullptr) &&
-        status == 101);
+            req.get(), WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, nullptr, &status, &size, nullptr) !=
+            FALSE,
+        "handshake-status");
+    Require(status == 101, "handshake-http-status", status);
     auto io = std::make_shared<Io>();
     Handle ws(WinHttpWebSocketCompleteUpgrade(req.get(), reinterpret_cast<DWORD_PTR>(io.get())), WinHttpCloseHandle);
-    Require(ws != nullptr);
+    RequireWin(ws != nullptr, "upgrade");
     io->Attach(ws.get(), io, true);
     req.reset();
 
@@ -291,8 +368,8 @@ void DdpClient::Connect(const Session& session, bool& ready)
         DWORD rc = WinHttpWebSocketSend(
             ws.get(), WINHTTP_WEB_SOCKET_UTF8_MESSAGE_BUFFER_TYPE, io->output.data(),
             static_cast<DWORD>(io->output.size()));
-        Require(rc == NO_ERROR || rc == ERROR_IO_PENDING);
-        io->Wait(false, m_stop);
+        Require(rc == NO_ERROR || rc == ERROR_IO_PENDING, "send", rc);
+        io->Wait(false, m_stop, m_options.ioTimeoutMs);
     };
     auto subscribe = [&](const std::string& id, const char* stream, const std::string& topic) {
         send({{"msg", "sub"}, {"id", id}, {"name", stream}, {"params", Json::array({topic, false})}});
@@ -308,7 +385,8 @@ void DdpClient::Connect(const Session& session, bool& ready)
         std::string wanted;
         {
             std::lock_guard<std::mutex> lock(m_mutex);
-            if (m_session.authToken != session.authToken)
+            if (m_session.authToken != session.authToken || m_session.serverUrl != session.serverUrl ||
+                m_session.userId != session.userId || !m_session.loggedIn)
                 return;
             wanted = m_room;
             // 快速 A → B → A 时，工作线程可能只看到 A，界面仍需收到当前选择的在线状态。
@@ -343,11 +421,15 @@ void DdpClient::Connect(const Session& session, bool& ready)
             ready = true;
             Event event{Event::Online};
             event.room = room;
-            m_sink(std::move(event));
+            CLogger::Instance().Info("DDP online subscriptions-restored");
+            Emit(std::move(event));
         }
         const auto now = Clock::now();
-        Require(now - last < 65s && (ready || (authenticated && room.empty()) || now - switching < 20s));
-        if (now - ping > 24s)
+        Require(now - last < std::chrono::milliseconds(m_options.idleTimeoutMs), "idle-timeout", ERROR_WINHTTP_TIMEOUT);
+        Require(
+            ready || now - switching < std::chrono::milliseconds(m_options.handshakeTimeoutMs), "subscription-timeout",
+            ERROR_WINHTTP_TIMEOUT);
+        if (now - ping > std::chrono::milliseconds(m_options.pingIntervalMs))
         {
             send({{"msg", "ping"}, {"id", "keepalive"}});
             ping = now;
@@ -355,13 +437,14 @@ void DdpClient::Connect(const Session& session, bool& ready)
         if (!pending)
         {
             DWORD rc = WinHttpWebSocketReceive(ws.get(), io->input, sizeof(io->input), nullptr, nullptr);
-            Require(rc == NO_ERROR || rc == ERROR_IO_PENDING);
+            Require(rc == NO_ERROR || rc == ERROR_IO_PENDING, "receive", rc);
             pending = true;
         }
-        if (!io->Wait(true, m_stop, true))
+        if (!io->Wait(true, m_stop, m_options.ioTimeoutMs, true))
             continue;
         pending = false;
         auto type = io->status.eBufferType;
+        Require(type != WINHTTP_WEB_SOCKET_CLOSE_BUFFER_TYPE, "peer-close", ERROR_WINHTTP_CONNECTION_ERROR);
         Require(
             type == WINHTTP_WEB_SOCKET_UTF8_MESSAGE_BUFFER_TYPE ||
             type == WINHTTP_WEB_SOCKET_UTF8_FRAGMENT_BUFFER_TYPE);
@@ -390,12 +473,12 @@ void DdpClient::Connect(const Session& session, bool& ready)
                  {"params", Json::array({Json{{"resume", session.authToken}}})}});
         else if (op == "result" && id == "auth")
         {
-            Require(!packet.contains("error") && packet.contains("result"));
+            Require(!packet.contains("error") && packet.contains("result"), "authentication");
             authenticated = true;
             subscribe("rooms", "stream-notify-user", session.userId + "/rooms-changed");
             subscribe("subs", "stream-notify-user", session.userId + "/subscriptions-changed");
             subscribe("alerts", "stream-notify-user", session.userId + "/notification");
-            m_sink(Event{Event::Refresh});
+            Emit(Event{Event::Refresh});
         }
         else if (authenticated && op == "ready" && packet.contains("subs") && packet["subs"].is_array())
         {
@@ -403,9 +486,12 @@ void DdpClient::Connect(const Session& session, bool& ready)
                 if (sid.is_string())
                     subscriptions.Ready(sid.get_ref<const std::string&>());
         }
-        else if (op == "failed" || op == "error" || (op == "nosub" && subscriptions.IsCurrent(id)))
-            return;
+        else if (
+            op == "failed" || op == "error" ||
+            (op == "nosub" &&
+             (subscriptions.IsCurrent(id) || id == deleteSub || id == "alerts" || id == "rooms" || id == "subs")))
+            throw Failure("subscription-rejected", ERROR_INVALID_DATA);
         else if (authenticated && (op == "changed" || op == "added"))
-            Dispatch(packet, room, m_sink);
+            Dispatch(packet, room, [this](Event event) { Emit(std::move(event)); });
     }
 }

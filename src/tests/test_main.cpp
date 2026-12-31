@@ -32,6 +32,8 @@ int RunCredentialStoreTests();
 
 /// \brief 运行 CHttpClient 相关测试（内置本地 mock HTTP 服务器），返回该套件的失败断言数。
 int RunHttpClientTests();
+/// 验证真实 WinHTTP WebSocket 传输上的模拟 DDP 断线恢复。
+int RunDdpTests();
 
 /// \brief 运行 RocketChatClientApi 相关测试（里程碑 B1；内置 mock Rocket.Chat 服务器，
 ///        另含环境变量门控的真实服务器验收套件），返回该套件的失败断言数。
@@ -134,6 +136,9 @@ int main()
     }
     std::printf("[test_httpclient]\n");
     const int httpFailures = RunHttpClientTests();
+    std::printf("[test_ddp]\n");
+    const int ddpFailures = RunDdpTests();
+    std::printf("DDP failures: %d\n", ddpFailures);
 
     std::printf("[test_api]\n");
     const int apiFailures = RunApiTests();

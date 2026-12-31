@@ -136,6 +136,7 @@ bool MediaQueue::Add(std::function<void()> job, bool configuration)
 void MediaQueue::Run()
 {
     const auto hr = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+    m_client.SetTransportRetryCount(NetworkPolicy::APPLICATION_TRANSPORT_RETRIES);
     if (!m_stop)
         m_client.Initialize();
     for (;;)
