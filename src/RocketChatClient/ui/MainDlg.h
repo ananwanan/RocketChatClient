@@ -11,6 +11,7 @@
 #include "ChannelListCtrl.h"
 #include "MessageListCtrl.h"
 #include "MessagePager.h"
+#include "MessageVersions.h"
 #include "core/ddp/DdpClient.h"
 #include "core/net/MediaQueue.h"
 #include "core/storage/HistoryStore.h"
@@ -307,6 +308,7 @@ private:
     void OpenContext(const std::string& messageId);
     void CloseContext(bool restore = true);
     void ApplyContext(const std::vector<Message>& messages, const std::vector<std::string>& removed);
+    std::vector<Message> ReconcileSearchMessages(const std::vector<Message>& source) const;
     const std::vector<Message>& VisibleMessages() const;
     void Controls();
     void Send();
@@ -407,9 +409,9 @@ private:
     bool m_context = false, m_contextLoading = false, m_contextHasPage = false, m_contextWasSearch = false;
     UINT64 m_contextTicket = 0;
     std::string m_contextTarget;
-    std::map<std::string, Message> m_contextEdits;
-    std::set<std::string> m_contextDeleted;
+    MessageVersions m_messageVersions;
     std::vector<Message> m_results;
+    std::set<std::string> m_searchSeen;
     std::vector<std::string> m_earlyDeleted;
     std::string m_term;
     std::map<std::string, Draft> m_drafts;

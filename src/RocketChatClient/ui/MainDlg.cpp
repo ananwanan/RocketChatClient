@@ -691,8 +691,10 @@ void CMainDlg::Switch(const Channel& next)
             m_room.roomManager = known->roomManager;
     }
     m_pager.Reset();
+    m_messageVersions.Reset();
     m_earlyDeleted.clear();
     m_results.clear();
+    m_searchSeen.clear();
     m_live = m_initial = m_loading = m_polling = m_reading = m_needRead = m_fallback = false;
     m_searching = m_search = m_more = false;
     m_unseen = 0;

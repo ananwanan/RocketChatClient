@@ -209,6 +209,8 @@ void CMainDlg::Apply(const std::vector<Message>& items, const std::vector<std::s
         if (!m_initial && m.removed)
             m_earlyDeleted.push_back(m.messageId);
     }
+    // 变更记录随房间保留，保护尚未加载的搜索页以及返回后再次打开的上下文。
+    m_messageVersions.Observe(valid, removed);
     ApplyContext(valid, removed);
     if (!m_initial)
         m_earlyDeleted.insert(m_earlyDeleted.end(), removed.begin(), removed.end());
@@ -574,6 +576,7 @@ void CMainDlg::Search(bool next, bool local)
         m_term = query;
         m_offset = 0;
         m_results.clear();
+        m_searchSeen.clear();
         m_more = false;
         m_view.SetMessages({});
     }
@@ -620,28 +623,57 @@ void CMainDlg::Search(bool next, bool local)
                           ui.Controls();
                           return;
                       }
-                      if (ui.CanCache())
-                          ui.m_store.Save(ui.m_room.roomId, out.messages);
                       ui.SearchPage(out.messages, out.messages.size() >= Page);
-                      ui.Avatars(out.messages);
                   }));
+}
+
+std::vector<Message> CMainDlg::ReconcileSearchMessages(const std::vector<Message>& source) const
+{
+    auto messages = m_messageVersions.Reconcile(source);
+    if (m_localSearch)
+    {
+        std::map<std::string, const Message*> previous;
+        for (const auto& message : source)
+            previous.emplace(message.messageId, &message);
+        // 缓存搜索只保留查询时匹配的正文，已改变的内容交给下一次查询重新匹配。
+        std::erase_if(messages, [&](const Message& message) {
+            const auto& old = *previous.at(message.messageId);
+            return old.text != message.text || old.caption != message.caption || old.attachment != message.attachment;
+        });
+    }
+    return messages;
 }
 
 void CMainDlg::SearchPage(const std::vector<Message>& page, bool more)
 {
     const bool first = m_offset == 0;
+    // 服务端偏移按原始返回条数推进，不能因撤回过滤而重复请求同一页。
     m_offset += static_cast<int>(page.size());
+    std::vector<Message> currentRoom;
+    for (const auto& message : page)
+        if (message.roomId == m_room.roomId)
+            currentRoom.push_back(message);
+    const auto messages = ReconcileSearchMessages(currentRoom);
+    m_messageVersions.Observe(messages);
+    m_results = ReconcileSearchMessages(m_results);
+    if (!m_localSearch && CanCache())
+        m_store.Save(m_room.roomId, messages);
     std::set<std::string> existing;
     for (const auto& m : m_results)
         existing.insert(m.messageId);
-    const auto before = m_results.size();
-    for (const auto& m : page)
-        if (m.roomId == m_room.roomId && !m.removed && !m.encrypted && existing.insert(m.messageId).second)
+    // 整页可能都已撤回；用原始 ID 判断分页是否推进，不能因此丢失后续页。
+    bool advanced = false;
+    for (const auto& message : currentRoom)
+        if (!message.messageId.empty() && m_searchSeen.insert(message.messageId).second)
+            advanced = true;
+    for (const auto& m : messages)
+        if (existing.insert(m.messageId).second)
             m_results.push_back(m);
-    m_more = more && before != m_results.size();
+    m_more = more && advanced;
     std::stable_sort(m_results.begin(), m_results.end(), [](const auto& a, const auto& b) {
         return a.timestampMs < b.timestampMs;
     });
+    Avatars(messages);
     if (m_context)
     {
         Controls();
@@ -665,6 +697,7 @@ void CMainDlg::CancelSearch()
     ++m_query;
     m_attachmentList = m_searching = m_search = m_localSearch = m_more = false;
     m_results.clear();
+    m_searchSeen.clear();
     Set(IDC_SEARCH_TERM, L"");
     Render(false);
     m_view.Restore(m_returnPosition);

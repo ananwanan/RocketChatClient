@@ -6,6 +6,7 @@
 
 #include "test_assert.h"
 #include "ui/MessagePager.h"
+#include "ui/MessageVersions.h"
 
 #include <algorithm>
 #include <string>
@@ -331,6 +332,152 @@ void TestMultiplePrepends()
     TEST_ASSERT(pager.Messages()[7].messageId == "p12");
 }
 
+void TestContextVersionsSurviveReturn()
+{
+    MessageVersions versions;
+    auto original = MakeMessage("a", 1000, "原正文");
+    original.updatedMs = 1000;
+    auto edited = original;
+    edited.updatedMs = 2000;
+    edited.text = "编辑后的正文";
+    edited.caption = "更新后的配文";
+    edited.quoteId = "quote";
+    edited.isEdited = true;
+    edited.mentions.emplace_back("user2", "ananwanan");
+    auto other = MakeMessage("b", 2000, "另一页");
+
+    versions.Observe({original});
+    versions.Observe({edited});
+    // A → B → 返回搜索 → 再打开 A，版本记录独立于每个可见分页器。
+    MessagePager context;
+    context.SetLatestPage(versions.Reconcile({other}), 50);
+    TEST_ASSERT_EQ(context.Size(), size_t(1));
+    TEST_ASSERT_EQ(context.Messages().front().messageId, std::string("b"));
+    context.Reset();
+    versions.Observe(versions.Reconcile({original}));
+    context.SetLatestPage(versions.Reconcile({original}), 50);
+    TEST_ASSERT_EQ(context.Size(), size_t(1));
+    const auto& restored = context.Messages().front();
+    TEST_ASSERT_EQ(restored.text, edited.text);
+    TEST_ASSERT_EQ(restored.caption, edited.caption);
+    TEST_ASSERT_EQ(restored.quoteId, edited.quoteId);
+    TEST_ASSERT(restored.isEdited);
+    TEST_ASSERT(restored.mentions == edited.mentions);
+    TEST_ASSERT_EQ(restored.updatedMs, 2000LL);
+
+    // 已在页外收到的编辑仍能修订之后加载的页，不会污染当前页。
+    edited.updatedMs = 3000;
+    edited.text = "页外编辑";
+    versions.Observe({edited});
+    auto page = versions.Reconcile({other});
+    TEST_ASSERT_EQ(page.size(), size_t(1));
+    TEST_ASSERT_EQ(page.front().messageId, std::string("b"));
+    page = versions.Reconcile({original});
+    TEST_ASSERT_EQ(page.size(), size_t(1));
+    TEST_ASSERT_EQ(page.front().text, edited.text);
+    TEST_ASSERT_EQ(page.front().updatedMs, 3000LL);
+}
+
+void TestSnapshotVersionOrdering()
+{
+    MessageVersions versions;
+    auto original = MakeMessage("a", 1000, "原文");
+    original.updatedMs = 1000;
+    auto known = original;
+    known.updatedMs = 2000;
+    known.text = "已知编辑";
+    known.isEdited = true;
+    versions.Observe({known});
+    versions.Observe({original});
+    auto page = versions.Reconcile({original});
+    TEST_ASSERT_EQ(page.front().text, known.text);
+
+    auto equal = known;
+    equal.text = "等版本旧副本";
+    page = versions.Reconcile({equal});
+    TEST_ASSERT_EQ(page.front().text, known.text);
+    versions.Observe(versions.Reconcile({equal}));
+    page = versions.Reconcile({original});
+    TEST_ASSERT_EQ(page.front().text, known.text);
+
+    auto newer = known;
+    newer.updatedMs = 3000;
+    newer.text = "服务器较新版本";
+    page = versions.Reconcile({newer});
+    TEST_ASSERT_EQ(page.front().text, newer.text);
+    TEST_ASSERT_EQ(page.front().updatedMs, 3000LL);
+    versions.Observe(page);
+    page = versions.Reconcile({original});
+    TEST_ASSERT_EQ(page.front().text, newer.text);
+
+    // 同毫秒推送修订可以更新已知完整正文，随后等版本快照使用该修订。
+    auto pushed = newer;
+    pushed.caption = "同毫秒配文修订";
+    versions.Observe({pushed});
+    page = versions.Reconcile({newer});
+    TEST_ASSERT_EQ(page.front().caption, pushed.caption);
+
+    auto before = MakeMessage("before", 100, "前一条");
+    auto after = MakeMessage("after", 3000, "后一条");
+    versions.Observe({before, after});
+    page = versions.Reconcile({after, original, before});
+    TEST_ASSERT_EQ(page.size(), size_t(3));
+    TEST_ASSERT_EQ(page[0].messageId, std::string("after"));
+    TEST_ASSERT_EQ(page[1].messageId, std::string("a"));
+    TEST_ASSERT_EQ(page[2].messageId, std::string("before"));
+    TEST_ASSERT(versions.Reconcile({}).empty());
+}
+
+void TestSnapshotDeletionAndReset()
+{
+    MessageVersions versions;
+    const auto original = MakeMessage("a", 1000, "随后撤回的正文");
+    const auto other = MakeMessage("b", 2000);
+    versions.Observe({original, other});
+    versions.Observe({}, {"a", ""});
+    // 迟到搜索页和重新打开的上下文都不能复活撤回消息。
+    auto page = versions.Reconcile({original, other});
+    TEST_ASSERT_EQ(page.size(), size_t(1));
+    TEST_ASSERT_EQ(page.front().messageId, std::string("b"));
+    TEST_ASSERT(versions.Reconcile({original}).empty());
+    auto newer = original;
+    newer.updatedMs = 100000;
+    versions.Observe({newer});
+    TEST_ASSERT(versions.Reconcile({newer}).empty());
+
+    auto removed = other;
+    removed.removed = true;
+    versions.Observe({removed});
+    TEST_ASSERT(versions.Reconcile({other}).empty());
+    auto encrypted = MakeMessage("secret", 3000, "不应显示的内容");
+    auto plaintext = encrypted;
+    encrypted.encrypted = true;
+    versions.Observe({encrypted});
+    versions.Observe({plaintext});
+    TEST_ASSERT(versions.Reconcile({plaintext}).empty());
+    auto emptyId = MakeMessage("", 4000);
+    versions.Observe({emptyId});
+    TEST_ASSERT(versions.Reconcile({emptyId}).empty());
+
+    versions.Reset();
+    TEST_ASSERT(versions.Reconcile({removed, encrypted, emptyId}).empty());
+    // 新房间使用相同 ID 时，不继承前一房间的墓碑或正文版本。
+    auto nextRoom = original;
+    nextRoom.roomId = "room2";
+    nextRoom.text = "另一个房间的正文";
+    nextRoom.updatedMs = 1;
+    versions.Observe({nextRoom});
+    page = versions.Reconcile({nextRoom, plaintext});
+    TEST_ASSERT_EQ(page.size(), size_t(2));
+    TEST_ASSERT_EQ(page.front().roomId, std::string("room2"));
+    TEST_ASSERT_EQ(page.front().text, nextRoom.text);
+    TEST_ASSERT_EQ(page.front().updatedMs, 1LL);
+    TEST_ASSERT_EQ(page.back().messageId, std::string("secret"));
+
+    versions.Observe({nextRoom}, {nextRoom.messageId});
+    TEST_ASSERT(versions.Reconcile({nextRoom}).empty());
+}
+
 }  // namespace
 
 /// \brief 运行 MessagePager 测试套件，返回该套件的失败断言数。
@@ -348,5 +495,8 @@ int RunMessagePagerTests()
     TestPrependEmptyMessageIdKept();
     TestCaptionAndMentionUpdates();
     TestMultiplePrepends();
+    TestContextVersionsSurviveReturn();
+    TestSnapshotVersionOrdering();
+    TestSnapshotDeletionAndReset();
     return testutil::FailureCount() - before;
 }

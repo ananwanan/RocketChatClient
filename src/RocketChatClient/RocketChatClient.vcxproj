@@ -481,6 +481,7 @@
     <ClInclude Include="ui\LoginErrorText.h" />
     <ClInclude Include="ui\MessageListCtrl.h" />
     <ClInclude Include="ui\MessagePager.h" />
+    <ClInclude Include="ui\MessageVersions.h" />
     <ClInclude Include="ui\TextConv.h" />
   </ItemGroup>
   <ItemGroup>

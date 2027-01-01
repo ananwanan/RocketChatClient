@@ -63,6 +63,9 @@ public:
     {
         std::string id, tail;
         int inset = 0;
+        int offset = 0;
+        long long timestampMs = 0;
+        std::map<std::string, int> neighbors;  ///< 原视口内的其他可见消息及其正文相对滚动偏移
         std::set<std::string> folded;
     };
 

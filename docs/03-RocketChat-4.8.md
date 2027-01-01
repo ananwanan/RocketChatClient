@@ -39,7 +39,7 @@
 
 上下文协议核对 Rocket.Chat 4.8.0 的 [单条消息鉴权](https://github.com/RocketChat/Rocket.Chat/blob/4.8.0/apps/meteor/app/lib/server/methods/getSingleMessage.ts)、[公开频道消息](https://github.com/RocketChat/Rocket.Chat/blob/4.8.0/apps/meteor/app/api/server/v1/channels.ts)、[私有群消息](https://github.com/RocketChat/Rocket.Chat/blob/4.8.0/apps/meteor/app/api/server/v1/groups.js)、[私聊消息](https://github.com/RocketChat/Rocket.Chat/blob/4.8.0/apps/meteor/app/api/server/v1/im.ts) 和 [EJSON 查询解析](https://github.com/RocketChat/Rocket.Chat/blob/4.8.0/apps/meteor/app/api/server/helpers/parseJsonQuery.ts)。`history` 固定倒序，不能仅传 `oldest` 代替取最近后文。`im.messages` 只使用 `sort.ts`，同毫秒的服务端顺序不作保证；客户端单独保留锚点，再按 `(ts, id)` 排序去重。
 
-上下文使用独立显示缓冲，不向主 `MessagePager` 合并中间片段，不修改同步时间游标或已读位置。异步请求按房间与请求序号隔离；请求期间的编辑/删除合并到上下文，窗口外新消息继续由普通会话同步处理。结果可写入当前账号允许的本地缓存，但保持主历史连续分页不变。
+上下文使用独立显示缓冲，不向主 `MessagePager` 合并中间片段，不修改同步时间游标或已读位置。异步请求按房间与请求序号隔离；已知编辑版本和删除标记保留至切房或撤销访问权限，搜索页和上下文响应显示及入缓存前统一协调，返回后重新打开上下文也保留保护。上下文发现的较新版本仅修订来源列表中已有消息，窗口外新消息继续由普通会话同步处理。结果可写入当前账号允许的本地缓存，但保持主历史连续分页不变。
 
 ## 通知与附件
 

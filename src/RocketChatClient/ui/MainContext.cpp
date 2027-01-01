@@ -13,10 +13,9 @@ void CMainDlg::OpenContext(const std::string& messageId)
         m_contextReturnPosition = m_view.Remember();
         m_contextCleared = m_view.ClearedMessages();
         m_contextWasSearch = m_search;
-        const auto& source = VisibleMessages();
+        const auto source = m_messageVersions.Reconcile(VisibleMessages());
+        m_messageVersions.Observe(source);
         m_contextPager.SetLatestPage(std::vector<Message>(source.rbegin(), source.rend()), INT_MAX);
-        m_contextEdits.clear();
-        m_contextDeleted.clear();
         m_contextHasPage = false;
         m_context = true;
         // 上下文是独立的只读视图，不能因滚到此窗口底部上报整间会话已读。
@@ -25,13 +24,6 @@ void CMainDlg::OpenContext(const std::string& messageId)
     ShowDrawer(false);
     m_contextLoading = true;
     m_contextTarget = messageId;
-    // 连续定位也保留已见的新版本，返回先前页面时不能被旧响应覆盖。
-    for (const auto& message : m_contextPager.Messages())
-    {
-        auto it = m_contextEdits.find(message.messageId);
-        if (it == m_contextEdits.end() || it->second.updatedMs <= message.updatedMs)
-            m_contextEdits[message.messageId] = message;
-    }
     const auto ticket = ++m_contextTicket;
     UpdateRoomTitle();
     Controls();
@@ -54,17 +46,21 @@ void CMainDlg::OpenContext(const std::string& messageId)
             if (!out.success)
                 return failed(L"无法加载上下文：" + Utf8ToWide(out.message));
             MessagePager page;
-            page.SetLatestPage(out.messages, INT_MAX);
-            std::vector<Message> updates;
-            for (const auto& [id, message] : ui.m_contextEdits)
-                if (page.Contains(id))
-                    updates.push_back(message);
-            // 请求期间的变更覆盖迟到响应；独立分页器不会在主历史中制造未加载的空洞。
-            page.Merge(updates, std::vector<std::string>(ui.m_contextDeleted.begin(), ui.m_contextDeleted.end()));
+            // 与搜索页共用房间内的版本记录，返回再跳转也不能复活撤回或回退正文。
+            const auto messages = ui.m_messageVersions.Reconcile(out.messages);
+            ui.m_messageVersions.Observe(messages);
+            page.SetLatestPage(messages, INT_MAX);
             if (!page.Contains(messageId))
                 return failed(L"原消息已删除或不可访问");
             ui.m_contextPager = std::move(page);
             ui.m_contextHasPage = true;
+            // 原来源中已有的消息同步采用上下文发现的新版本，不补入页外消息或推进主历史游标。
+            std::vector<Message> updates;
+            for (const auto& message : ui.m_contextPager.Messages())
+                if (ui.m_pager.Contains(message.messageId))
+                    updates.push_back(message);
+            ui.m_pager.Merge(updates);
+            ui.m_results = ui.ReconcileSearchMessages(ui.m_results);
             if (ui.CanCache())
                 ui.m_store.Save(ui.m_room.roomId, ui.m_contextPager.Messages());
             ui.m_view.SetMessages({});
@@ -86,8 +82,6 @@ void CMainDlg::CloseContext(bool restore)
     m_search = m_contextWasSearch;
     m_contextTarget.clear();
     m_contextPager.Reset();
-    m_contextEdits.clear();
-    m_contextDeleted.clear();
     if (restore)
     {
         m_view.SetMessages({});
@@ -99,10 +93,10 @@ void CMainDlg::CloseContext(bool restore)
         }
         else
             Render(false);
-        m_view.Restore(m_contextReturnPosition);
         UpdateRoomTitle();
         Controls();
         Layout();
+        m_view.Restore(m_contextReturnPosition);
         m_view.SetFocus();
         Status(m_search ? L"已返回搜索结果" : L"已返回会话原位置");
     }
@@ -124,16 +118,10 @@ void CMainDlg::ApplyContext(const std::vector<Message>& messages, const std::vec
             deleted.push_back(message.messageId);
         else
         {
-            // 页外编辑也保留到退出上下文；之后定位该消息仍须使用最新版本。
-            auto it = m_contextEdits.find(message.messageId);
-            if (it == m_contextEdits.end() || it->second.updatedMs <= message.updatedMs)
-                m_contextEdits[message.messageId] = message;
             if (m_contextPager.Contains(message.messageId))
                 updates.push_back(message);
         }
     }
-    // 当前上下文期间保留删除标记，重新加载也不能让服务端的旧副本复活已撤回内容。
-    m_contextDeleted.insert(deleted.begin(), deleted.end());
     const auto changes = m_contextPager.Merge(updates, deleted);
     if (changes.changed)
     {

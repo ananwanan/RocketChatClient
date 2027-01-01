@@ -1551,6 +1551,12 @@ CMessageListCtrl::ReadingPosition CMessageListCtrl::Remember() const
     {
         position.id = m_rows[first].id;
         position.inset = m_scrollPos - m_prefix[first] - m_rows[first].bubbleY;
+        position.offset = m_scrollPos;
+        position.timestampMs = m_rows[first].timestampMs;
+        // 原锚点被撤回时，仍让原视口中的存活消息留在相同的纵向位置。
+        for (int i = first + 1; i < last; ++i)
+            if (!m_rows[i].hidden)
+                position.neighbors.emplace(m_rows[i].id, m_scrollPos - m_prefix[i] - m_rows[i].bubbleY);
     }
     return position;
 }
@@ -1564,12 +1570,46 @@ void CMessageListCtrl::Restore(const ReadingPosition& position)
     m_scrollPos = MaxScroll();
     if (!position.id.empty())
     {
+        m_scrollPos = ClampInt(position.offset, 0, MaxScroll());
+        size_t neighbor = m_rows.size(), next = m_rows.size(), previous = m_rows.size();
+        int neighborInset = 0;
+        bool found = false;
         for (size_t i = 0; i < m_rows.size(); ++i)
         {
-            if (m_rows[i].id != position.id)
+            const auto& row = m_rows[i];
+            if (row.hidden)
                 continue;
-            m_scrollPos = ClampInt(m_prefix[i] + m_rows[i].bubbleY + position.inset, 0, MaxScroll());
-            break;
+            if (row.id == position.id)
+            {
+                m_scrollPos = ClampInt(m_prefix[i] + row.bubbleY + position.inset, 0, MaxScroll());
+                found = true;
+                break;
+            }
+            const auto saved = position.neighbors.find(row.id);
+            if (saved != position.neighbors.end() && (neighbor == m_rows.size() || saved->second > neighborInset))
+            {
+                neighbor = i;
+                neighborInset = saved->second;
+            }
+            if (position.timestampMs > 0)
+            {
+                if (row.timestampMs >= position.timestampMs && next == m_rows.size())
+                    next = i;
+                else if (row.timestampMs < position.timestampMs)
+                    previous = i;
+            }
+        }
+        if (!found)
+        {
+            if (neighbor != m_rows.size())
+                m_scrollPos = ClampInt(m_prefix[neighbor] + m_rows[neighbor].bubbleY + neighborInset, 0, MaxScroll());
+            else
+            {
+                // 整屏都已移除时回到原时间附近，不因锚点消失直接跳到最新消息。
+                const auto nearby = next != m_rows.size() ? next : previous;
+                if (nearby != m_rows.size())
+                    m_scrollPos = ClampInt(m_prefix[nearby], 0, MaxScroll());
+            }
         }
     }
     UpdateScrollbar();

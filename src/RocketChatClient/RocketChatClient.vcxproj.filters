@@ -141,6 +141,7 @@
     <ClInclude Include="ui\LoginErrorText.h"><Filter>Headers\ui</Filter></ClInclude>
     <ClInclude Include="ui\MessageListCtrl.h"><Filter>Headers\ui</Filter></ClInclude>
     <ClInclude Include="ui\MessagePager.h"><Filter>Headers\ui</Filter></ClInclude>
+    <ClInclude Include="ui\MessageVersions.h"><Filter>Headers\ui</Filter></ClInclude>
     <ClInclude Include="ui\TextConv.h"><Filter>Headers\ui</Filter></ClInclude>
     <ClCompile Include="core\ddp\DdpClient.cpp"><Filter>Sources\core\ddp</Filter></ClCompile>
     <ClCompile Include="core\net\MediaQueue.cpp"><Filter>Sources\core\net</Filter></ClCompile>

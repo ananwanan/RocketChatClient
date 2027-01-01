@@ -51,8 +51,10 @@ void CMainDlg::Revoke()
     m_attachmentList = m_searching = m_search = m_localSearch = m_more = false;
     m_initial = m_reading = m_needRead = m_polling = m_loading = false;
     m_results.clear();
+    m_searchSeen.clear();
     m_earlyDeleted.clear();
     m_pager.Reset();
+    m_messageVersions.Reset();
     ResetPreview();
     m_view.SetMessages({});
     m_view.SetEmptyHint(L"此会话当前不可访问");
@@ -395,7 +397,10 @@ void CMainDlg::SystemSettings()
     m_preferences.recentGrouped = dialog.prefs.recentGrouped;
     m_preferences.messageFolding = dialog.prefs.messageFolding;
     if (!m_preferences.messageFolding)
+    {
         m_returnPosition.folded.clear();
+        m_contextReturnPosition.folded.clear();
+    }
     m_view.SetMessageFolding(m_preferences.messageFolding);
     m_preferences.attachmentDirectory = std::move(dialog.prefs.attachmentDirectory);
     m_preferences.attachmentDays = dialog.prefs.attachmentDays;
@@ -733,6 +738,7 @@ void CMainDlg::Attachments(bool next)
         m_more = m_localSearch = false;
         m_offset = 0;
         m_results.clear();
+        m_searchSeen.clear();
         m_view.SetMessages({});
         m_view.SetEmptyHint(L"正在读取附件列表…");
     }
